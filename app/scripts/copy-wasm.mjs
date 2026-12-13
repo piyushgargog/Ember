@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const android = process.argv.includes('--android')
-const buildDir = fileURLToPath(new URL(android ? '../dist/' : '../public/', import.meta.url))
+const buildDir = fileURLToPath(new URL(android ? '../dist-android/' : '../public/', import.meta.url))
 const webDirs = ['genai-wasm', 'voice-wasm']
 for (const name of webDirs) rmSync(resolve(buildDir, name), { recursive: true, force: true })
 
