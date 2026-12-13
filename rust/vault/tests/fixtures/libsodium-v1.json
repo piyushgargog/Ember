@@ -1,0 +1,32 @@
+{
+  "header": {
+    "v": 1,
+    "salt": "EBESExQVFhcYGRobHB0eHw==",
+    "kdf": { "ops": 1, "mem": 1048576 },
+    "passkeys": [{
+      "credId": "synthetic",
+      "prfSalt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "label": "Synthetic",
+      "wrapped": {
+        "n": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3",
+        "c": "qD0bRSxlVZ1hqK79I26N4z2Mm6fxCCOBEB3tKAGjWeTJpjbKLpurdAm+tRPBtSKk"
+      },
+      "addedAt": 1
+    }],
+    "recovery": {
+      "n": "ubq7vL2+v8DBwsPExcbHyMnKy8zNzs/Q",
+      "c": "p07zzItJzvc88dtb1Z6yBoIXh2H0BJ1wZ5oNhhL3DSF4fjNp+ZjssDtAlwjWSBIE"
+    },
+    "createdAt": 1
+  },
+  "password": "ember migration test password",
+  "secretKey": "ICEiIyQlJicoKSorLC0uLzAxMjM=",
+  "prf": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+  "recoveryCode": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8=",
+  "dataKey": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8=",
+  "record": {
+    "n": "0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp",
+    "c": "uiWHAeunBRC9X2f9Eilc3qvg/khku8NA05fWGLrx5sAIRN664SDo1/vu13BKHGLepHU3ZRQL71NVHg5YTtdlcRYsQPG+zsWVf/K+V5B2F1RUsDMpvKvAWKsILFZ4r2QKdjjim07MSIQ9wxXYcrxb0w=="
+  },
+  "recordText": "{\"id\":\"example\",\"type\":\"note\",\"title\":\"Migration fixture\",\"body\":\"Synthetic data\",\"updatedAt\":1}"
+}

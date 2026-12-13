@@ -1,0 +1,3 @@
+[workspace]
+members = ["vault", "app", "relay"]
+resolver = "3"
