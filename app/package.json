@@ -13,8 +13,7 @@
     "preview": "vite preview",
     "build-vault": "node scripts/build-vault.mjs",
     "copy-wasm": "node scripts/copy-wasm.mjs",
-    "android": "npm run build -- --outDir dist-android && node scripts/copy-wasm.mjs --android && npx cap sync android",
-    "android:rust-preview": "npm run build -- --outDir dist-android && node scripts/copy-wasm.mjs --android && node scripts/package-android-rust-preview.mjs"
+    "android": "npm run build -- --outDir dist-android && node scripts/copy-wasm.mjs --android && npx cap sync android"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",

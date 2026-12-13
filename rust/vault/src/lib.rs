@@ -2,9 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backup;
-pub mod browser_unlock;
 pub mod drive;
-pub mod local;
 pub mod rules;
 pub mod space;
 #[cfg(all(feature = "client-wasm", target_arch = "wasm32"))]
@@ -222,7 +220,8 @@ fn derive_kek(
     Ok(domain_key(b"tracker/kek/v1", &*factors))
 }
 
-fn derive_pin(
+/// Key that wraps the data key for the device-local PIN unlock.
+pub fn derive_pin(
     pin: &str,
     factor: &[u8; 32],
     salt: &[u8; 16],
