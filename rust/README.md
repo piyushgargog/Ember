@@ -14,7 +14,7 @@ cargo check --locked -p ember-app --target wasm32-unknown-unknown
 
 For the browser preview, install [Dioxus CLI 0.7](https://github.com/DioxusLabs/dioxus/releases) and run `dx serve --platform web` in `rust/app`. The current screen opens an Ember backup locally using its Recovery Code. It displays authenticated records and leaves the source file intact.
 
-The shared UI targets Android through [Dioxus Mobile](https://dioxuslabs.com/learn/0.7/guides/platforms/mobile/). It requires the Android SDK and NDK and the `aarch64-linux-android` Rust target. Run `dx build --platform android --no-default-features --features mobile` from `rust/app` to build the migration client for device testing. Use a separate test app ID until upgrade and read access to existing local vaults have been verified.
+The shared UI targets Android through [Dioxus Mobile](https://dioxuslabs.com/learn/0.7/guides/platforms/mobile/). It requires a JDK, the Android SDK and NDK, and the `aarch64-linux-android` Rust target. Run `dx build --platform android --target aarch64-linux-android --no-default-features --features mobile` from `rust/app` for an ARM64 phone. Use a separate test app ID until upgrade and read access to existing local vaults have been verified.
 
 ## Relay setup
 
