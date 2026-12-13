@@ -241,7 +241,44 @@ export function summaryText(f: ReturnType<typeof facts>, when: 'morning' | 'nigh
   return L.join('\n')
 }
 
-export async function smartSummary(records: AnyRecord[], when: 'morning' | 'night'): Promise<string> {
+/** The last 7 days and the next 7: what got done, what slipped, what was spent, what is coming. */
+export function weekFacts(records: AnyRecord[], now = Date.now()) {
+  const live = records.filter((r) => !r.deletedAt && !r.secret)
+  const since = now - 7 * 864e5, until = now + 7 * 864e5
+  const tasks = live.filter((r): r is Task => r.type === 'task')
+  const done = tasks.filter((t) => t.done && (t.doneAt ?? 0) >= since)
+  const slipped = tasks.filter((t) => !t.done && t.due && t.due < now)
+  const ahead = tasks.filter((t) => !t.done && t.due && t.due >= now && t.due < until).sort((a, b) => a.due! - b.due!)
+  const spentRows = live.filter((r): r is Expense => r.type === 'expense' && r.kind === 'spent' && r.at >= since && r.at <= now)
+  const byCat: Record<string, number> = {}
+  for (const e of spentRows) byCat[e.category] = (byCat[e.category] ?? 0) + e.amount
+  const bills = live.filter((r): r is Bill => r.type === 'bill' && r.remindDaysBefore >= 0 && r.due < until).sort((a, b) => a.due - b.due)
+  const dates = live.filter((r): r is ImpDate => r.type === 'date' && dateOccurrence(r) < until)
+  return { done, slipped, ahead, spent: spentRows.reduce((s, e) => s + e.amount, 0), byCat, bills, dates }
+}
+
+export function weekText(w: ReturnType<typeof weekFacts>) {
+  const L: string[] = ['🗓️ Hafte ka hisaab:']
+  L.push(w.done.length ? `✅ ${w.done.length} kaam poore: ${w.done.slice(0, 6).map((t) => t.title).join(', ')}` : '✅ Is hafte koi kaam complete nahi hua')
+  if (w.slipped.length) L.push(`⚠️ Pending: ${w.slipped.slice(0, 6).map((t) => t.title).join(', ')}`)
+  const top = Object.entries(w.byCat).sort((a, b) => b[1] - a[1]).slice(0, 3)
+  L.push(w.spent ? `💸 Kharcha ₹${w.spent}${top.length ? ` (sabse zyada ${top.map(([c, v]) => `${c} ₹${v}`).join(', ')})` : ''}` : '💸 Is hafte koi kharcha record nahi hua')
+  if (w.ahead.length) L.push(`📝 Agle hafte: ${w.ahead.slice(0, 6).map((t) => `${t.title} (${fmtWhen(t.due!)})`).join(', ')}`)
+  if (w.bills.length) L.push(`🧾 Bills: ${w.bills.map((b) => `${b.title}${b.amount ? ' ₹' + b.amount : ''}`).join(', ')}`)
+  if (w.dates.length) L.push(`🎂 ${w.dates.map((d) => d.title).join(', ')}`)
+  return L.join('\n')
+}
+
+export async function smartSummary(records: AnyRecord[], when: 'morning' | 'night' | 'week'): Promise<string> {
+  if (when === 'week') {
+    const base = weekText(weekFacts(records))
+    try {
+      const out = await llm('You write a short, warm Hinglish weekly review (max 8 lines, with emojis) from the DATA: wins, what slipped, spending, and one suggestion for next week. Do not invent anything.',
+        `Weekly review.\nDATA:\n${base}`, 400)
+      if (out) return out.trim()
+    } catch { /* fall back */ }
+    return base
+  }
   const f = facts(records)
   const base = summaryText(f, when)
   try {

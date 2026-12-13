@@ -1,6 +1,6 @@
 // Reminder engine. Computes alerts from records; nags every 15 min until Done/Snooze.
 // Web: in-page loop + Notification API. Android: pre-schedules exact local notifications.
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { planAlarms, reminderId } from '../crypto/rust'
 import type { AnyRecord, Bill, ImpDate, Med, Task } from '../types'
 import { dateOccurrence, dayKey, completeTask, payBill, ackDate, takeMed, snooze } from './actions'
@@ -13,6 +13,9 @@ const WINDOW_DAYS = 10 // the vault is locked in the background, so we can only 
 const CATCH_UP_MS = 5 * 60_000
 const DAY = 864e5
 import { getMeta, setMeta } from '../db/db'
+
+/** Home-screen widget: shows only when the next reminder rings, never its title. */
+const EmberWidget = registerPlugin<{ setNext(o: { at: number }): Promise<void> }>('EmberWidget')
 
 export interface Alert { key: string; recId: string; title: string; body: string; at: number; slot?: string }
 
@@ -145,6 +148,8 @@ export async function rescheduleNative(incoming?: ReadonlySet<string>) {
       notifications.push({ id: 1_999_999_900 + d * 2 + (when === 'morning' ? 0 : 1), title: when === 'morning' ? '☀️ Aaj ka plan' : '🌙 Aaj ka hisaab', body: REMINDER_BODY, schedule: { at, allowWhileIdle: true }, channelId: 'reminders' })
     }
     if (notifications.length) await LocalNotifications.schedule({ notifications })
+    const next = plan.map((p) => p.at).filter((at) => at > now).sort((x, y) => x - y)[0] ?? 0
+    await EmberWidget.setNext({ at: next }).catch(() => null)
     if (incoming?.size) {
       const alreadyPushed = await recentlyPushedTasks(useVault.getState().records)
       const late = newlySyncedDueTasks(alerts, incoming, Date.now()).filter((alert) => !alreadyPushed.has(alert.recId))

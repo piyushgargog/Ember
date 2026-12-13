@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false }, registerPlugin: () => ({}) }))
 vi.mock('./engine', () => ({ llm: vi.fn() }))
-import { ask, search, facts } from './assistant'
+import { ask, search, facts, weekFacts, weekText } from './assistant'
 import { llm } from './engine'
 import { blank } from '../components/Editor'
 import { ready } from '../crypto/core'
@@ -154,4 +154,27 @@ test('replaces a model claim of success with the actual status when no action wa
   expect(reply).toMatchObject({ text: expect.stringMatching(/^Koi change save nahi hua/), proposals: [] })
   expect(reply.recordPlan).toBeUndefined()
   expect(llm).toHaveBeenCalledWith(expect.stringContaining('manage_record'), expect.any(String), 512, true)
+})
+
+test('weekly review counts the last 7 days and looks 7 days ahead', () => {
+  const now = new Date(2026, 11, 13, 20).getTime()
+  const day = 864e5
+  const task = (over: Partial<Task>) => ({ ...blank('task'), ...over }) as Task
+  const records = [
+    task({ id: 'w1', title: 'Gas cylinder book', done: true, doneAt: now - 2 * day }),
+    task({ id: 'w2', title: 'Old finished', done: true, doneAt: now - 10 * day }),
+    task({ id: 'w3', title: 'Bank KYC', due: now - day }),
+    task({ id: 'w4', title: 'Dentist', due: now + 2 * day }),
+    task({ id: 'w5', title: 'Hidden', due: now + day, secret: true }),
+    { ...blank('expense'), id: 'e1', title: 'Chai', amount: 250, category: 'Food', kind: 'spent', at: now - day } as AnyRecord,
+    { ...blank('expense'), id: 'e2', title: 'Last month', amount: 900, category: 'Food', kind: 'spent', at: now - 20 * day } as AnyRecord,
+  ]
+  const w = weekFacts(records, now)
+  expect(w.done.map((t) => t.title)).toEqual(['Gas cylinder book'])
+  expect(w.slipped.map((t) => t.title)).toEqual(['Bank KYC'])
+  expect(w.ahead.map((t) => t.title)).toEqual(['Dentist'])
+  expect(w.spent).toBe(250)
+  const text = weekText(w)
+  expect(text).toContain('Gas cylinder book')
+  expect(text).not.toContain('Hidden')
 })

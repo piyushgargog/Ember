@@ -1,6 +1,6 @@
 // Encrypted backup bundle: vault header + encrypted rows. Already ciphertext, so it can
 // be stored anywhere (Drive, pendrive, Windows PC) without leaking anything.
-import { db, deviceId, getMeta, setMeta, compareVV, mergeVV, type EncRow, type EncFile } from '../db/db'
+import { db, delMeta, deviceId, getMeta, setMeta, compareVV, mergeVV, type EncRow, type EncFile } from '../db/db'
 import { b64, unb64, open, openJSON, utf8, type Box, type VaultHeader } from '../crypto/core'
 import { authTag, equalBytes, hash, hex } from '../crypto/rust'
 import type { AnyRecord } from '../types'
@@ -145,6 +145,32 @@ export async function downloadBackup() {
   const name = `ember-backup-${new Date().toISOString().slice(0, 10)}.json`
   const { saveOrShare } = await import('../lib/files')
   await saveOrShare(blob, name, 'Ember backup (encrypted)')
+}
+
+const PENDING_RESTORE = 'pendingBackupRestore'
+const isBundle = (b: Bundle) => !!b && (b.format === 'tracker-backup-v1' || b.format === 'ember-backup-v2')
+  && Array.isArray(b.records) && Array.isArray(b.files) && !!b.header?.recovery?.c
+
+/**
+ * Restore on a fresh device. Its records can only be checked with the vault key, which nobody has
+ * until unlock: keep the file's header so the unlock screen can open it, and merge the records
+ * after unlock through the normal authenticated path (applyPendingRestore).
+ */
+export async function stageBackupForRestore(file: File) {
+  const b = JSON.parse(await file.text()) as Bundle
+  if (!isBundle(b)) throw new Error('Not an Ember backup file')
+  if (await getMeta('header')) return importBackupFile(file)
+  await setMeta(PENDING_RESTORE, b)
+  await setMeta('header', b.header)
+  return 0
+}
+
+/** Merges a backup staged by stageBackupForRestore; returns the number of restored items. */
+export async function applyPendingRestore() {
+  const b = await getMeta<Bundle>(PENDING_RESTORE)
+  if (!b) return null
+  try { const n = await mergeBundle(b); await reloadIfUnlocked(); return n }
+  finally { await delMeta(PENDING_RESTORE) }
 }
 
 export async function importBackupFile(file: File) {

@@ -1,14 +1,24 @@
 // List screens for every module. Each is small because the Editor does the heavy lifting.
 import { useMemo, useState, type ReactNode } from 'react'
-import { Plus, Check, RotateCcw, Trash2, Eye, EyeOff } from 'lucide-react'
+import { Plus, Check, RotateCcw, Trash2, Eye, EyeOff, Search, ShieldCheck, ChevronRight, Pin, Lock, Paperclip, ListChecks, MapPin, Cake, Heart, Hourglass, CalendarDays, Pill, Repeat, Bell } from 'lucide-react'
 import { useVault, live } from '../store/vault'
 import type { AnyRecord, Bill, Expense, ImpDate, Item, Med, Note, RecordType, Task, VaultItem } from '../types'
 import { blank, Editor, CopyBtn } from '../components/Editor'
-import { Btn, Card, Chips, Empty, Header, Section, money, cx, toast } from '../components/ui'
+import { Btn, Card, Chips, Empty, Header, Input, Section, money, cx, toast } from '../components/ui'
 import { fmtWhen } from '../lib/parse'
 import { completeTask, payBill, dateOccurrence, dayKey, takeMed } from '../lib/actions'
 import { TYPE_LABEL } from '../types'
 import { SecureSpace } from './SecureSpace'
+
+const DAY = 864e5
+const startOfDay = (ms = Date.now()) => new Date(ms).setHours(0, 0, 0, 0)
+const shortDate = (ms: number) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+/** Time alone for today, "Tomorrow, …" next, the full date further out. */
+function dueLabel(ms: number) {
+  const d = Math.round((startOfDay(ms) - startOfDay()) / DAY)
+  return d === 0 ? clock(ms) : d === 1 ? `Tomorrow, ${clock(ms)}` : fmtWhen(ms)
+}
 
 function useEditor() {
   const [edit, setEdit] = useState<AnyRecord | null>(null)
@@ -23,25 +33,45 @@ export function Tasks() {
   const [tab, setTab] = useState<'open' | 'nodate' | 'done'>('open')
   const e = useEditor()
   const tasks = live(records, 'task')
-  const list = tasks.filter((t) => tab === 'done' ? t.done : !t.done && (tab === 'nodate' ? !t.due : !!t.due))
-    .sort((a, b) => tab === 'done' ? (b.doneAt ?? 0) - (a.doneAt ?? 0) : (a.due ?? 0) - (b.due ?? 0) || (a.priority === 'high' ? -1 : 1))
+  const open = tasks.filter((t) => !t.done)
+  const byDue = (a: Task, b: Task) => (a.due ?? 0) - (b.due ?? 0) || Number(b.priority === 'high') - Number(a.priority === 'high')
+  const today = startOfDay(), tomorrow = today + DAY
+  const scheduled = open.filter((t) => t.due).sort(byDue)
+  const groups: [string, Task[]][] = [
+    ['Overdue', scheduled.filter((t) => t.due! < Date.now())],
+    ['Today', scheduled.filter((t) => t.due! >= Date.now() && t.due! < tomorrow)],
+    ['Tomorrow', scheduled.filter((t) => t.due! >= tomorrow && t.due! < tomorrow + DAY)],
+    ['Later', scheduled.filter((t) => t.due! >= tomorrow + DAY)],
+  ]
+  const anytime = open.filter((t) => !t.due).sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || b.updatedAt - a.updatedAt)
+  const done = tasks.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
   return <>
-    <Header title="Tasks" right={<AddBtn type="task" open={e.open} />} />
+    <Header title="Tasks" sub={open.length ? `${open.length} open` : undefined} right={<AddBtn type="task" open={e.open} />} />
     <Chips value={tab} onChange={setTab} options={[{ v: 'open', l: 'Scheduled' }, { v: 'nodate', l: 'Anytime' }, { v: 'done', l: 'Done' }]} />
-    <div className="space-y-2">{list.length ? list.map((t) => <TaskRow key={t.id} t={t} onOpen={() => e.open(t)} />) : <Empty>Nothing here 🎉</Empty>}</div>
+    {tab === 'open' && (scheduled.length ? groups.filter(([, l]) => l.length).map(([title, list]) =>
+      <Section key={title} title={title}>{list.map((t) => <TaskRow key={t.id} t={t} onOpen={() => e.open(t)} />)}</Section>)
+      : <Empty>Nothing scheduled. Add a task with a time, like “kal 10 baje bank jaana”.</Empty>)}
+    {tab === 'nodate' && (anytime.length ? <Section title="Whenever you get to it">{anytime.map((t) => <TaskRow key={t.id} t={t} onOpen={() => e.open(t)} />)}</Section>
+      : <Empty>No tasks without a date. Tasks you add without a time land here.</Empty>)}
+    {tab === 'done' && (done.length ? <Section title="Completed">{done.slice(0, 100).map((t) => <TaskRow key={t.id} t={t} onOpen={() => e.open(t)} />)}</Section>
+      : <Empty>Completed tasks show up here.</Empty>)}
     {e.view}
   </>
 }
 function TaskRow({ t, onOpen }: { t: Task; onOpen: () => void }) {
   const save = useVault((s) => s.save)
-  const overdue = !t.done && t.due && t.due < Date.now()
+  const overdue = !t.done && !!t.due && t.due < Date.now()
   return <Card className="flex items-center gap-3">
-    <button onClick={() => t.done ? save({ ...t, done: false }) : completeTask(t)} aria-label="Toggle done"
-      className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2', t.done ? 'border-orange-400 bg-orange-400 text-neutral-950' : t.priority === 'high' ? 'border-red-400' : 'border-neutral-600')}>{t.done && <Check size={14} />}</button>
-    <div className="flex-1" onClick={onOpen}>
-      <div className={cx(t.done && 'text-neutral-500 line-through')}>{t.title}</div>
-      {t.due && <div className={cx('text-xs', overdue ? 'text-red-400' : 'text-neutral-500')}>{fmtWhen(t.due)}{t.repeat !== 'none' ? ` · ${t.repeat}` : ''}{t.remind ? ' · 🔔' : ''}</div>}
-    </div>
+    <button type="button" onClick={() => t.done ? save({ ...t, done: false }) : completeTask(t)} aria-label="Toggle done"
+      className={cx('grid size-7 shrink-0 place-items-center rounded-full border-2 transition-colors', t.done ? 'border-sage bg-sage text-neutral-950' : t.priority === 'high' ? 'border-orange-400 text-transparent hover:text-orange-400' : 'border-neutral-600 text-transparent hover:border-sage hover:text-sage')}><Check size={14} /></button>
+    <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}>
+      <span className={cx('block truncate', t.done && 'text-neutral-500 line-through')}>{t.title}</span>
+      {(t.due || t.repeat !== 'none') && <span className={cx('flex items-center gap-1.5 text-sm', overdue ? 'text-kiln' : 'text-neutral-400')}>
+        {t.due && dueLabel(t.due)}
+        {t.repeat !== 'none' && <><Repeat size={12} aria-hidden />{t.repeat}</>}
+        {t.remind && <Bell size={12} aria-label="Reminder on" />}
+      </span>}
+    </button>
   </Card>
 }
 
@@ -52,40 +82,59 @@ export function Money() {
   const e = useEditor()
   const exps = live(records, 'expense')
   const now = new Date(), ms = new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+  const prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime()
   const month = exps.filter((x) => x.at >= ms && (x.kind === 'spent' || x.kind === 'income')).sort((a, b) => b.at - a.at)
   const spent = month.filter((x) => x.kind === 'spent').reduce((s, x) => s + x.amount, 0)
   const income = month.filter((x) => x.kind === 'income').reduce((s, x) => s + x.amount, 0)
+  // Same number of days into last month, so the comparison is fair mid-month.
+  const prevSameDay = Math.min(prevStart + (Date.now() - ms), ms)
+  const prevSpent = exps.filter((x) => x.kind === 'spent' && x.at >= prevStart && x.at < prevSameDay).reduce((s, x) => s + x.amount, 0)
   const cats = useMemo(() => { const c: Record<string, number> = {}; for (const x of month) if (x.kind === 'spent') c[x.category] = (c[x.category] ?? 0) + x.amount; return Object.entries(c).sort((a, b) => b[1] - a[1]) }, [month])
   const udhaar = exps.filter((x) => x.kind === 'lent' || x.kind === 'borrowed')
+  const lentOpen = udhaar.filter((x) => x.kind === 'lent' && !x.settled).reduce((s, x) => s + x.amount, 0)
+  const borrowedOpen = udhaar.filter((x) => x.kind === 'borrowed' && !x.settled).reduce((s, x) => s + x.amount, 0)
   const bills = live(records, 'bill').sort((a, b) => a.due - b.due)
+  const diff = spent - prevSpent
   return <>
     <Header title="Money" right={<AddBtn type={tab === 'bills' ? 'bill' : 'expense'} open={e.open} />} />
     <Chips value={tab} onChange={setTab} options={[{ v: 'month', l: 'This month' }, { v: 'udhaar', l: 'Lent & borrowed' }, { v: 'bills', l: 'Bills' }]} />
     {tab === 'month' && <>
-      <div className="mb-4 grid grid-cols-2 gap-2"><Card><div className="text-xs text-neutral-500">Spent</div><div className="text-xl font-semibold">{money(spent)}</div></Card><Card><div className="text-xs text-neutral-500">Income</div><div className="text-xl font-semibold text-orange-400">{money(income)}</div></Card></div>
-      {cats.length > 0 && <Section title="By category"><Card>{cats.map(([c, v]) => <div key={c} className="mb-2 last:mb-0">
-        <div className="flex justify-between text-sm"><span>{c}</span><span className="text-neutral-400">{money(v)}</span></div>
-        <div className="mt-1 h-1.5 rounded bg-neutral-800"><div className="h-1.5 rounded bg-orange-400" style={{ width: `${(v / spent) * 100}%` }} /></div></div>)}</Card></Section>}
-      <Section title="Entries">{month.length ? month.map((x) => <ExpRow key={x.id} x={x} onOpen={() => e.open(x)} />) : <Empty>No entries this month. Turn on SMS auto-read in Settings.</Empty>}</Section>
+      <div className="mb-7 grid grid-cols-2 divide-x divide-neutral-800 rounded-2xl border border-neutral-800 bg-neutral-900">
+        <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">Spent</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(spent)}</p>
+          {prevSpent > 0 && <p className={cx('mt-0.5 text-xs', diff > 0 ? 'text-kiln' : 'text-sage')}>{money(Math.abs(diff))} {diff > 0 ? 'more' : 'less'} than last month so far</p>}</div>
+        <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">Income</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-sage">{money(income)}</p></div>
+      </div>
+      {cats.length > 0 && <Section title="By category"><Card className="space-y-3 p-4">{cats.map(([c, v]) => <div key={c}>
+        <div className="flex justify-between text-sm"><span>{c}</span><span className="tabular-nums text-neutral-400">{money(v)}</span></div>
+        <div className="mt-1.5 h-1.5 rounded-full bg-neutral-800"><div className="h-1.5 rounded-full bg-orange-400" style={{ width: `${(v / spent) * 100}%` }} /></div></div>)}</Card></Section>}
+      <Section title="Entries">{month.length ? month.map((x) => <ExpRow key={x.id} x={x} onOpen={() => e.open(x)} />) : <Empty>No entries this month. Type “250 chai” in Add or ask, or turn on bank SMS in Settings.</Empty>}</Section>
     </>}
-    {tab === 'udhaar' && <Section title="Lent & borrowed">{udhaar.length ? udhaar.sort((a, b) => Number(a.settled) - Number(b.settled)).map((x) => <ExpRow key={x.id} x={x} onOpen={() => e.open(x)} />) : <Empty>Nothing lent or borrowed</Empty>}</Section>}
-    {tab === 'bills' && <Section title="Bills & renewals">{bills.length ? bills.map((b) => <BillRow key={b.id} b={b} onOpen={() => e.open(b)} />) : <Empty>No bills</Empty>}</Section>}
+    {tab === 'udhaar' && <>
+      {(lentOpen > 0 || borrowedOpen > 0) && <div className="mb-7 grid grid-cols-2 divide-x divide-neutral-800 rounded-2xl border border-neutral-800 bg-neutral-900">
+        <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">Others owe you</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(lentOpen)}</p></div>
+        <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">You owe</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(borrowedOpen)}</p></div>
+      </div>}
+      <Section title="Lent & borrowed">{udhaar.length ? udhaar.sort((a, b) => Number(a.settled) - Number(b.settled)).map((x) => <ExpRow key={x.id} x={x} onOpen={() => e.open(x)} />) : <Empty>Nothing lent or borrowed. Try “Rahul ko 500 diye”.</Empty>}</Section>
+    </>}
+    {tab === 'bills' && <Section title="Bills & renewals">{bills.length ? bills.map((b) => <BillRow key={b.id} b={b} onOpen={() => e.open(b)} />) : <Empty>No bills yet. Add rent, recharge or insurance and Ember reminds you before the due date.</Empty>}</Section>}
     {e.view}
   </>
 }
 function ExpRow({ x, onOpen }: { x: Expense; onOpen: () => void }) {
-  const sign = x.kind === 'income' ? '+' : x.kind === 'lent' ? '→' : x.kind === 'borrowed' ? '←' : '−'
-  return <Card onClick={onOpen} className={cx('flex items-center justify-between', x.settled && 'opacity-50')}>
-    <div><div className="text-sm">{x.title}</div><div className="text-xs text-neutral-500">{x.category} · {new Date(x.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}{x.source === 'sms' ? ' · SMS' : ''}{x.settled ? ' · settled' : ''}</div></div>
-    <div className={cx('font-medium', x.kind === 'income' && 'text-orange-400')}>{sign}{money(x.amount)}</div>
+  const sign = x.kind === 'income' ? '+' : x.kind === 'lent' ? '→ ' : x.kind === 'borrowed' ? '← ' : '−'
+  const meta = [x.category, shortDate(x.at), x.source === 'sms' ? 'from SMS' : '', x.settled ? 'settled' : ''].filter(Boolean).join(', ')
+  return <Card onClick={onOpen} className={cx('flex items-center justify-between gap-3', x.settled && 'opacity-50')}>
+    <div className="min-w-0"><div className="truncate">{x.title}</div><div className="text-sm text-neutral-400">{meta}</div></div>
+    <div className={cx('shrink-0 font-medium tabular-nums', x.kind === 'income' && 'text-sage')}>{sign}{money(x.amount)}</div>
   </Card>
 }
 function BillRow({ b, onOpen }: { b: Bill; onOpen: () => void }) {
-  const soon = b.due - Date.now() < 3 * 864e5
+  const soon = b.due - Date.now() < 3 * DAY
+  const paid = b.remindDaysBefore < 0
   return <Card className="flex items-center gap-3">
-    <div className="flex-1" onClick={onOpen}><div>{b.title}{b.amount ? <span className="text-neutral-400"> · {money(b.amount)}</span> : null}</div>
-      <div className={cx('text-xs', soon ? 'text-amber-400' : 'text-neutral-500')}>{b.remindDaysBefore < 0 ? 'Paid' : `Due ${fmtWhen(b.due)}`} · {b.repeat}</div></div>
-    {b.remindDaysBefore >= 0 && <Btn variant="soft" className="px-3 py-1.5" onClick={async () => { await payBill(b); toast('Paid ✓') }}>Paid</Btn>}
+    <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}><span className="block truncate">{b.title}{b.amount ? <span className="text-neutral-400">, {money(b.amount)}</span> : null}</span>
+      <span className={cx('block text-sm', !paid && soon ? 'text-glow' : 'text-neutral-400')}>{paid ? 'Paid' : `Due ${fmtWhen(b.due)}`}{b.repeat !== 'none' ? `, ${b.repeat}` : ''}</span></button>
+    {!paid && <Btn variant="soft" className="px-3 py-1.5" onClick={async () => { await payBill(b); toast('Marked paid') }}>Paid</Btn>}
   </Card>
 }
 
@@ -97,29 +146,38 @@ export function Vault() {
   const e = useEditor()
   const items = live(records, 'vault').filter((v) => !v.secureSpace && (!q || `${v.title} ${v.username ?? ''} ${v.url ?? ''}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.title.localeCompare(b.title))
   return <>
-    <Header title="Vault" sub="Passwords, IDs, documents — never sent to AI" right={<AddBtn type="vault" open={e.open} />} />
-    <Btn variant="soft" className="mb-3" onClick={() => setSecureSpace(true)}>Secure Space</Btn>
-    <input value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Search vault" className="mb-3 w-full rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2.5 outline-none" />
-    <div className="space-y-2">{items.length ? items.map((v) => <VaultRow key={v.id} v={v} onOpen={() => e.open(v)} />) : <Empty>Your vault is empty</Empty>}</div>
+    <Header title="Vault" sub="Passwords, IDs and documents. Never given to the AI." right={<AddBtn type="vault" open={e.open} />} />
+    <button type="button" aria-label="Secure Space" onClick={() => setSecureSpace(true)} className="mb-6 flex w-full items-center gap-3.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-4 text-left transition-colors hover:bg-neutral-800/70">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sage/15 text-sage"><ShieldCheck size={20} /></span>
+      <span className="min-w-0 flex-1"><span className="block font-medium">Secure Space</span><span className="block text-sm text-neutral-400">Keys and secrets behind a second passphrase</span></span>
+      <ChevronRight size={17} className="text-neutral-600" />
+    </button>
+    <div className="relative mb-5"><Search size={17} className="pointer-events-none absolute left-3.5 top-3.5 text-neutral-500" /><Input aria-label="Search vault" value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Search vault" className="pl-10" /></div>
+    {items.length ? <Section title={q ? `${items.length} found` : 'Saved items'}>{items.map((v) => <VaultRow key={v.id} v={v} onOpen={() => e.open(v)} />)}</Section>
+      : <Empty>{q ? `Nothing matches “${q}”.` : 'Your vault is empty. Tap + to save a password, ID number or document.'}</Empty>}
     {e.view}
     {secureSpace && <SecureSpace onClose={() => setSecureSpace(false)} />}
   </>
 }
 function VaultRow({ v, onOpen }: { v: VaultItem; onOpen: () => void }) {
   const [show, setShow] = useState(false)
+  const secret = v.password || v.number
   return <Card>
-    <div className="flex items-center gap-2"><div className="flex-1" onClick={onOpen}><div>{v.title}</div><div className="text-xs text-neutral-500">{v.username || v.kind}{v.attachments.length ? ` · ${v.attachments.length} file(s)` : ''}</div></div>
-      {(v.password || v.number) && <><Btn variant="ghost" className="px-2" onClick={() => setShow(!show)}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</Btn><CopyBtn text={v.password || v.number} /></>}</div>
-    {show && <div className="mt-2 break-all rounded-lg bg-neutral-950 p-2 font-mono text-sm">{v.password || v.number}</div>}
+    <div className="flex items-center gap-2">
+      <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}><span className="block truncate">{v.title}</span>
+        <span className="block text-sm text-neutral-400">{v.username || v.kind}{v.attachments.length ? `, ${v.attachments.length} file${v.attachments.length > 1 ? 's' : ''}` : ''}</span></button>
+      {secret && <><Btn variant="ghost" className="px-2" aria-label={show ? 'Hide' : 'Show'} onClick={() => setShow(!show)}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</Btn><CopyBtn text={secret} /></>}
+    </div>
+    {show && <div className="mt-2 break-all rounded-lg bg-neutral-950 p-2.5 font-mono text-sm">{secret}</div>}
   </Card>
 }
 
 // ---------------- Generic simple lists ----------------
-function SimpleList<T extends AnyRecord>({ title, type, sub, items, row }: { title: string; type: RecordType; sub?: string; items: T[]; row: (r: T) => ReactNode }) {
+function SimpleList<T extends AnyRecord>({ title, type, sub, items, row, empty }: { title: string; type: RecordType; sub?: string; items: T[]; row: (r: T) => ReactNode; empty: string }) {
   const e = useEditor()
   return <>
     <Header title={title} sub={sub} right={<AddBtn type={type} open={e.open} />} />
-    <div className="space-y-2">{items.length ? items.map((r) => <Card key={r.id} onClick={() => e.open(r)}>{row(r)}</Card>) : <Empty>Nothing yet. Tap + to add.</Empty>}</div>
+    {items.length ? <div className="list-group">{items.map((r) => <Card key={r.id} onClick={() => e.open(r)}>{row(r)}</Card>)}</div> : <Empty>{empty}</Empty>}
     {e.view}
   </>
 }
@@ -127,24 +185,31 @@ function SimpleList<T extends AnyRecord>({ title, type, sub, items, row }: { tit
 export function Notes() {
   const records = useVault((s) => s.records)
   const notes = live(records, 'note').sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt)
-  return <SimpleList<Note> title="Notes" type="note" items={notes} row={(n) => <>
-    <div className="font-medium">{n.pinned ? '📌 ' : ''}{n.secret ? '🔒 ' : ''}{n.title}</div>
-    {n.body && <div className="line-clamp-2 text-sm text-neutral-400">{n.body}</div>}
-    <div className="mt-1 text-xs text-neutral-500">{n.checklist.length ? `☑ ${n.checklist.filter((c) => c.done).length}/${n.checklist.length} · ` : ''}{n.attachments.length ? `📎 ${n.attachments.length} · ` : ''}{n.tags.map((t) => '#' + t).join(' ')}</div></>} />
+  return <SimpleList<Note> title="Notes" type="note" items={notes} empty="No notes yet. Type “Note: …” in Add or ask, or tap +." row={(n) => <>
+    <div className="flex items-center gap-1.5 font-medium">{n.pinned && <Pin size={13} className="text-glow" aria-label="Pinned" />}{n.secret && <Lock size={13} className="text-neutral-400" aria-label="Private" />}<span className="truncate">{n.title}</span></div>
+    {n.body && <div className="mt-0.5 line-clamp-2 text-sm text-neutral-400">{n.body}</div>}
+    {(n.checklist.length > 0 || n.attachments.length > 0 || n.tags.length > 0) && <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-neutral-500">
+      {n.checklist.length > 0 && <span className="flex items-center gap-1"><ListChecks size={12} />{n.checklist.filter((c) => c.done).length}/{n.checklist.length}</span>}
+      {n.attachments.length > 0 && <span className="flex items-center gap-1"><Paperclip size={12} />{n.attachments.length}</span>}
+      {n.tags.length > 0 && <span>{n.tags.map((t) => '#' + t).join(' ')}</span>}
+    </div>}</>} />
 }
+const DATE_ICON = { birthday: Cake, anniversary: Heart, expiry: Hourglass } as Record<string, typeof Cake>
 export function Dates() {
   const records = useVault((s) => s.records)
   const items = live(records, 'date').sort((a, b) => dateOccurrence(a) - dateOccurrence(b))
-  return <SimpleList<ImpDate> title="Important dates" type="date" items={items} row={(d) => {
-    const days = Math.round((dateOccurrence(d) - new Date().setHours(0, 0, 0, 0)) / 864e5)
-    return <div className="flex justify-between"><span>{d.kind === 'birthday' ? '🎂' : d.kind === 'anniversary' ? '💍' : d.kind === 'expiry' ? '⏳' : '📅'} {d.title}</span>
-      <span className="text-sm text-neutral-400">{days === 0 ? 'Today' : days < 0 ? 'Passed' : `${days}d`} · {new Date(dateOccurrence(d)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>
+  return <SimpleList<ImpDate> title="Important dates" type="date" items={items} empty="Add birthdays, anniversaries and renewals. Ember reminds you before each one." row={(d) => {
+    const days = Math.round((dateOccurrence(d) - startOfDay()) / DAY)
+    const Icon = DATE_ICON[d.kind] ?? CalendarDays
+    return <div className="flex items-center gap-3"><Icon size={16} className="shrink-0 text-neutral-400" /><span className="min-w-0 flex-1 truncate">{d.title}</span>
+      <span className={cx('shrink-0 text-sm tabular-nums', days === 0 ? 'font-medium text-glow' : 'text-neutral-400')}>{days === 0 ? 'Today' : days < 0 ? 'Passed' : days === 1 ? 'Tomorrow' : `in ${days} days`}, {shortDate(dateOccurrence(d))}</span></div>
   }} />
 }
 export function Items() {
   const records = useVault((s) => s.records)
   const items = live(records, 'item').sort((a, b) => a.title.localeCompare(b.title))
-  return <SimpleList<Item> title="Where is it?" type="item" sub="Where you kept things" items={items} row={(i) => <><div className="font-medium">{i.title}</div><div className="text-sm text-neutral-400">📍 {i.place || '—'}</div></>} />
+  return <SimpleList<Item> title="Where is it?" type="item" sub="Where you kept things" items={items} empty="Tell Ember where you kept something, like “passport almari ke upar wale drawer mein”."
+    row={(i) => <><div className="font-medium">{i.title}</div><div className="flex items-center gap-1.5 text-sm text-neutral-400"><MapPin size={13} className="shrink-0" />{i.place || 'No place saved'}</div></>} />
 }
 export function Meds() {
   const records = useVault((s) => s.records)
@@ -152,12 +217,13 @@ export function Meds() {
   const e = useEditor()
   const k = dayKey(new Date())
   return <>
-    <Header title="Medicines" right={<AddBtn type="med" open={e.open} />} />
-    <div className="space-y-2">{meds.length ? meds.map((m: Med) => <Card key={m.id} className={cx(!m.active && 'opacity-50')}>
-      <div onClick={() => e.open(m)}><div className="font-medium">💊 {m.name}</div><div className="text-xs text-neutral-500">{m.dose}</div></div>
-      <div className="mt-2 flex flex-wrap gap-2">{m.times.map((t) => { const slot = `${k} ${t}`, taken = !!m.taken[slot]
-        return <button key={t} disabled={taken || !m.active} onClick={() => takeMed(m, slot)} className={cx('rounded-full px-3 py-1 text-sm', taken ? 'bg-orange-400/20 text-orange-300' : 'bg-neutral-800')}>{taken ? '✓ ' : ''}{t}</button> })}</div>
-    </Card>) : <Empty>No medicines</Empty>}</div>
+    <Header title="Medicines" sub={meds.some((m) => m.active) ? 'Tap a time when you take a dose' : undefined} right={<AddBtn type="med" open={e.open} />} />
+    {meds.length ? <div className="list-group">{meds.map((m: Med) => <Card key={m.id} className={cx(!m.active && 'opacity-50')}>
+      <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => e.open(m)}><Pill size={16} className="shrink-0 text-neutral-400" /><span className="font-medium">{m.name}</span>{m.dose && <span className="text-sm text-neutral-400">{m.dose}</span>}</button>
+      <div className="mt-2.5 flex flex-wrap gap-2">{m.times.map((t) => { const slot = `${k} ${t}`, taken = !!m.taken[slot]
+        return <button type="button" key={t} disabled={taken || !m.active} onClick={() => takeMed(m, slot)} aria-label={taken ? `${t} taken` : `Take ${t} dose`}
+          className={cx('flex items-center gap-1 rounded-full border px-3 py-1 text-sm tabular-nums', taken ? 'border-sage/40 bg-sage/15 text-sage' : 'border-neutral-700 hover:border-neutral-500')}>{taken && <Check size={13} />}{t}</button> })}</div>
+    </Card>)}</div> : <Empty>No medicines yet. Add one with its times and Ember reminds you for each dose.</Empty>}
     {e.view}
   </>
 }
@@ -168,10 +234,10 @@ export function Trash() {
   const items = Object.values(records).filter((r) => r.deletedAt).sort((a, b) => b.deletedAt! - a.deletedAt!)
   return <>
     <Header title="Trash" sub="Items are deleted forever after 30 days" />
-    <div className="space-y-2">{items.length ? items.map((r) => <Card key={r.id} className="flex items-center gap-2">
-      <div className="flex-1"><div className="text-sm">{'title' in r ? r.title : r.name}</div><div className="text-xs text-neutral-500">{TYPE_LABEL[r.type]} · {Math.max(0, 30 - Math.floor((Date.now() - r.deletedAt!) / 864e5))} days left</div></div>
+    {items.length ? <div className="list-group">{items.map((r) => <Card key={r.id} className="flex items-center gap-2">
+      <div className="min-w-0 flex-1"><div className="truncate">{'title' in r ? r.title : r.name}</div><div className="text-sm text-neutral-400">{TYPE_LABEL[r.type]}, {Math.max(0, 30 - Math.floor((Date.now() - r.deletedAt!) / DAY))} days left</div></div>
       <Btn variant="soft" className="px-2" onClick={() => restore(r.id)} aria-label="Restore"><RotateCcw size={16} /></Btn>
       <Btn variant="danger" className="px-2" onClick={() => confirm('Delete forever?') && purge(r.id)} aria-label="Delete forever"><Trash2 size={16} /></Btn>
-    </Card>) : <Empty>Trash is empty</Empty>}</div>
+    </Card>)}</div> : <Empty>Trash is empty.</Empty>}
   </>
 }

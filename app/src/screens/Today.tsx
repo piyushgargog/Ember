@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Clock, Sun, Moon, CalendarDays, Search, Sparkles, Pill, Receipt, Cake } from 'lucide-react'
+import { Check, Clock, Sun, Moon, CalendarDays, CalendarRange, Search, Sparkles, Pill, Receipt, Cake } from 'lucide-react'
 import { useVault } from '../store/vault'
 import { dueNow, act, type Alert } from '../lib/reminders'
 import { facts, smartSummary, describe, searchForUser } from '../ai/assistant'
@@ -29,7 +29,7 @@ export default function Today() {
   const [edit, setEdit] = useState<AnyRecord | null>(null)
   const [summary, setSummary] = useState<string | null>(null)
   const [briefBusy, setBriefBusy] = useState(false)
-  const brief = async (when: 'morning' | 'night') => { if (briefBusy) return; setBriefBusy(true); setSummary(null); try { setSummary(await smartSummary(all, when)) } finally { setBriefBusy(false) } }
+  const brief = async (when: 'morning' | 'night' | 'week') => { if (briefBusy) return; setBriefBusy(true); setSummary(null); try { setSummary(await smartSummary(all, when)) } finally { setBriefBusy(false) } }
   const [gEvents, setG] = useState<{ title: string; at: string }[]>([])
   const [q, setQ] = useState('')
   useEffect(() => { setAlerts(dueNow(all)); const id = setInterval(() => setAlerts(dueNow(Object.values(useVault.getState().records))), 30000); return () => clearInterval(id) }, [all])
@@ -80,6 +80,7 @@ export default function Today() {
             <div className="flex flex-wrap gap-2">
               <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('morning')}><Sun size={14} className="mr-1.5 inline" />Plan my day</Btn>
               <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('night')}><Moon size={14} className="mr-1.5 inline" />Review today</Btn>
+              <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('week')}><CalendarRange size={14} className="mr-1.5 inline" />Review my week</Btn>
             </div>
             {briefBusy ? <p role="status" className="mt-3 flex items-center gap-2 text-sm text-neutral-400"><Sparkles size={14} className="text-glow" />Writing your brief…</p>
               : summary && <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">{summary}</p>}

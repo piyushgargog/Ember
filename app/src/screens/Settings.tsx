@@ -57,72 +57,6 @@ export default function Settings() {
   return <>
     <Header title="Settings" right={<Btn variant="soft" onClick={lock}><Lock size={16} className="mr-1 inline" />Lock</Btn>} />
 
-    <Section title="AI (offline Gemma)">
-      <Card>
-        <div className="mb-1 flex items-center gap-2 font-medium"><Cpu size={16} />Offline AI model</div>
-        {!isNative() ? (wm && !wm.gpu ? <p className="text-sm text-neutral-400">WebGPU is unavailable in this browser. Ember uses offline rules until a GPU is available.</p> : <>
-          {webDl.status === 'downloading' ? <div className="text-sm text-neutral-300">
-            <p>Downloading {webDl.fileName}</p>
-            <progress className="mt-2 h-2 w-full overflow-hidden rounded accent-orange-400" aria-label="Model download" max={webDl.total} value={webDl.received} />
-            <p className="mt-1">{Math.round(webDl.received / webDl.total * 100)}% · {(webDl.received / 1e6).toFixed(0)} MB / {(webDl.total / 1e6).toFixed(0)} MB</p>
-          </div> : <p className="text-sm text-neutral-400">{wm ? wm.available ? `Ready: ${wm.fileName} (${((wm.sizeBytes ?? 0) / 1e9).toFixed(2)} GB) · runs on this computer's GPU` : 'No model yet. Download once (stays in this browser).' : 'Checking model storage…'}</p>}
-          {webDl.status === 'error' && <p className="mt-1 text-sm text-red-300" role="alert">{webDl.message}</p>}
-          <div className="mt-2 flex flex-wrap gap-2">
-            {WEB_MODELS.map((m) => <Btn key={m.id} variant="soft" disabled={busy || !wm?.gpu || webDl.status === 'downloading'} onClick={() => run(async () => { await webDownload(m); toast('Model ready') })}><Download size={14} className="mr-1 inline" />{m.label}</Btn>)}
-            <label className="cursor-pointer rounded-xl bg-neutral-800 px-4 py-2.5 text-sm">
-              <Upload size={14} className="mr-1 inline" />Import Gemma model
-              <input type="file" accept=".task" className="sr-only" disabled={busy || webDl.status === 'downloading'} onChange={(event) => {
-                const file = event.target.files?.[0]
-                event.target.value = ''
-                if (file) void run(async () => { await webImport(file); setWm(await webStatus()); toast('Gemma model ready') })
-              }} />
-            </label>
-            {wm?.available && <Btn variant="soft" disabled={busy || webDl.status === 'downloading'} onClick={() => run(webExport)}>Export Gemma model</Btn>}
-            {wm?.available && <Btn variant="soft" disabled={busy || webDl.status === 'downloading'} onClick={() => run(async () => { await webDelete(); setWm(await webStatus()); toast('Model removed') })}>Remove model</Btn>}
-          </div></>) : <>
-          <p className="text-sm text-neutral-400">{model?.available ? `Ready: ${model.modelPath?.split('/').pop()} (${((model.sizeBytes ?? 0) / 1e9).toFixed(2)} GB)${model.loaded ? ` · loaded on ${model.backend}` : ''}` : 'No model yet. Download it once over Wi-Fi.'}</p>
-          {dl && dl.total > 0 && dl.received < dl.total && <div className="mt-2 h-2 rounded bg-neutral-800"><div className="h-2 rounded bg-orange-400" style={{ width: `${(dl.received / dl.total) * 100}%` }} /></div>}
-          <div className="mt-2 flex flex-wrap gap-2">
-            {MODELS.map((m) => <Btn key={m.id} variant="soft" disabled={busy} onClick={() => run(async () => { await Gemma.download({ url: m.url, fileName: m.fileName }); setModel(await Gemma.status()); toast('Model ready') })}><Download size={14} className="mr-1 inline" />{m.label}</Btn>)}
-            <Btn variant="soft" disabled={busy} onClick={() => run(async () => { await Gemma.pickModel(); setModel(await Gemma.status()); toast('Model imported') })}>Pick .litertlm file</Btn>
-          </div></>}
-      </Card>
-    </Section>
-
-    <Section title="Reminders & summary">
-      <Card>
-        <div className="flex items-center gap-2"><Clock size={16} /><span className="flex-1 text-sm">Morning brief</span><input type="time" value={settings.morningTime} onChange={(e) => e.target.value && updateSettings({ morningTime: e.target.value }).then(() => rescheduleNative())} className="rounded-lg bg-neutral-800 px-2 py-1" /></div>
-        <div className="mt-2 flex items-center gap-2"><Clock size={16} /><span className="flex-1 text-sm">Night review</span><input type="time" value={settings.nightTime} onChange={(e) => e.target.value && updateSettings({ nightTime: e.target.value }).then(() => rescheduleNative())} className="rounded-lg bg-neutral-800 px-2 py-1" /></div>
-        {!Capacitor.isNativePlatform() && typeof Notification !== 'undefined' && Notification.permission !== 'granted' &&
-          <Btn variant="soft" className="mt-3" onClick={() => Notification.requestPermission().then((p) => toast(p === 'granted' ? 'Notifications on' : 'Permission denied', p !== 'granted'))}>Enable browser notifications</Btn>}
-      </Card>
-    </Section>
-
-    {Capacitor.isNativePlatform() && <Section title="Bank SMS">
-      <Card>
-        <div className="flex items-center gap-2 font-medium"><MessageSquare size={16} />Auto-add expenses from bank/UPI SMS</div>
-        <p className="text-sm text-neutral-400">SMS are read only on this phone and saved encrypted. OTPs and promotional messages are ignored.</p>
-        <Toggle on={smsOn} label="Auto-read SMS" onChange={(v) => run(async () => { await setMeta('smsAuto', v); setSmsOn(v); if (v) { const n = await importSms(); toast(`${n} expenses added from SMS`) } })} />
-        {smsOn && <Btn variant="soft" disabled={busy} onClick={() => run(async () => toast(`${await importSms()} new expenses`))}>Scan now</Btn>}
-        {smsUnread.length > 0 && !smsAi && <div className="mt-3 rounded-lg border border-neutral-800 p-3 text-sm">
-          <div className="text-neutral-300">{smsUnread.length} bank SMS couldn't be read automatically.</div>
-          <div className="mt-2 flex gap-2">
-            <Btn variant="soft" disabled={busy} onClick={() => run(async () => setSmsAi(await askGemmaAboutSms()))}>Ask offline AI</Btn>
-            <Btn variant="ghost" disabled={busy} onClick={() => run(async () => { await dismissUnreadSms(smsUnread.map((m) => m.id)); toast('Dismissed') })}>Dismiss</Btn>
-          </div></div>}
-        {smsAi && <div className="mt-3 space-y-2">
-          {smsAi.map(({ msg, e }) => <div key={msg.id} className="rounded-lg border border-neutral-800 p-3 text-sm">
-            <div className="line-clamp-2 text-neutral-500">{msg.body}</div>
-            {e ? <div className="mt-1 font-medium">{e.kind === 'income' ? 'Income' : 'Spent'} ₹{e.amount} — {e.title}</div> : <div className="mt-1 text-neutral-400">Not a payment</div>}
-            <div className="mt-2 flex gap-2">
-              {e && <Btn variant="soft" onClick={() => run(async () => { await saveSmsExpense(e); await dismissUnreadSms([msg.id]); setSmsAi((l) => l!.filter((x) => x.msg.id !== msg.id)); toast('Saved') })}>Save</Btn>}
-              <Btn variant="ghost" onClick={() => run(async () => { await dismissUnreadSms([msg.id]); setSmsAi((l) => l!.filter((x) => x.msg.id !== msg.id)) })}>Skip</Btn>
-            </div></div>)}
-          {smsAi.length === 0 && <Btn variant="ghost" onClick={() => setSmsAi(null)}>Done</Btn>}
-        </div>}
-      </Card>
-    </Section>}
-
     <Section title="Security">
       <Card>
         {localUnlock ? <Btn variant="soft" disabled={busy} onClick={() => run(async () => {
@@ -208,8 +142,6 @@ export default function Settings() {
       </Card>
     </Section>
 
-    {isNative() && <BackgroundReminders />}
-
     <Section title="Backup">
       <Card>
         <div className="flex flex-wrap gap-2">
@@ -217,9 +149,78 @@ export default function Settings() {
           <label className="cursor-pointer rounded-xl bg-neutral-800 px-4 py-2.5 text-sm"><Upload size={14} className="mr-1 inline" />Import<input type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && run(async () => toast(`${await importBackupFile(e.target.files![0])} items merged`))} /></label>
           {folderBackupSupported() && <Btn variant="soft" onClick={() => run(async () => toast(`Backed up to ${await backupNowToFolder()}`))}><FolderDown size={14} className="mr-1 inline" />Weekly backup folder (Windows PC)</Btn>}
         </div>
-        <p className="mt-2 text-xs text-neutral-500">Last folder backup: {settings.lastBackup ? new Date(settings.lastBackup).toLocaleDateString('en-IN') : 'never'}. Backups are encrypted — useless without your keys.</p>
+        <p className="mt-3 text-sm text-neutral-400">Once a month, save a backup off this device, on a laptop or USB drive. On a new device, that file and your Recovery Code bring everything back, even without Drive.</p>
+        <p className="mt-1 text-xs text-neutral-500">Last folder backup: {settings.lastBackup ? new Date(settings.lastBackup).toLocaleDateString('en-IN') : 'never'}. Backup files are encrypted and useless without your keys.</p>
       </Card>
     </Section>
+
+    <Section title="Reminders & daily brief">
+      <Card>
+        <div className="flex items-center gap-2"><Clock size={16} /><span className="flex-1 text-sm">Morning brief</span><input type="time" value={settings.morningTime} onChange={(e) => e.target.value && updateSettings({ morningTime: e.target.value }).then(() => rescheduleNative())} className="rounded-lg bg-neutral-800 px-2 py-1" /></div>
+        <div className="mt-2 flex items-center gap-2"><Clock size={16} /><span className="flex-1 text-sm">Night review</span><input type="time" value={settings.nightTime} onChange={(e) => e.target.value && updateSettings({ nightTime: e.target.value }).then(() => rescheduleNative())} className="rounded-lg bg-neutral-800 px-2 py-1" /></div>
+        {!Capacitor.isNativePlatform() && typeof Notification !== 'undefined' && Notification.permission !== 'granted' &&
+          <Btn variant="soft" className="mt-3" onClick={() => Notification.requestPermission().then((p) => toast(p === 'granted' ? 'Notifications on' : 'Permission denied', p !== 'granted'))}>Enable browser notifications</Btn>}
+      </Card>
+    </Section>
+
+    {isNative() && <BackgroundReminders />}
+
+    <Section title="Offline AI">
+      <Card>
+        <div className="mb-1 flex items-center gap-2 font-medium"><Cpu size={16} />Offline AI model</div>
+        {!isNative() ? (wm && !wm.gpu ? <p className="text-sm text-neutral-400">WebGPU is unavailable in this browser. Ember uses offline rules until a GPU is available.</p> : <>
+          {webDl.status === 'downloading' ? <div className="text-sm text-neutral-300">
+            <p>Downloading {webDl.fileName}</p>
+            <progress className="mt-2 h-2 w-full overflow-hidden rounded accent-orange-400" aria-label="Model download" max={webDl.total} value={webDl.received} />
+            <p className="mt-1">{Math.round(webDl.received / webDl.total * 100)}% · {(webDl.received / 1e6).toFixed(0)} MB / {(webDl.total / 1e6).toFixed(0)} MB</p>
+          </div> : <p className="text-sm text-neutral-400">{wm ? wm.available ? `Ready: ${wm.fileName} (${((wm.sizeBytes ?? 0) / 1e9).toFixed(2)} GB) · runs on this computer's GPU` : 'No model yet. Download once (stays in this browser).' : 'Checking model storage…'}</p>}
+          {webDl.status === 'error' && <p className="mt-1 text-sm text-red-300" role="alert">{webDl.message}</p>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {WEB_MODELS.map((m) => <Btn key={m.id} variant="soft" disabled={busy || !wm?.gpu || webDl.status === 'downloading'} onClick={() => run(async () => { await webDownload(m); toast('Model ready') })}><Download size={14} className="mr-1 inline" />{m.label}</Btn>)}
+            <label className="cursor-pointer rounded-xl bg-neutral-800 px-4 py-2.5 text-sm">
+              <Upload size={14} className="mr-1 inline" />Import Gemma model
+              <input type="file" accept=".task" className="sr-only" disabled={busy || webDl.status === 'downloading'} onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) void run(async () => { await webImport(file); setWm(await webStatus()); toast('Gemma model ready') })
+              }} />
+            </label>
+            {wm?.available && <Btn variant="soft" disabled={busy || webDl.status === 'downloading'} onClick={() => run(webExport)}>Export Gemma model</Btn>}
+            {wm?.available && <Btn variant="soft" disabled={busy || webDl.status === 'downloading'} onClick={() => run(async () => { await webDelete(); setWm(await webStatus()); toast('Model removed') })}>Remove model</Btn>}
+          </div></>) : <>
+          <p className="text-sm text-neutral-400">{model?.available ? `Ready: ${model.modelPath?.split('/').pop()} (${((model.sizeBytes ?? 0) / 1e9).toFixed(2)} GB)${model.loaded ? ` · loaded on ${model.backend}` : ''}` : 'No model yet. Download it once over Wi-Fi.'}</p>
+          {dl && dl.total > 0 && dl.received < dl.total && <div className="mt-2 h-2 rounded bg-neutral-800"><div className="h-2 rounded bg-orange-400" style={{ width: `${(dl.received / dl.total) * 100}%` }} /></div>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {MODELS.map((m) => <Btn key={m.id} variant="soft" disabled={busy} onClick={() => run(async () => { await Gemma.download({ url: m.url, fileName: m.fileName }); setModel(await Gemma.status()); toast('Model ready') })}><Download size={14} className="mr-1 inline" />{m.label}</Btn>)}
+            <Btn variant="soft" disabled={busy} onClick={() => run(async () => { await Gemma.pickModel(); setModel(await Gemma.status()); toast('Model imported') })}>Pick .litertlm file</Btn>
+          </div></>}
+      </Card>
+    </Section>
+
+    {Capacitor.isNativePlatform() && <Section title="Bank SMS">
+      <Card>
+        <div className="flex items-center gap-2 font-medium"><MessageSquare size={16} />Auto-add expenses from bank/UPI SMS</div>
+        <p className="text-sm text-neutral-400">SMS are read only on this phone and saved encrypted. OTPs and promotional messages are ignored.</p>
+        <Toggle on={smsOn} label="Auto-read SMS" onChange={(v) => run(async () => { await setMeta('smsAuto', v); setSmsOn(v); if (v) { const n = await importSms(); toast(`${n} expenses added from SMS`) } })} />
+        {smsOn && <Btn variant="soft" disabled={busy} onClick={() => run(async () => toast(`${await importSms()} new expenses`))}>Scan now</Btn>}
+        {smsUnread.length > 0 && !smsAi && <div className="mt-3 rounded-lg border border-neutral-800 p-3 text-sm">
+          <div className="text-neutral-300">{smsUnread.length} bank SMS couldn't be read automatically.</div>
+          <div className="mt-2 flex gap-2">
+            <Btn variant="soft" disabled={busy} onClick={() => run(async () => setSmsAi(await askGemmaAboutSms()))}>Ask offline AI</Btn>
+            <Btn variant="ghost" disabled={busy} onClick={() => run(async () => { await dismissUnreadSms(smsUnread.map((m) => m.id)); toast('Dismissed') })}>Dismiss</Btn>
+          </div></div>}
+        {smsAi && <div className="mt-3 space-y-2">
+          {smsAi.map(({ msg, e }) => <div key={msg.id} className="rounded-lg border border-neutral-800 p-3 text-sm">
+            <div className="line-clamp-2 text-neutral-500">{msg.body}</div>
+            {e ? <div className="mt-1 font-medium">{e.kind === 'income' ? 'Income' : 'Spent'} ₹{e.amount} — {e.title}</div> : <div className="mt-1 text-neutral-400">Not a payment</div>}
+            <div className="mt-2 flex gap-2">
+              {e && <Btn variant="soft" onClick={() => run(async () => { await saveSmsExpense(e); await dismissUnreadSms([msg.id]); setSmsAi((l) => l!.filter((x) => x.msg.id !== msg.id)); toast('Saved') })}>Save</Btn>}
+              <Btn variant="ghost" onClick={() => run(async () => { await dismissUnreadSms([msg.id]); setSmsAi((l) => l!.filter((x) => x.msg.id !== msg.id)) })}>Skip</Btn>
+            </div></div>)}
+          {smsAi.length === 0 && <Btn variant="ghost" onClick={() => setSmsAi(null)}>Done</Btn>}
+        </div>}
+      </Card>
+    </Section>}
   </>
 }
 

@@ -1,5 +1,7 @@
 package in.yaad.app;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.webkit.RenderProcessGoneDetail;
@@ -17,6 +19,7 @@ import app.yaad.plugins.ReminderPushPlugin;
 import app.yaad.plugins.SecureClipboardPlugin;
 import app.yaad.plugins.SmsPlugin;
 import app.yaad.plugins.SpeechPlugin;
+import app.yaad.plugins.WidgetPlugin;
 
 public class MainActivity extends BridgeActivity {
     // Capacitor doesn't recover when Android kills the WebView's renderer (low memory, e.g. while the
@@ -35,8 +38,28 @@ public class MainActivity extends BridgeActivity {
         super.load();
     }
 
+    // "Share to Ember": turn shared text into an ember://share link so the web layer receives it
+    // through the same deep-link path as the widget. The app only pre-fills the assistant with it.
+    private static Intent shareAsLink(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return intent;
+        CharSequence body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (body == null) return intent;
+        String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+        String text = body.toString();
+        if (subject != null && !subject.isEmpty() && !text.contains(subject)) text = subject + "\n" + text;
+        if (text.length() > 4000) text = text.substring(0, 4000);
+        Uri link = new Uri.Builder().scheme("ember").authority("share").appendQueryParameter("text", text).build();
+        return new Intent(Intent.ACTION_VIEW, link);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(shareAsLink(intent));
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        setIntent(shareAsLink(getIntent()));
         registerPlugin(GemmaPlugin.class);
         registerPlugin(PasskeyPlugin.class);
         registerPlugin(PinProtectionPlugin.class);
@@ -46,6 +69,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GoogleAuthPlugin.class);
         registerPlugin(ReminderPushPlugin.class);
         registerPlugin(SecureClipboardPlugin.class);
+        registerPlugin(WidgetPlugin.class);
         super.onCreate(savedInstanceState);
         // No screenshots, screen recording or Recents thumbnail anywhere in the app.
         if (!BuildConfig.EMBER_TEST) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

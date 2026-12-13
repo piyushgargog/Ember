@@ -4,7 +4,7 @@ import { Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, Che
 import { Capacitor } from '@capacitor/core'
 import { ready } from './crypto/core'
 import { useVault } from './store/vault'
-import { Toasts, Sheet, cx, Header, Section, Btn, popBack, pushBack, toast } from './components/ui'
+import { Toasts, Sheet, cx, Header, Section, Btn, popBack, pushBack, toast, toastErr } from './components/ui'
 import Setup from './screens/Setup'
 import Unlock from './screens/Unlock'
 import Today from './screens/Today'
@@ -12,7 +12,7 @@ import Assistant from './screens/Assistant'
 import Settings from './screens/Settings'
 import { Tasks, Money, Vault, Notes, Dates, Items, Meds, Trash } from './screens/Lists'
 import { startWebReminderLoop, setupNative, rescheduleNative, flushPending, setReplyHandler } from './lib/reminders'
-import { maybeWeeklyBackup } from './sync/backup'
+import { applyPendingRestore, maybeWeeklyBackup } from './sync/backup'
 import { getMeta } from './db/db'
 import { syncDrive } from './sync/drive'
 import { completeDriveSignIn } from './sync/google'
@@ -21,7 +21,7 @@ import { importSms } from './lib/smsImport'
 import { App as CapApp } from '@capacitor/app'
 import { listen } from './ai/voice'
 
-// Widget deep links (ember://add, ember://voice) may arrive while locked; keep until Shell mounts.
+// Widget and share deep links (ember://add, ember://voice, ember://share) may arrive while locked; keep until Shell mounts.
 let pendingLink: string | null = null
 let linkHandler: ((url: string) => void) | null = null
 if (Capacitor.isNativePlatform()) {
@@ -64,6 +64,10 @@ export default function App() {
 }
 
 async function afterUnlock() {
+  try {
+    const restored = await applyPendingRestore()
+    if (restored !== null) toast(`Backup restored: ${restored} items`)
+  } catch (error) { toastErr(error) }
   await flushPending()
   await rescheduleNative()
   maybeWeeklyBackup().catch(() => null)
@@ -106,7 +110,7 @@ function useAutoLock(active: boolean) {
 function Shell() {
   const [tab, setTab] = useState<Tab>('today')
   const [sub, setSub] = useState<Sub>(null)
-  const [ai, setAi] = useState<{ open: boolean; initial?: string }>({ open: false })
+  const [ai, setAi] = useState<{ open: boolean; initial?: string; draft?: string }>({ open: false })
   const [, setTick] = useState(0)
   useEffect(() => startWebReminderLoop(() => setTick((x) => x + 1)), [])
   useEffect(() => { setReplyHandler((text) => setAi({ open: true, initial: text })) }, [])
@@ -115,6 +119,8 @@ function Shell() {
       pendingLink = null
       if (url.startsWith('ember://voice')) { try { const t = await listen(); setAi({ open: true, initial: t }) } catch { setAi({ open: true }) } }
       else if (url.startsWith('ember://add')) setAi({ open: true })
+      // Text shared from another app: show it for review, never act on it automatically.
+      else if (url.startsWith('ember://share')) setAi({ open: true, draft: (new URL(url).searchParams.get('text') ?? '').slice(0, 4000) })
     }
     if (pendingLink) linkHandler(pendingLink)
     return () => { linkHandler = null }
@@ -173,7 +179,7 @@ function Shell() {
       </div>
     </nav>
     <Sheet open={ai.open} onClose={() => setAi({ open: false })} title={<span className="flex items-center gap-2"><Sparkles size={18} className="text-orange-400" />Add or ask</span>}>
-      <div className="h-[70vh]"><CrashBoundary><Assistant initial={ai.initial} /></CrashBoundary></div>
+      <div className="h-[70vh]"><CrashBoundary><Assistant initial={ai.initial} draft={ai.draft} /></CrashBoundary></div>
     </Sheet>
   </div>
 }

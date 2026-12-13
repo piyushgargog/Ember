@@ -13,9 +13,10 @@ import { TYPE_LABEL } from '../types'
 
 interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; usedModel?: boolean; savedIdx?: number[] }
 
-export default function Assistant({ initial, onClose }: { initial?: string; onClose?: () => void }) {
+/** `initial` is sent at once (voice, notification reply); `draft` is only placed in the box for review (shared text). */
+export default function Assistant({ initial, draft, onClose }: { initial?: string; draft?: string; onClose?: () => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
-  const [text, setText] = useState('')
+  const [text, setText] = useState(draft ?? '')
   const [thinking, setThinking] = useState(false)
   const sending = useRef(false)
   const saves = useRef(new Set<string>())
