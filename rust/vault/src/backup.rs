@@ -94,8 +94,8 @@ fn authenticate(data: &Value, key: &DataKey) -> Result<(), VaultError> {
     Update::update(&mut derive, b"ember/backup/v2");
     let subkey = Zeroizing::new(<[u8; 32]>::from(derive.finalize_fixed()));
     let bytes = serde_json::to_vec(&signed).map_err(|_| VaultError::InvalidEncoding)?;
-    let mut mac =
-        <Hmac<Sha512> as Mac>::new_from_slice(&*subkey).map_err(|_| VaultError::Authentication)?;
+    let mut mac = <Hmac<Sha512> as KeyInit>::new_from_slice(&*subkey)
+        .map_err(|_| VaultError::Authentication)?;
     Mac::update(&mut mac, &bytes);
     let tag: [u8; 32] = decode_fixed(data["auth"].as_str().ok_or(VaultError::InvalidHeader)?)?;
     mac.verify_truncated_left(&tag)

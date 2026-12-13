@@ -54,7 +54,7 @@ fn outputs() -> Vec<(&'static str, String)> {
     out.push(("blake2b-mac-16", hex(&FixedOutput::finalize_fixed(mac))));
     out.push(("blake2b-12", hex(&Blake2b::<U12>::digest(b"short"))));
 
-    let mut hm = <Hmac<Sha512> as Mac>::new_from_slice(&[3u8; 32]).unwrap();
+    let mut hm = <Hmac<Sha512> as KeyInit>::new_from_slice(&[3u8; 32]).unwrap();
     Mac::update(&mut hm, b"backup body");
     out.push(("hmac-sha512", hex(&hm.finalize().into_bytes())));
     out.push(("sha256", hex(&Sha256::digest(b"ember"))));

@@ -8,18 +8,18 @@ license = "MIT"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-client-wasm = ["dep:wasm-bindgen"]
+client-wasm = ["dep:wasm-bindgen", "dep:subtle"]
 
 [dependencies]
-argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "zeroize"] }
-base64 = "0.22.1"
-blake2 = "0.10.6"
-chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+base64 = "0.23.1"
+blake2 = "0.11.0"
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
 getrandom = { version = "0.3", features = ["wasm_js"] }
-hmac = "0.12"
+hmac = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-sha2 = "0.10"
-subtle = "2"
+sha2 = "0.11"
+subtle = { version = "2", optional = true }
 wasm-bindgen = { version = "=0.2.130", optional = true }
 zeroize = { version = "1", features = ["derive"] }

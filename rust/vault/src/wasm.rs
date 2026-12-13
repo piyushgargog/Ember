@@ -1,6 +1,6 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use blake2::digest::consts::{U12, U16};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Sha256, Sha512};
 use subtle::ConstantTimeEq;
 use wasm_bindgen::prelude::*;
@@ -198,7 +198,7 @@ pub fn blake2b(length: u8, input: Vec<u8>, key: Vec<u8>) -> Result<Vec<u8>, JsEr
 pub fn auth_tag(key: Vec<u8>, bytes: Vec<u8>) -> Result<Vec<u8>, JsError> {
     let key = Zeroizing::new(key);
     let bytes = Zeroizing::new(bytes);
-    let mut mac = <Hmac<Sha512> as Mac>::new_from_slice(&fixed::<32>(&key)?)
+    let mut mac = <Hmac<Sha512> as KeyInit>::new_from_slice(&fixed::<32>(&key)?)
         .map_err(|_| js_error(VaultError::InvalidEncoding))?;
     Mac::update(&mut mac, &bytes);
     Ok(mac.finalize().into_bytes()[..32].to_vec())
