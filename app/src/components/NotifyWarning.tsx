@@ -23,7 +23,8 @@ export function NotifyWarning() {
     } else if (typeof Notification !== 'undefined') await Notification.requestPermission()
     check().catch(() => null)
   }
-  return <Card className="mb-4 border-red-500/40 bg-red-500/5 text-sm"><div className="font-medium text-red-300">Reminders are blocked</div>
-    <div className="text-neutral-400">Allow notifications (and exact alarms) or Ember can’t remind you on time.</div>
-    <Btn className="mt-2 px-3 py-1.5" onClick={fix}>Allow</Btn></Card>
+  return <Card className="mb-6 flex flex-wrap items-center gap-3 border-kiln/40 bg-kiln/10 text-sm">
+    <div className="min-w-0 flex-1"><div className="font-medium text-neutral-100">Reminders can’t ring yet</div>
+      <div className="text-neutral-300">Allow notifications{Capacitor.isNativePlatform() ? ' and exact alarms' : ''} so Ember can remind you on time.</div></div>
+    <Btn className="px-3.5 py-2" onClick={fix}>Allow notifications</Btn></Card>
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes } from 'react'
 import { create } from 'zustand'
 import { X } from 'lucide-react'
 
@@ -19,15 +19,16 @@ export function Input({ className, ...p }: InputHTMLAttributes<HTMLInputElement>
 }
 
 export function Label({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
-  return <div className="mb-1 mt-3 flex items-baseline justify-between text-xs font-medium uppercase tracking-wide text-neutral-500"><span>{children}</span>{hint && <span className="normal-case tracking-normal">{hint}</span>}</div>
+  return <div className="mb-1.5 mt-4 flex items-baseline justify-between text-sm font-medium text-neutral-300"><span>{children}</span>{hint && <span className="text-xs font-normal text-neutral-500">{hint}</span>}</div>
 }
 
 export function Card({ children, className, onClick }: { children: ReactNode; className?: string; onClick?: () => void }) {
-  return <div onClick={onClick} className={cx('rounded-2xl border border-neutral-800/80 bg-neutral-900/60 p-3', onClick && 'cursor-pointer active:bg-neutral-800/60', className)}>{children}</div>
+  const keyboard = onClick ? { role: 'button', tabIndex: 0, onKeyDown: (e: ReactKeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick() } } } : {}
+  return <div onClick={onClick} {...keyboard} className={cx('card rounded-2xl border border-neutral-800 bg-neutral-900 p-3.5', onClick && 'cursor-pointer transition-colors hover:bg-neutral-800/70 active:bg-neutral-800', className)}>{children}</div>
 }
 
 export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  return <section className="mb-5"><div className="mb-2 flex items-center justify-between px-1"><h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">{title}</h2>{action}</div><div className="space-y-2">{children}</div></section>
+  return <section className="mb-7"><div className="mb-2.5 flex items-center justify-between px-1"><h2 className="text-[1.05rem] font-semibold text-neutral-200">{title}</h2>{action}</div><div className="list-group">{children}</div></section>
 }
 
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: ReactNode }) {
@@ -38,7 +39,7 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="py-10 text-center text-sm text-neutral-500">{children}</div>
+  return <div className="rounded-2xl border border-dashed border-neutral-800 px-6 py-10 text-center text-sm leading-relaxed text-neutral-400">{children}</div>
 }
 
 // Back-button stack: the newest open sheet/screen handles Android back first.
@@ -56,7 +57,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   }, [open, onClose])
   if (!open) return null
   return <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center" onClick={onClose}>
-    <div onClick={(e) => e.stopPropagation()} className="safe-b max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-neutral-800 bg-neutral-950 p-4 sm:rounded-3xl">
+    <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="safe-b max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-neutral-800 bg-neutral-900 p-5 shadow-2xl shadow-black/50 sm:rounded-3xl">
       <div className="mb-2 flex items-center justify-between"><h3 className="text-lg font-semibold">{title}</h3><button onClick={onClose} className="rounded-full p-2 text-neutral-400 hover:bg-neutral-800" aria-label="Close"><X size={18} /></button></div>
       {children}
     </div>
@@ -64,29 +65,29 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 }
 
 export function Header({ title, right, sub }: { title: ReactNode; right?: ReactNode; sub?: ReactNode }) {
-  return <header className="safe-t sticky top-0 z-10 -mx-4 mb-4 bg-neutral-950/95 px-4 pb-3 pt-4 backdrop-blur lg:static lg:mb-6 lg:bg-transparent lg:pt-6">
-    <div className="flex items-center justify-between gap-2"><h1 className="text-2xl font-bold tracking-tight lg:text-4xl">{title}</h1>{right && <div className="flex items-center gap-1">{right}</div>}</div>
+  return <header className="safe-t sticky top-0 z-10 -mx-4 mb-5 bg-neutral-950/95 px-4 pb-3 pt-5 backdrop-blur lg:static lg:mb-8 lg:bg-transparent lg:pt-8">
+    <div className="flex items-center justify-between gap-2"><h1 className="text-[1.75rem] font-bold leading-tight lg:text-[2.6rem]">{title}</h1>{right && <div className="flex items-center gap-1">{right}</div>}</div>
     {sub && <p className="mt-1 text-sm text-neutral-400">{sub}</p>}
   </header>
 }
 
 export function Chips<T extends string>({ value, options, onChange }: { value: T; options: { v: T; l: string }[]; onChange: (v: T) => void }) {
   return <div className="mb-3 flex gap-2 overflow-x-auto">{options.map((o) =>
-    <button key={o.v} onClick={() => onChange(o.v)} className={cx('whitespace-nowrap rounded-full px-3 py-1.5 text-sm', value === o.v ? 'bg-orange-400 text-neutral-950' : 'bg-neutral-900 text-neutral-400')}>{o.l}</button>)}</div>
+    <button key={o.v} type="button" aria-pressed={value === o.v} onClick={() => onChange(o.v)} className={cx('whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm transition-colors', value === o.v ? 'border-neutral-100 bg-neutral-100 font-medium text-neutral-950' : 'border-neutral-800 text-neutral-400 hover:text-neutral-200')}>{o.l}</button>)}</div>
 }
 
 // ---------- toasts ----------
 const useToasts = create<{ list: { id: number; text: string; err?: boolean }[] }>(() => ({ list: [] }))
 export function toast(text: string, err = false) {
   const id = Date.now() + Math.random()
-  useToasts.setState((s) => ({ list: [...s.list, { id, text, err }] }))
+  useToasts.setState((s) => ({ list: [...s.list.filter((t) => t.text !== text), { id, text, err }].slice(-2) }))
   setTimeout(() => useToasts.setState((s) => ({ list: s.list.filter((t) => t.id !== id) })), 3500)
 }
 export const toastErr = (e: unknown) => toast(e instanceof Error ? e.message : String(e), true)
 export function Toasts() {
   const list = useToasts((s) => s.list)
   return <div className="pointer-events-none fixed inset-x-0 top-4 z-[60] flex flex-col items-center gap-2 px-4">{list.map((t) =>
-    <div key={t.id} className={cx('rounded-xl px-4 py-2 text-sm shadow-lg', t.err ? 'bg-red-500 text-white' : 'bg-neutral-100 text-neutral-900')}>{t.text}</div>)}</div>
+    <div key={t.id} role={t.err ? 'alert' : 'status'} className={cx('max-w-md rounded-xl px-4 py-2.5 text-sm font-medium shadow-lg shadow-black/40', t.err ? 'bg-kiln text-white' : 'bg-neutral-100 text-neutral-950')}>{t.text}</div>)}</div>
 }
 
 export function useBusy() {

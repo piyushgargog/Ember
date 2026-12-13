@@ -1,10 +1,62 @@
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/instrument-sans";
 @import "tailwindcss";
 
+/* Hearth: warm coal and ash instead of cold grey. The neutral scale is retinted so every
+   existing surface, border and secondary text picks up the same warmth. Ember orange is
+   the only bright colour and is kept for the one thing that needs action. */
 @theme {
+  --color-neutral-50: #fbf8f4;
+  --color-neutral-100: #f2ece4;
+  --color-neutral-200: #e2dad0;
+  --color-neutral-300: #c9bfb3;
+  --color-neutral-400: #a89f94;
+  --color-neutral-500: #8c8378;
+  --color-neutral-600: #655d54;
+  --color-neutral-700: #463f38;
+  --color-neutral-800: #2e2822;
+  --color-neutral-900: #201b16;
+  --color-neutral-950: #16130f;
+
+  --color-orange-300: #ffa05c;
+  --color-orange-400: #ff7a1a;
+  --color-orange-500: #e8650a;
+
   --color-accent: #ff7a1a;
+  --color-ember: #ff7a1a;
+  --color-glow: #ffb168;
+  --color-sage: #7fb48e;
+  --color-kiln: #e5533d;
+
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
 }
+
 html, body, #root { height: 100%; }
-body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+body {
+  background: var(--color-neutral-950);
+  color: var(--color-neutral-100);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.015em; }
 input, textarea, select { font-size: 16px; }
+::selection { background: color-mix(in srgb, var(--color-ember) 35%, transparent); }
+:focus-visible { outline: 2px solid var(--color-glow); outline-offset: 2px; }
 .safe-b { padding-bottom: env(safe-area-inset-bottom); }
 .safe-t { padding-top: env(safe-area-inset-top); }
+
+/* The only ambient motion: the next item's coal breathes once when Today opens. */
+@keyframes kindle { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-ember) 45%, transparent); } to { box-shadow: 0 0 0 14px transparent; } }
+.kindle { animation: kindle 1.4s ease-out 1; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* A section's records read as one grouped list, not a stack of separate boxes. */
+.list-group { display: grid; gap: 0.5rem; }
+.list-group:has(> .card:nth-child(2)) { gap: 0; overflow: hidden; border-radius: 1rem; border: 1px solid var(--color-neutral-800); background: var(--color-neutral-900); }
+.list-group:has(> .card:nth-child(2)) > .card { border-radius: 0; border-width: 0; background: transparent; }
+.list-group:has(> .card:nth-child(2)) > .card + .card { border-top: 1px solid var(--color-neutral-800); }

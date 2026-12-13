@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Clock, Sun, Moon, CalendarDays, Search, Sparkles } from 'lucide-react'
+import { Check, Clock, Sun, Moon, CalendarDays, Search, Sparkles, Pill, Receipt, Cake } from 'lucide-react'
 import { useVault } from '../store/vault'
 import { dueNow, act, type Alert } from '../lib/reminders'
 import { facts, smartSummary, describe, searchForUser } from '../ai/assistant'
@@ -8,9 +8,18 @@ import { fmtWhen } from '../lib/parse'
 import { dateOccurrence, completeTask } from '../lib/actions'
 import { todaysGoogleEvents } from '../sync/calendar'
 import { signedIn } from '../sync/google'
-import { Card, Header, Section, Empty, money, Btn, Input } from '../components/ui'
+import { Card, Header, Section, Empty, money, Btn, Input, cx } from '../components/ui'
 import { Editor } from '../components/Editor'
-import type { AnyRecord, Note } from '../types'
+import type { AnyRecord, Note, Task } from '../types'
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+const shortDay = (ms: number) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+function relativeWhen(ms: number) {
+  const day = new Date(ms); day.setHours(0, 0, 0, 0)
+  const today = new Date(); today.setHours(0, 0, 0, 0)
+  const diff = Math.round((day.getTime() - today.getTime()) / 864e5)
+  return diff === 0 ? `today, ${clock(ms)}` : diff === 1 ? `tomorrow, ${clock(ms)}` : fmtWhen(ms)
+}
 
 export default function Today() {
   const records = useVault((s) => s.records)
@@ -29,45 +38,87 @@ export default function Today() {
   const pinned = all.filter((r): r is Note => r.type === 'note' && !!r.pinned && !r.deletedAt)
   const results = q.trim() ? searchForUser(all, q) : []
 
+  // The one thing most likely to be forgotten: something ringing now, else the next timed task.
+  const timeline = [...f.overdue, ...f.today].sort((a, b) => a.due! - b.due!)
+  const upcoming = all.filter((r): r is Task => r.type === 'task' && !r.done && !r.deletedAt && !r.secret && !!r.due && r.due >= Date.now())
+    .sort((a, b) => a.due! - b.due!)[0]
+  const ringing = alerts[0]
+  const rest = alerts.slice(1)
+
   return <>
-    <Header title={hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'} sub={new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} />
-    <div className="relative mb-5 lg:max-w-xl"><Search size={17} className="absolute left-3 top-3 text-neutral-500" /><Input aria-label="Search Ember" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks, notes and more…" className="pl-9" /></div>
+    <Header title={hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'} sub={new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} />
+    <div className="relative mb-6 lg:max-w-xl"><Search size={17} className="pointer-events-none absolute left-3.5 top-3.5 text-neutral-500" /><Input aria-label="Search Ember" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks, notes, places…" className="pl-10" /></div>
     <NotifyWarning />
-    {q.trim() ? <Section title={`Results (${results.length})`}>{results.length ? results.map((r) => <Card key={r.id} onClick={() => setEdit(r)}><div className="text-sm">{describe(r)}</div></Card>) : <Empty>No results</Empty>}</Section> : <div className="grid min-w-0 lg:grid-cols-[minmax(0,1.5fr)_minmax(16rem,1fr)] lg:gap-6">
+    {q.trim() ? <Section title={results.length ? `${results.length} found` : 'Search'}>{results.length ? results.map((r) => <Card key={r.id} onClick={() => setEdit(r)}><div className="text-sm">{describe(r)}</div></Card>) : <Empty>Nothing matches “{q.trim()}”. Try a shorter word.</Empty>}</Section> : <div className="grid min-w-0 lg:grid-cols-[minmax(0,1.6fr)_minmax(17rem,1fr)] lg:gap-10">
       <div className="min-w-0">
+        <NextUp ringing={ringing} upcoming={upcoming} onOpen={setEdit} />
 
-    {alerts.length > 0 && <Section title="🔔 Due now">{alerts.map((a) => <Card key={a.key} className="border-amber-500/40 bg-amber-500/5">
-      <div className="font-medium">{a.title}</div><div className="text-xs text-neutral-400">{a.body} · {fmtWhen(a.at)}</div>
-      <div className="mt-2 flex gap-2"><Btn className="px-3 py-1.5" onClick={() => act(a, 'done')}><Check size={14} className="mr-1 inline" />Done</Btn>
-        <Btn variant="soft" className="px-3 py-1.5" onClick={() => act(a, 'snooze15')}><Clock size={14} className="mr-1 inline" />15m</Btn>
-        <Btn variant="soft" className="px-3 py-1.5" onClick={() => act(a, 'snooze60')}>1h</Btn></div></Card>)}</Section>}
+        {rest.length > 0 && <Section title="Also ringing">{rest.map((a) => <Card key={a.key} className="flex items-center gap-3">
+          <div className="min-w-0 flex-1"><div className="font-medium">{a.title}</div><div className="text-xs text-neutral-400">{a.body}</div></div>
+          <Btn variant="soft" className="px-3 py-1.5" onClick={() => act(a, 'done')} aria-label={`Mark ${a.title} done`}><Check size={15} /></Btn>
+          <Btn variant="ghost" className="px-3 py-1.5" onClick={() => act(a, 'snooze15')}>15m</Btn></Card>)}</Section>}
 
-    {(f.overdue.length > 0 || f.today.length > 0) && <Section title="Tasks">
-      {[...f.overdue, ...f.today].map((t) => <Card key={t.id} className="flex items-center gap-3">
-        <button onClick={() => completeTask(t)} className="h-6 w-6 shrink-0 rounded-full border-2 border-neutral-600 hover:border-orange-400" aria-label="Complete" />
-        <div className="flex-1" onClick={() => setEdit(t)}><div>{t.title}</div><div className={`text-xs ${t.due! < Date.now() ? 'text-red-400' : 'text-neutral-500'}`}>{fmtWhen(t.due!)}</div></div></Card>)}
-    </Section>}
+        <Section title="Today">{timeline.length ? timeline.map((t) => <TimelineRow key={t.id} task={t} onOpen={() => setEdit(t)} />)
+          : <Empty>{all.length ? 'Nothing timed for today. Add something with a time, like “dawai 9 baje”.' : 'Your vault is empty. Tap Add or ask and type “kal 10 baje bank jaana”.'}</Empty>}</Section>
 
-    {gEvents.length > 0 && <Section title="Google Calendar">{gEvents.map((e, i) => <Card key={i} className="flex items-center gap-2 text-sm"><CalendarDays size={14} className="text-sky-400" /><span className="flex-1">{e.title}</span><span className="text-xs text-neutral-500">{e.at.length > 10 ? new Date(e.at).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'All day'}</span></Card>)}</Section>}
-
-    {f.bills.length > 0 && <Section title="Bills this week">{f.bills.map((b) => <Card key={b.id} onClick={() => setEdit(b)} className="flex justify-between text-sm"><span>{b.title}</span><span className="text-neutral-400">{b.amount ? money(b.amount) + ' · ' : ''}{new Date(b.due).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></Card>)}</Section>}
-    {f.dates.length > 0 && <Section title="Coming up">{f.dates.map((d) => <Card key={d.id} onClick={() => setEdit(d)} className="flex justify-between text-sm"><span>{d.kind === 'birthday' ? '🎂' : d.kind === 'anniversary' ? '💍' : '⏳'} {d.title}</span><span className="text-neutral-400">{new Date(dateOccurrence(d)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></Card>)}</Section>}
-    {f.meds.length > 0 && <Section title="Medicines today">{f.meds.map((m) => <Card key={m.id} onClick={() => setEdit(m)} className="text-sm">💊 {m.name} <span className="text-neutral-500">— {m.times.join(', ')}</span></Card>)}</Section>}
-    {all.length === 0 && <Card className="p-5"><div className="font-medium">Your day is clear</div><p className="mt-1 text-sm text-neutral-400">Use Add or ask to capture a task, note or expense.</p></Card>}
+        {gEvents.length > 0 && <Section title="Google Calendar">{gEvents.map((e, i) => <Card key={i} className="flex items-center gap-3 text-sm"><CalendarDays size={15} className="shrink-0 text-sky-300" /><span className="flex-1">{e.title}</span><span className="text-xs tabular-nums text-neutral-400">{e.at.length > 10 ? clock(new Date(e.at).getTime()) : 'All day'}</span></Card>)}</Section>}
       </div>
-      <aside aria-label="Daily overview" className="mt-4 min-w-0 lg:mt-0">
-        <Card className="mb-5 border-orange-500/25 bg-[#1b140e] p-4">
-          <h2 className="flex items-center gap-2 font-semibold"><Sparkles size={17} className="text-orange-400" />Daily brief</h2>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('morning')}><Sun size={14} className="mr-1 inline" />Morning</Btn>
-            <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('night')}><Moon size={14} className="mr-1 inline" />Night</Btn>
+
+      <aside aria-label="This week" className="min-w-0">
+        {f.bills.length > 0 && <Section title="Bills this week">{f.bills.map((b) => <Card key={b.id} onClick={() => setEdit(b)} className="flex items-center gap-3 text-sm"><Receipt size={15} className="shrink-0 text-neutral-500" /><span className="flex-1">{b.title}</span><span className="tabular-nums text-neutral-400">{b.amount ? money(b.amount) + ', ' : ''}{shortDay(b.due)}</span></Card>)}</Section>}
+        {f.dates.length > 0 && <Section title="Coming up">{f.dates.map((d) => <Card key={d.id} onClick={() => setEdit(d)} className="flex items-center gap-3 text-sm"><Cake size={15} className="shrink-0 text-neutral-500" /><span className="flex-1">{d.title}</span><span className="tabular-nums text-neutral-400">{shortDay(dateOccurrence(d))}</span></Card>)}</Section>}
+        {f.meds.length > 0 && <Section title="Medicines">{f.meds.map((m) => <Card key={m.id} onClick={() => setEdit(m)} className="flex items-center gap-3 text-sm"><Pill size={15} className="shrink-0 text-neutral-500" /><span className="flex-1">{m.name}</span><span className="tabular-nums text-neutral-400">{m.times.join(', ')}</span></Card>)}</Section>}
+        {pinned.length > 0 && <Section title="Pinned notes">{pinned.map((n) => <Card key={n.id} onClick={() => setEdit(n)}><div className="font-medium">{n.title}</div><div className="mt-0.5 line-clamp-2 text-sm text-neutral-400">{n.body}</div></Card>)}</Section>}
+        <Section title="Spent">
+          <div className="grid grid-cols-2 divide-x divide-neutral-800 rounded-2xl border border-neutral-800 bg-neutral-900">
+            <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">Today</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(f.todaySpent)}</p></div>
+            <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">This month</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(f.monthSpent)}</p></div>
           </div>
-          {briefBusy ? <p role="status" className="mt-3 text-sm text-neutral-400">Writing your brief…</p> : summary && <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">{summary}</p>}
-        </Card>
-        {pinned.length > 0 && <Section title="Pinned notes">{pinned.map((n) => <Card key={n.id} onClick={() => setEdit(n)}><div className="font-medium">{n.title}</div><div className="line-clamp-2 text-sm text-neutral-400">{n.body}</div></Card>)}</Section>}
-        <Section title="Spending"><Card className="grid grid-cols-2 gap-3"><div><p className="text-xs text-neutral-400">Today</p><p className="mt-1 break-words font-semibold tabular-nums">{money(f.todaySpent)}</p></div><div><p className="text-xs text-neutral-400">This month</p><p className="mt-1 break-words font-semibold tabular-nums">{money(f.monthSpent)}</p></div></Card></Section>
+        </Section>
+        <Section title="Daily brief">
+          <Card className="p-4">
+            <div className="flex flex-wrap gap-2">
+              <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('morning')}><Sun size={14} className="mr-1.5 inline" />Plan my day</Btn>
+              <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('night')}><Moon size={14} className="mr-1.5 inline" />Review today</Btn>
+            </div>
+            {briefBusy ? <p role="status" className="mt-3 flex items-center gap-2 text-sm text-neutral-400"><Sparkles size={14} className="text-glow" />Writing your brief…</p>
+              : summary && <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">{summary}</p>}
+          </Card>
+        </Section>
       </aside>
     </div>}
     <Editor rec={edit} onClose={() => setEdit(null)} />
   </>
+}
+
+function NextUp({ ringing, upcoming, onOpen }: { ringing?: Alert; upcoming?: Task; onOpen: (r: AnyRecord) => void }) {
+  if (!ringing && !upcoming) return null
+  const title = ringing ? ringing.title : upcoming!.title
+  return <section aria-label="Next" className="kindle mb-8 rounded-3xl border border-orange-400/40 bg-[radial-gradient(120%_140%_at_0%_0%,rgba(255,122,26,0.16),transparent_60%)] p-5 lg:p-7">
+    <p className="flex items-center gap-2 text-sm font-medium text-glow">
+      <span className="size-2.5 rounded-full bg-orange-400" />
+      {ringing ? 'Ringing now' : `Next, ${relativeWhen(upcoming!.due!)}`}
+    </p>
+    <h2 className="mt-2 text-[1.9rem] font-bold leading-[1.1] text-neutral-50 lg:text-[2.6rem]">
+      {upcoming && !ringing ? <button type="button" onClick={() => onOpen(upcoming)} className="text-left hover:underline hover:decoration-orange-400/60 hover:underline-offset-4">{title}</button> : title}
+    </h2>
+    {ringing && <p className="mt-1 text-sm text-neutral-300">{ringing.body}</p>}
+    <div className="mt-5 flex flex-wrap gap-2">
+      {ringing ? <>
+        <Btn onClick={() => act(ringing, 'done')}><Check size={15} className="mr-1.5 inline" />Done</Btn>
+        <Btn variant="soft" onClick={() => act(ringing, 'snooze15')}><Clock size={15} className="mr-1.5 inline" />15 min</Btn>
+        <Btn variant="soft" onClick={() => act(ringing, 'snooze60')}>1 hour</Btn>
+      </> : <Btn variant="soft" onClick={() => completeTask(upcoming!)}><Check size={15} className="mr-1.5 inline" />Mark done</Btn>}
+    </div>
+  </section>
+}
+
+function TimelineRow({ task, onOpen }: { task: Task; onOpen: () => void }) {
+  const late = task.due! < Date.now()
+  const earlierDay = new Date(task.due!).toDateString() !== new Date().toDateString()
+  return <Card className="flex items-center gap-4">
+    <span className={cx('w-16 shrink-0 text-sm tabular-nums', late ? 'font-medium text-kiln' : 'text-neutral-400')}>{earlierDay ? shortDay(task.due!) : clock(task.due!)}</span>
+    <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left"><span className="block truncate">{task.title}</span>{late && <span className="text-xs text-kiln">Overdue</span>}</button>
+    <button type="button" onClick={() => completeTask(task)} className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-neutral-600 text-transparent transition-colors hover:border-sage hover:text-sage" aria-label={`Complete ${task.title}`}><Check size={14} /></button>
+  </Card>
 }

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CrashBoundary, logCrash } from './components/Crash'
-import { Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles, Flame, Lock } from 'lucide-react'
+import { Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, ChevronRight, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles, Flame, Lock } from 'lucide-react'
 import { Capacitor } from '@capacitor/core'
 import { ready } from './crypto/core'
 import { useVault } from './store/vault'
-import { Toasts, Sheet, cx, Header, popBack, pushBack, toast } from './components/ui'
+import { Toasts, Sheet, cx, Header, Section, Btn, popBack, pushBack, toast } from './components/ui'
 import Setup from './screens/Setup'
 import Unlock from './screens/Unlock'
 import Today from './screens/Today'
@@ -138,23 +138,36 @@ function Shell() {
   else body = { today: <Today />, tasks: <Tasks />, money: <Money />, vault: <Vault />, more: <More open={open} /> }[tab]
 
   return <div className="mx-auto flex h-full max-w-lg flex-col lg:max-w-none lg:flex-row">
-    <aside className="hidden w-56 shrink-0 flex-col gap-5 overflow-y-auto border-r border-neutral-800 bg-[#11100f] px-4 py-6 lg:flex xl:w-64 xl:px-6">
-      <button type="button" onClick={() => go('today')} className="flex items-center gap-3 px-2 text-left text-xl font-bold tracking-tight"><span className="grid size-9 place-items-center rounded-xl bg-orange-400 text-neutral-950"><Flame size={21} /></span>Ember</button>
-      <button type="button" onClick={openAssistant} className="flex items-center gap-2 rounded-xl bg-orange-400 px-3 py-2.5 text-sm font-semibold text-neutral-950 hover:bg-orange-300"><Plus size={18} />Add or ask</button>
-      <nav aria-label="Workspace" className="grid gap-1">
-        {navigation.map(({ tab: target, icon, label }) => <NavBtn key={target} icon={icon} label={label} on={tab === target && !sub} onClick={() => go(target)} desktop />)}
-        <NavBtn icon={<StickyNote size={19} />} label="Notes" on={sub === 'notes'} onClick={() => open('notes')} desktop />
+    <aside className="hidden w-60 shrink-0 flex-col gap-6 overflow-y-auto border-r border-neutral-800 bg-neutral-900/60 px-4 py-7 lg:flex xl:w-64 xl:px-5">
+      <button type="button" onClick={() => go('today')} className="flex items-center gap-3 px-2 text-left font-display text-[1.4rem] font-bold"><span className="grid size-9 place-items-center rounded-xl bg-orange-400 text-neutral-950"><Flame size={20} /></span>Ember</button>
+      <button type="button" onClick={openAssistant} className="flex items-center justify-center gap-2 rounded-xl bg-orange-400 px-3 py-2.5 text-sm font-semibold text-neutral-950 transition-colors hover:bg-orange-300"><Plus size={18} />Add or ask</button>
+      <nav aria-label="Workspace" className="grid gap-5">
+        <NavGroup label="Plan">
+          <NavBtn icon={<Home size={18} />} label="Today" on={tab === 'today' && !sub} onClick={() => go('today')} desktop />
+          <NavBtn icon={<CheckSquare size={18} />} label="Tasks" on={tab === 'tasks' && !sub} onClick={() => go('tasks')} desktop />
+          <NavBtn icon={<CalendarHeart size={18} />} label="Important dates" on={sub === 'dates'} onClick={() => open('dates')} desktop />
+          <NavBtn icon={<Pill size={18} />} label="Medicines" on={sub === 'meds'} onClick={() => open('meds')} desktop />
+        </NavGroup>
+        <NavGroup label="Money">
+          <NavBtn icon={<Wallet size={18} />} label="Spending and bills" on={tab === 'money' && !sub} onClick={() => go('money')} desktop />
+        </NavGroup>
+        <NavGroup label="Keep">
+          <NavBtn icon={<StickyNote size={18} />} label="Notes" on={sub === 'notes'} onClick={() => open('notes')} desktop />
+          <NavBtn icon={<MapPin size={18} />} label="Where is it?" on={sub === 'items'} onClick={() => open('items')} desktop />
+          <NavBtn icon={<KeyRound size={18} />} label="Vault" on={tab === 'vault' && !sub} onClick={() => go('vault')} desktop />
+        </NavGroup>
       </nav>
-      <nav aria-label="Preferences" className="mt-auto grid gap-1 border-t border-neutral-800 pt-3">
-        <NavBtn icon={<Cog size={19} />} label="Settings" on={sub === 'settings'} onClick={() => open('settings')} desktop />
-        <NavBtn icon={<Lock size={19} />} label="Lock Ember" on={false} onClick={() => useVault.getState().lock()} desktop />
+      <nav aria-label="Preferences" className="mt-auto grid gap-0.5 border-t border-neutral-800 pt-4">
+        <NavBtn icon={<Cog size={18} />} label="Settings" on={sub === 'settings'} onClick={() => open('settings')} desktop />
+        <NavBtn icon={<Trash2 size={18} />} label="Trash" on={sub === 'trash'} onClick={() => open('trash')} desktop />
+        <NavBtn icon={<Lock size={18} />} label="Lock Ember" on={false} onClick={() => useVault.getState().lock()} desktop />
       </nav>
     </aside>
     <main ref={scroller} className="min-w-0 flex-1 overflow-y-auto [color-scheme:dark]">
       <div className={cx('mx-auto px-4 pb-28 lg:px-8 lg:pb-10 lg:pt-4 xl:px-12', tab === 'today' ? 'max-w-6xl' : 'max-w-4xl')}><CrashBoundary key={`${tab}/${sub}`}>{body}</CrashBoundary></div>
     </main>
-    <button onClick={openAssistant} aria-label="Add or ask" className="fixed bottom-[4.25rem] left-1/2 z-30 mb-[env(safe-area-inset-bottom)] flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-orange-400 text-neutral-950 shadow-lg shadow-orange-500/20 active:scale-95 lg:hidden"><Plus size={28} /></button>
-    <nav aria-label="Workspace" className="safe-b fixed inset-x-0 bottom-0 z-20 border-t border-neutral-900 bg-neutral-950/95 backdrop-blur lg:hidden">
+    <button onClick={openAssistant} aria-label="Add or ask" className="fixed bottom-[4.25rem] left-1/2 z-30 mb-[env(safe-area-inset-bottom)] flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-orange-400 text-neutral-950 shadow-lg shadow-orange-500/30 ring-4 ring-neutral-950 active:scale-95 lg:hidden"><Plus size={28} /></button>
+    <nav aria-label="Workspace" className="safe-b fixed inset-x-0 bottom-0 z-20 border-t border-neutral-800 bg-neutral-950/95 backdrop-blur lg:hidden">
       <div className="mx-auto grid max-w-lg grid-cols-5 px-2 pt-1">
         {navigation.map(({ tab: target, icon, label }) => <NavBtn key={target} icon={icon} label={label} on={tab === target} onClick={() => go(target)} />)}
       </div>
@@ -167,21 +180,32 @@ function Shell() {
 
 function NavBtn({ icon, label, on, onClick, desktop }: { icon: ReactNode; label: string; on: boolean; onClick: () => void; desktop?: boolean }) {
   return <button type="button" onClick={onClick} aria-current={on ? 'page' : undefined} className={cx(
-    'flex items-center rounded-xl focus-visible:outline-2 focus-visible:outline-orange-400',
-    desktop ? 'gap-3 px-3 py-2.5 text-sm hover:bg-neutral-800/60' : 'flex-col gap-0.5 py-2 text-[11px]',
-    on ? 'text-orange-400' : 'text-neutral-400', on && desktop && 'bg-orange-400/10',
+    'flex items-center rounded-xl transition-colors',
+    desktop ? 'gap-3 px-3 py-2 text-sm hover:bg-neutral-800/60 hover:text-neutral-100' : 'flex-col gap-1 py-2 text-[11px] font-medium',
+    desktop ? (on ? 'bg-neutral-800 text-neutral-50' : 'text-neutral-400') : (on ? 'text-orange-400' : 'text-neutral-500'),
   )}>{icon}{label}</button>
 }
 
+function NavGroup({ label, children }: { label: string; children: ReactNode }) {
+  return <div role="group" aria-label={label}><p className="mb-1 px-3 text-xs font-medium text-neutral-500">{label}</p><div className="grid gap-0.5">{children}</div></div>
+}
+
 function More({ open }: { open: (s: Sub) => void }) {
-  const items: { s: Sub; icon: ReactNode; l: string; d: string }[] = [
-    { s: 'notes', icon: <StickyNote size={20} />, l: 'Notes', d: 'Text, checklists, photos, voice' },
-    { s: 'dates', icon: <CalendarHeart size={20} />, l: 'Important dates', d: 'Birthdays, anniversaries, expiry' },
-    { s: 'items', icon: <MapPin size={20} />, l: 'Where is it?', d: 'Where you kept things' },
-    { s: 'meds', icon: <Pill size={20} />, l: 'Medicines', d: 'Daily medicine reminders' },
-    { s: 'trash', icon: <Trash2 size={20} />, l: 'Trash', d: '30-day recovery' },
-    { s: 'settings', icon: <Cog size={20} />, l: 'Settings', d: 'AI model, sync, backup, security' },
+  const groups: { title: string; items: { s: Sub; icon: ReactNode; l: string; d: string }[] }[] = [
+    { title: 'Plan', items: [
+      { s: 'dates', icon: <CalendarHeart size={19} />, l: 'Important dates', d: 'Birthdays, anniversaries, renewals' },
+      { s: 'meds', icon: <Pill size={19} />, l: 'Medicines', d: 'Doses and daily reminders' },
+    ] },
+    { title: 'Keep', items: [
+      { s: 'notes', icon: <StickyNote size={19} />, l: 'Notes', d: 'Text, checklists, photos, voice' },
+      { s: 'items', icon: <MapPin size={19} />, l: 'Where is it?', d: 'Where you kept things' },
+    ] },
+    { title: 'Ember', items: [
+      { s: 'settings', icon: <Cog size={19} />, l: 'Settings', d: 'Sync, security, AI model, backup' },
+      { s: 'trash', icon: <Trash2 size={19} />, l: 'Trash', d: 'Deleted items stay for 30 days' },
+    ] },
   ]
-  return <><Header title="More" /><div className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-3">{items.map((i) =>
-    <button key={i.l} type="button" onClick={() => open(i.s)} className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 text-left transition hover:border-neutral-600 focus-visible:outline-2 focus-visible:outline-orange-400"><div className="mb-2 text-orange-400">{i.icon}</div><div className="font-medium">{i.l}</div><div className="text-xs text-neutral-400">{i.d}</div></button>)}</div></>
+  return <><Header title="More" />{groups.map((g) => <Section key={g.title} title={g.title}>{g.items.map((i) =>
+    <button type="button" key={i.l} onClick={() => open(i.s)} className="card flex w-full items-center gap-3.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-3.5 text-left transition-colors hover:bg-neutral-800/70"><span className="text-neutral-400">{i.icon}</span><span className="min-w-0 flex-1"><span className="block font-medium">{i.l}</span><span className="block text-sm text-neutral-400">{i.d}</span></span><ChevronRight size={17} className="text-neutral-600" /></button>)}</Section>)}
+    <Btn variant="soft" className="mt-2 w-full" onClick={() => useVault.getState().lock()}><Lock size={15} className="mr-2 inline" />Lock Ember</Btn></>
 }
