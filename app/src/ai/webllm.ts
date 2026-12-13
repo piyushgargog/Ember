@@ -65,7 +65,7 @@ export async function webDownload(model: typeof WEB_MODELS[number]) {
         const reader = res.body.getReader()
         const out = await handle.createWritable()
         let received = 0
-        let lastUpdate = 0
+      let lastUpdate = -Infinity
         try {
           for (;;) {
             const { done, value } = await reader.read()
