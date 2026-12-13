@@ -2,6 +2,9 @@
 #![forbid(unsafe_code)]
 
 pub mod backup;
+pub mod rules;
+#[cfg(all(feature = "client-wasm", target_arch = "wasm32"))]
+mod wasm;
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -114,36 +117,52 @@ pub fn open(
     let ciphertext = STANDARD
         .decode(&sealed.c)
         .map_err(|_| VaultError::InvalidEncoding)?;
-    let cipher = XChaCha20Poly1305::new((&**key).into());
-    cipher
-        .decrypt(
-            &XNonce::from(nonce),
-            Payload {
-                msg: &ciphertext,
-                aad: associated_data.as_bytes(),
-            },
-        )
-        .map(Zeroizing::new)
-        .map_err(|_| VaultError::Authentication)
+    decrypt(key, &nonce, &ciphertext, associated_data.as_bytes())
 }
 
 pub fn seal(key: &DataKey, plaintext: &[u8], associated_data: &str) -> Result<Sealed, VaultError> {
     let mut nonce = [0; 24];
     getrandom::fill(&mut nonce).map_err(|_| VaultError::Randomness)?;
-    let cipher = XChaCha20Poly1305::new((&**key).into());
-    let ciphertext = cipher
-        .encrypt(
-            &XNonce::from(nonce),
-            Payload {
-                msg: plaintext,
-                aad: associated_data.as_bytes(),
-            },
-        )
-        .map_err(|_| VaultError::Authentication)?;
+    let ciphertext = encrypt(key, &nonce, plaintext, associated_data.as_bytes())?;
     Ok(Sealed {
         n: STANDARD.encode(nonce),
         c: STANDARD.encode(ciphertext),
     })
+}
+
+fn encrypt(
+    key: &DataKey,
+    nonce: &[u8; 24],
+    bytes: &[u8],
+    ad: &[u8],
+) -> Result<Vec<u8>, VaultError> {
+    XChaCha20Poly1305::new((&**key).into())
+        .encrypt(
+            &XNonce::from(*nonce),
+            Payload {
+                msg: bytes,
+                aad: ad,
+            },
+        )
+        .map_err(|_| VaultError::Authentication)
+}
+
+fn decrypt(
+    key: &DataKey,
+    nonce: &[u8; 24],
+    bytes: &[u8],
+    ad: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    XChaCha20Poly1305::new((&**key).into())
+        .decrypt(
+            &XNonce::from(*nonce),
+            Payload {
+                msg: bytes,
+                aad: ad,
+            },
+        )
+        .map(Zeroizing::new)
+        .map_err(|_| VaultError::Authentication)
 }
 
 fn open_data_key(
@@ -174,13 +193,43 @@ pub fn unlock(
         .iter()
         .find(|entry| entry.cred_id == credential_id)
         .ok_or(VaultError::UnregisteredPasskey)?;
-    let password = password_hash(password, &decode_fixed(&header.salt)?, &header.kdf)?;
+    let kek = derive_kek(
+        password,
+        secret_key,
+        prf,
+        &decode_fixed(&header.salt)?,
+        &header.kdf,
+    )?;
+    open_data_key(&kek, &entry.wrapped, &format!("dk/{credential_id}"))
+}
+
+fn derive_kek(
+    password: &str,
+    secret_key: &[u8; 20],
+    prf: &[u8; 32],
+    salt: &[u8; 16],
+    params: &Kdf,
+) -> Result<DataKey, VaultError> {
+    let password = password_hash(password, salt, params)?;
     let mut factors = Zeroizing::new([0; 84]);
     factors[..32].copy_from_slice(&*password);
     factors[32..52].copy_from_slice(secret_key);
     factors[52..].copy_from_slice(prf);
-    let kek = domain_key(b"tracker/kek/v1", &*factors);
-    open_data_key(&kek, &entry.wrapped, &format!("dk/{credential_id}"))
+    Ok(domain_key(b"tracker/kek/v1", &*factors))
+}
+
+#[cfg(all(feature = "client-wasm", target_arch = "wasm32"))]
+fn derive_pin(
+    pin: &str,
+    factor: &[u8; 32],
+    salt: &[u8; 16],
+    params: &Kdf,
+) -> Result<DataKey, VaultError> {
+    let hashed = password_hash(pin, salt, params)?;
+    let mut mix = Zeroizing::new([0; 64]);
+    mix[..32].copy_from_slice(&*hashed);
+    mix[32..].copy_from_slice(factor);
+    Ok(domain_key(b"tracker/pin/v1", &*mix))
 }
 
 pub fn recover(header: &Header, recovery_code: &[u8; 32]) -> Result<DataKey, VaultError> {

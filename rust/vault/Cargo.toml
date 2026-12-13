@@ -4,6 +4,12 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+client-wasm = ["dep:wasm-bindgen"]
+
 [dependencies]
 argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "zeroize"] }
 base64 = "0.22.1"
@@ -14,4 +20,6 @@ hmac = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+subtle = "2"
+wasm-bindgen = { version = "=0.2.130", optional = true }
 zeroize = { version = "1", features = ["derive"] }

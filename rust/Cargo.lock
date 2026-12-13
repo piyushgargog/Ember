@@ -1647,6 +1647,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "subtle",
+ "wasm-bindgen",
  "zeroize",
 ]
 
