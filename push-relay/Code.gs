@@ -18,6 +18,7 @@ function doPost(request) {
     const body = request?.postData?.contents
     if (!body || body.length > 5000) return json({ ok: false, error: 'invalid-request' })
     const input = JSON.parse(body)
+    if (typeof input?.action === 'string' && input.action.startsWith('drive-')) return json(driveOAuth(input))
     if (input.action === 'register') return json(register(input))
     if (input.action === 'send') return json(send(input))
     return json({ ok: false, error: 'invalid-action' })
