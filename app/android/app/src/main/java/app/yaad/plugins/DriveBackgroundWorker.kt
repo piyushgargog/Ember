@@ -25,6 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class DriveBackgroundWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
@@ -40,13 +41,75 @@ class DriveBackgroundWorker(context: Context, parameters: WorkerParameters) : Wo
             val auth = Tasks.await(Identity.getAuthorizationClient(context).authorize(request), 20, TimeUnit.SECONDS)
             val token = auth.accessToken
             if (auth.hasResolution() || token.isNullOrEmpty()) return Result.success()
-            synchronized(cacheLock) { prefetch(account, token) }
+            synchronized(cacheLock) {
+                try { flushUploads(account, token) }
+                finally { prefetch(account, token) }
+            }
             Result.success()
         } catch (_: IOException) {
             Result.retry()
         } catch (_: Exception) {
             if (runAttemptCount < 2) Result.retry() else Result.failure()
         }
+    }
+
+    private fun flushUploads(account: String, token: String) {
+        val context = applicationContext
+        val names = DriveUploadQueue.pendingNames(context, account)
+        if (names.none { DriveUploadQueue.next(context, account, it) != null }) return
+        val query = URLEncoder.encode("name = 'ember-vault.json' or name = 'header.json'", "UTF-8")
+        val listing = json(request("?spaces=appDataFolder&pageSize=100&q=$query&fields=nextPageToken,files(id,name)", token, 256 * 1024))
+        if (listing.optString("nextPageToken").isNotEmpty()) return
+        val matches = listing.optJSONArray("files") ?: return
+        val headers = (0 until matches.length()).map { matches.getJSONObject(it) }
+        val current = headers.filter { it.optString("name") == "ember-vault.json" }.ifEmpty { headers.filter { it.optString("name") == "header.json" } }
+        val vault = current.map { header ->
+            val id = header.optString("id")
+            if (!DriveBackground.validId(id)) return
+            json(request("/$id?alt=media", token, MAX_FILE_BYTES.toInt())).getJSONObject("recovery").getString("c")
+        }.distinct().singleOrNull() ?: return
+        var uploaded = 0
+        for (name in names) {
+            if (isStopped || account != DriveBackground.account(context)) return
+            val job = DriveUploadQueue.next(context, account, name) ?: continue
+            if (job.vault != vault) continue
+            val id = job.id ?: json(request("/generateIds?count=1&space=appDataFolder", token, 16 * 1024)).getJSONArray("ids").getString(0)
+            if (!DriveBackground.validId(id)) throw IOException("Invalid Drive upload ID")
+            if (job.id == null) DriveUploadQueue.update(context, account, job.copy(id = id))
+            val body = job.body.toByteArray(Charsets.UTF_8)
+            try {
+                upload(token, id, job.name, job.body)
+            } catch (error: IOException) {
+                if (!request("/$id?alt=media", token, DriveUploadQueue.MAX_BATCH_BYTES).contentEquals(body)) throw error
+            }
+            DriveUploadQueue.update(context, account, job.copy(body = "", id = id, sent = true))
+            uploaded++
+        }
+        if (uploaded > 0) Log.i("EmberDrive", "Background Drive uploaded $uploaded encrypted batches")
+    }
+
+    private fun json(bytes: ByteArray) = JSONObject(String(bytes, Charsets.UTF_8))
+
+    private fun upload(token: String, id: String, name: String, body: String) {
+        val boundary = "ember-${UUID.randomUUID()}"
+        val meta = JSONObject().put("id", id).put("name", name).put("parents", JSONArray().put("appDataFolder"))
+        val bytes = ("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n" +
+            "--$boundary\r\nContent-Type: application/octet-stream\r\n\r\n$body\r\n--$boundary--").toByteArray(Charsets.UTF_8)
+        val connection = URL("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id").openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 10000
+            connection.readTimeout = 15000
+            connection.instanceFollowRedirects = false
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Content-Type", "multipart/related; boundary=$boundary")
+            connection.outputStream.use { it.write(bytes) }
+            if (connection.responseCode !in 200..299 || json(readLimited(connection, 16 * 1024)).optString("id") != id) {
+                throw IOException("Drive upload was not confirmed")
+            }
+        } finally { connection.disconnect() }
     }
 
     private fun prefetch(account: String, token: String) {
@@ -109,18 +172,20 @@ class DriveBackgroundWorker(context: Context, parameters: WorkerParameters) : Wo
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Authorization", "Bearer $token")
             if (connection.responseCode != 200) throw IOException("Drive transfer failed")
-            return connection.inputStream.use { stream ->
-                val result = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val read = stream.read(buffer)
-                    if (read < 0) break
-                    if (result.size() + read > limit) throw IOException("Drive transfer exceeded cache limit")
-                    result.write(buffer, 0, read)
-                }
-                result.toByteArray()
-            }
+            return readLimited(connection, limit)
         } finally { connection.disconnect() }
+    }
+
+    private fun readLimited(connection: HttpURLConnection, limit: Int) = connection.inputStream.use { stream ->
+        val result = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            if (result.size() + read > limit) throw IOException("Drive transfer exceeded cache limit")
+            result.write(buffer, 0, read)
+        }
+        result.toByteArray()
     }
 
     private data class DriveBatch(val id: String, val modified: String, val size: Long)
@@ -168,7 +233,8 @@ internal object DriveBackground {
         if (prefs.edit().putLong("lastWake", updatedAt).commit()) wake(context)
     }
 
-    fun valid(id: String, modified: String) = idPattern.matches(id) && modifiedPattern.matches(modified)
+    fun validId(id: String) = idPattern.matches(id)
+    fun valid(id: String, modified: String) = validId(id) && modifiedPattern.matches(modified)
 
     fun cacheDirectory(context: Context, account: String): File =
         File(context.cacheDir, "drive-background/${digest(account)}").apply { mkdirs() }
@@ -176,6 +242,6 @@ internal object DriveBackground {
     fun cacheFile(context: Context, account: String, id: String, modified: String): File =
         File(cacheDirectory(context, account), digest("$id\u0000$modified"))
 
-    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
+    fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 }

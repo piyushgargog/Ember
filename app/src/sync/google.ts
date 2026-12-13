@@ -1,28 +1,36 @@
-// Google OAuth access tokens. Web: Google Identity Services token client.
-// Android: native AuthorizationClient (GoogleAuthPlugin.kt). Tokens live only in memory.
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { useVault } from '../store/vault'
 import { getMeta } from '../db/db'
+import { finishBackgroundDrive, refreshBackgroundDrive, type DriveAccess } from './driveOAuth'
 
 // Client ID is not secret; kept in plain local meta so a new device can bootstrap before unlock.
 // Web OAuth client (public identifier, not a secret). Android uses package name + signing SHA-1 instead.
 const DEFAULT_WEB_CLIENT_ID = import.meta.env.VITE_EMBER_GOOGLE_CLIENT_ID as string | undefined
 export const getClientId = async () => (await getMeta<string>('googleClientId')) || DEFAULT_WEB_CLIENT_ID
 
-export const SCOPES = [
-  'https://www.googleapis.com/auth/drive.appdata',
-  'https://www.googleapis.com/auth/calendar',
-  'https://www.googleapis.com/auth/userinfo.email',
-]
+type GoogleService = 'drive' | 'calendar'
+const EMAIL_SCOPE = 'https://www.googleapis.com/auth/userinfo.email'
+const scopesFor = (service: GoogleService) => [`https://www.googleapis.com/auth/${service === 'drive' ? 'drive.appdata' : 'calendar'}`, EMAIL_SCOPE]
 
 interface GoogleAuthPlugin {
   authorize(o: { scopes: string[]; interactive: boolean }): Promise<{ accessToken: string }>
   enableBackgroundDrive(o: { account: string }): Promise<void>
   readBackgroundDriveFile(o: { account: string; id: string; modified: string }): Promise<{ body?: string }>
+  stageBackgroundDriveUpload(o: { account: string; name: string; vault: string; body: string }): Promise<{ staged: boolean }>
+  backgroundDriveReceipt(o: { account: string; name: string }): Promise<{ id?: string }>
+  acknowledgeBackgroundDriveUpload(o: { account: string; name: string; id: string }): Promise<void>
 }
 const NativeGoogle = registerPlugin<GoogleAuthPlugin>('GoogleAuth')
+export const androidDriveOutbox = {
+  stage: ({ account, name, vault, body }: { account: string; name: string; vault: string; body: string }) =>
+    NativeGoogle.stageBackgroundDriveUpload({ account, name, vault, body }),
+  receipt: (account: string, name: string) => NativeGoogle.backgroundDriveReceipt({ account, name }),
+  acknowledge: (account: string, name: string, id: string) => NativeGoogle.acknowledgeBackgroundDriveUpload({ account, name, id }),
+}
 
-let token: { value: string; exp: number; email?: string } | null = null
+type Token = { value: string; exp: number; email?: string; background?: boolean }
+const tokens: Partial<Record<GoogleService, Token>> = {}
+let refresh: Promise<DriveAccess | undefined> | undefined
 
 declare global {
   interface Window { google?: { accounts: { oauth2: { initTokenClient: (o: unknown) => { requestAccessToken: (o?: unknown) => void } } } } }
@@ -37,12 +45,37 @@ function loadGis(): Promise<void> {
   })
 }
 
-export async function getToken(interactive = true): Promise<string> {
-  if (token && token.exp > Date.now() + 60000) return token.value
+export async function completeDriveSignIn(): Promise<boolean> {
+  const access = await finishBackgroundDrive()
+  if (!access) return false
+  await useBackgroundToken(access)
+  return true
+}
+
+async function useBackgroundToken(access: DriveAccess) {
+  tokens.drive = { value: access.accessToken, exp: access.expiresAt, email: access.account, background: true }
+  await setDriveAccount(access.account)
+  return access.accessToken
+}
+
+async function renewDriveToken(force = false) {
+  refresh ??= refreshBackgroundDrive(force).finally(() => { refresh = undefined })
+  const access = await refresh
+  return access ? useBackgroundToken(access) : undefined
+}
+
+export async function getToken(interactive = true, service: GoogleService = 'drive'): Promise<string> {
+  const previous = tokens[service]
+  if (previous && previous.exp > Date.now() + 60_000) return previous.value
+  if (service === 'drive' && !Capacitor.isNativePlatform()) {
+    const value = await renewDriveToken()
+    if (value) return value
+  }
   const settings = useVault.getState().settings
+  const scopes = scopesFor(service)
   if (Capacitor.isNativePlatform()) {
-    const r = await NativeGoogle.authorize({ scopes: SCOPES, interactive })
-    await rememberToken(r.accessToken, 50 * 60)
+    const r = await NativeGoogle.authorize({ scopes, interactive })
+    await rememberToken(service, r.accessToken, 50 * 60)
     return r.accessToken
   }
   const clientId = await getClientId()
@@ -51,10 +84,10 @@ export async function getToken(interactive = true): Promise<string> {
   await loadGis()
   return new Promise((resolve, reject) => {
     const client = window.google!.accounts.oauth2.initTokenClient({
-      client_id: clientId, scope: SCOPES.join(' '), login_hint: settings.googleEmail,
+      client_id: clientId, scope: scopes.join(' '), login_hint: settings.googleEmail, include_granted_scopes: false,
       callback: async (r: { access_token?: string; expires_in?: number; error?: string }) => {
         if (!r.access_token) return reject(new Error(r.error || 'Google sign-in failed'))
-        await rememberToken(r.access_token, r.expires_in ?? 3600)
+        await rememberToken(service, r.access_token, r.expires_in ?? 3600)
         resolve(r.access_token)
       },
       error_callback: (e: { message?: string }) => reject(new Error(e.message || 'Google sign-in cancelled')),
@@ -63,30 +96,48 @@ export async function getToken(interactive = true): Promise<string> {
   })
 }
 
-async function rememberToken(value: string, expiresIn: number) {
+async function setDriveAccount(email: string) {
+  const vault = useVault.getState()
+  if (vault.status === 'unlocked' && email !== vault.settings.googleEmail) await vault.updateSettings({ googleEmail: email })
+}
+
+async function rememberToken(service: GoogleService, value: string, expiresIn: number) {
   const current = { value, exp: Date.now() + expiresIn * 1000, email: undefined as string | undefined }
-  token = current
+  tokens[service] = current
   try {
     const response = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: `Bearer ${value}` } })
     if (!response.ok) return
     const { email } = await response.json() as { email?: string }
     current.email = email
-    const vault = useVault.getState()
-    if (token === current && email && vault.status === 'unlocked' && email !== vault.settings.googleEmail) await vault.updateSettings({ googleEmail: email })
+    if (service === 'drive' && tokens.drive === current && email) await setDriveAccount(email)
   } catch { /* account label can be fetched after the next sign-in */ }
 }
 
 export async function gfetch(url: string, init: RequestInit = {}, interactive = true): Promise<Response> {
-  const t = await getToken(interactive)
-  const r = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${t}` } })
-  if (r.status === 401) { token = null; throw new Error('Google session expired — sync again') }
-  if (!r.ok) throw new Error(`Google API ${r.status}: ${(await r.text()).slice(0, 200)}`)
+  const target = new URL(url)
+  if (target.origin !== 'https://www.googleapis.com') throw new Error('Invalid Google API endpoint')
+  const service = target.pathname.startsWith('/calendar/v3/') ? 'calendar' : 'drive'
+  const send = (value: string) => {
+    const headers = new Headers(init.headers)
+    headers.set('Authorization', `Bearer ${value}`)
+    return fetch(url, { ...init, headers, redirect: 'error', signal: init.signal ?? AbortSignal.timeout(45_000) })
+  }
+  const value = await getToken(interactive, service)
+  let r = await send(value)
+  if (r.status === 401) {
+    const background = tokens[service]?.background
+    delete tokens[service]
+    const replacement = background ? await renewDriveToken(true) : undefined
+    if (replacement) r = await send(replacement)
+    if (r.status === 401) { delete tokens[service]; throw new Error('Google session expired — sync again') }
+  }
+  if (!r.ok) throw new Error(`Google API ${r.status}`)
   return r
 }
 
-export const signedIn = () => !!token && token.exp > Date.now()
-export const signedInEmail = () => token?.email
-export const signOut = () => { token = null }
+export const signedIn = (service: GoogleService = 'drive') => (tokens[service]?.exp ?? 0) > Date.now()
+export const signedInEmail = () => tokens.drive?.email
+export const clearDriveAccess = () => { delete tokens.drive }
 
 export async function enableBackgroundDrive() {
   const account = signedInEmail()

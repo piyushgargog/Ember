@@ -116,6 +116,6 @@ export async function todaysGoogleEvents(): Promise<{ title: string; at: string 
   const s = new Date(); s.setHours(0, 0, 0, 0)
   const e = new Date(s.getTime() + 2 * 864e5)
   const q = new URLSearchParams({ timeMin: s.toISOString(), timeMax: e.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '20' })
-  const r = await (await gfetch(`${API}/calendars/primary/events?${q}`)).json()
+  const r = await (await gfetch(`${API}/calendars/primary/events?${q}`, {}, false)).json()
   return (r.items ?? []).map((ev: Ev) => ({ title: ev.summary ?? '(no title)', at: ev.start?.dateTime ?? ev.start?.date ?? '' }))
 }

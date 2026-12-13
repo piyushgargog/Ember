@@ -13,8 +13,9 @@ import Settings from './screens/Settings'
 import { Tasks, Money, Vault, Notes, Dates, Items, Meds, Trash } from './screens/Lists'
 import { startWebReminderLoop, setupNative, rescheduleNative, flushPending, setReplyHandler } from './lib/reminders'
 import { maybeWeeklyBackup } from './sync/backup'
-import { DriveVaultMismatchError, syncDrive } from './sync/drive'
-import { signedIn } from './sync/google'
+import { DriveVaultMismatchError, stageAndroidDriveChanges, syncDrive } from './sync/drive'
+import { completeDriveSignIn, signedIn } from './sync/google'
+import { DriveReconnectError, hasBackgroundDrive } from './sync/driveOAuth'
 import { pushBrowserReminder } from './sync/reminderPush'
 import { getMeta } from './db/db'
 import { smartSummary } from './ai/assistant'
@@ -40,7 +41,17 @@ export default function App() {
   const status = useVault((s) => s.status)
   const [bootErr, setBootErr] = useState<string | null>(null)
   const boot = () => { setBootErr(null); ready().then(() => useVault.getState().init()).catch((e) => { logCrash('boot', e); setBootErr(e instanceof Error ? e.message : String(e)) }) }
-  useEffect(() => { boot(); setupNative().catch((e) => logCrash('setupNative', e)) }, [])
+  useEffect(() => {
+    boot()
+    setupNative().catch((e) => logCrash('setupNative', e))
+    let active = true
+    void completeDriveSignIn().then(async (connected) => {
+      if (!active || !connected) return
+      toast('Background Drive connected')
+      if (useVault.getState().status === 'unlocked') await syncDrive({ interactive: false })
+    }).catch((error) => { if (active) toast(error instanceof Error ? error.message : 'Could not connect background Drive.', true) })
+    return () => { active = false }
+  }, [])
   useAutoLock(status === 'unlocked')
   useEffect(() => { if (status === 'unlocked') afterUnlock() }, [status])
   useEffect(() => { if (status === 'unlocked') return startDriveSync() }, [status])
@@ -70,32 +81,37 @@ function startDriveSync() {
     if (!navigator.onLine || useVault.getState().status !== 'unlocked') return
     const restoring = await getMeta<boolean>('syncAfterUnlock')
     const connected = !!useVault.getState().settings.googleEmail || restoring
-    if (!signedIn() && !(Capacitor.isNativePlatform() && connected)) {
+    if (!signedIn() && !(Capacitor.isNativePlatform() && connected) && !await hasBackgroundDrive()) {
       if (restoring && !warned) { warned = true; toast('Open Settings → Sync Drive to finish restoring your vault.', true) }
       return
     }
     try { await syncDrive({ interactive: false }); warned = false } catch (error) {
-      if (!warned && (restoring || error instanceof DriveVaultMismatchError)) {
+      if (!warned && (restoring || error instanceof DriveVaultMismatchError || error instanceof DriveReconnectError)) {
         warned = true
-        toast(error instanceof DriveVaultMismatchError ? error.message + ' Open Settings → Sync Drive.' : 'Drive restore is pending. Open Settings → Sync Drive to retry.', true)
+        toast(error instanceof DriveReconnectError ? error.message : error instanceof DriveVaultMismatchError ? error.message + ' Open Settings → Sync Drive.' : 'Drive restore is pending. Open Settings → Sync Drive to retry.', true)
       }
     }
   }
   const unsubscribe = onRecordSaved((record) => {
     if (!Capacitor.isNativePlatform() && useVault.getState().settings.googleEmail && !signedIn()) {
-      if (!reconnectWarned) toast('Saved here. Open Settings → Sync Drive to reconnect Google.', true)
+      if (!reconnectWarned) void hasBackgroundDrive().then((connected) => {
+        if (!connected) toast('Saved here. Open Settings → Sync Drive to reconnect Google.', true)
+      }).catch(() => null)
       reconnectWarned = true
     } else reconnectWarned = false
     void pushBrowserReminder(record).then((result) => {
       if (result === 'accepted') toast('Encrypted phone reminder accepted by Firebase')
     }).catch(() => toast('Phone reminder delivery could not be confirmed. Drive sync will still run.', true))
-    clearTimeout(saveTimer)
-    saveTimer = setTimeout(sync, 1500)
+    const staged = stageAndroidDriveChanges().catch(() => null)
+    return staged.then(() => {
+      clearTimeout(saveTimer)
+      if (useVault.getState().status === 'unlocked') saveTimer = setTimeout(sync, 1500)
+    })
   })
   const timer = setInterval(sync, 30_000)
   document.addEventListener('visibilitychange', sync)
   window.addEventListener('online', sync)
-  void sync()
+  void stageAndroidDriveChanges().catch(() => null).then(sync)
   return () => {
     unsubscribe()
     clearTimeout(saveTimer)

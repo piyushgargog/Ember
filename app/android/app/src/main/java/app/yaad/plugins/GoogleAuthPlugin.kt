@@ -31,7 +31,7 @@ class GoogleAuthPlugin : Plugin() {
     @PluginMethod
     fun authorize(call: PluginCall) {
         val scopes = call.getArray("scopes").toList<String>().map { Scope(it) }
-        val req = AuthorizationRequest.builder().setRequestedScopes(scopes).build()
+        val req = AuthorizationRequest.builder().setRequestedScopes(scopes).setOptOutIncludingGrantedScopes(true).build()
         Identity.getAuthorizationClient(activity).authorize(req)
             .addOnSuccessListener { r: AuthorizationResult ->
                 if (r.hasResolution()) {
@@ -80,5 +80,38 @@ class GoogleAuthPlugin : Plugin() {
         val file = DriveBackground.cacheFile(context, account, id, modified)
         val body = runCatching { file.readText() }.getOrNull()
         call.resolve(if (body == null) JSObject() else JSObject().put("body", body))
+    }
+
+    @PluginMethod
+    fun stageBackgroundDriveUpload(call: PluginCall) {
+        val account = call.getString("account") ?: return call.reject("Missing Drive account")
+        val name = call.getString("name") ?: return call.reject("Missing batch name")
+        val vault = call.getString("vault") ?: return call.reject("Missing vault identity")
+        val body = call.getString("body") ?: return call.reject("Missing encrypted batch")
+        try {
+            val staged = DriveUploadQueue.stage(context, account, name, vault, body)
+            if (staged) DriveBackground.wake(context)
+            call.resolve(JSObject().put("staged", staged))
+        } catch (_: Exception) { call.reject("Could not queue encrypted Drive upload") }
+    }
+
+    @PluginMethod
+    fun backgroundDriveReceipt(call: PluginCall) {
+        val account = call.getString("account") ?: return call.resolve()
+        val name = call.getString("name") ?: return call.resolve()
+        try {
+            call.resolve(JSObject().put("id", DriveUploadQueue.receipt(context, account, name)))
+        } catch (_: Exception) { call.reject("Could not read Drive upload receipt") }
+    }
+
+    @PluginMethod
+    fun acknowledgeBackgroundDriveUpload(call: PluginCall) {
+        val account = call.getString("account") ?: return call.resolve()
+        val name = call.getString("name") ?: return call.resolve()
+        val id = call.getString("id") ?: return call.resolve()
+        try {
+            DriveUploadQueue.acknowledge(context, account, name, id)
+            call.resolve()
+        } catch (_: Exception) { call.reject("Could not finish queued Drive upload") }
     }
 }

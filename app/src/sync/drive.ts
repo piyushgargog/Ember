@@ -6,10 +6,11 @@
 // Every file is sealed again as a whole with the data key, padded to 64 KB steps and given a
 // random name, so Google sees neither record ids, counts, dates nor which device wrote it.
 // Records carry version vectors; independent edits on two devices keep both versions.
+import { Capacitor } from '@capacitor/core'
 import { S, sealJSON, openJSON, type Box, type VaultHeader } from '../crypto/core'
 import { db, delMeta, deviceId, getMeta, setMeta, type EncFile, type EncRow } from '../db/db'
 import { dataKey, useVault } from '../store/vault'
-import { cachedBackgroundDriveFile, enableBackgroundDrive, getToken, gfetch, signedInEmail } from './google'
+import { androidDriveOutbox, cachedBackgroundDriveFile, enableBackgroundDrive, getToken, gfetch, signedInEmail } from './google'
 import { keepConflictCopies, mergeHeader, mergeRows, reloadIfUnlocked } from './backup'
 import type { PushBinding } from './pushCrypto'
 
@@ -28,6 +29,12 @@ interface Payload { kind: 'batch' | 'snapshot'; device: string; seq: number; at:
 interface Mine { snapId?: string; snapAt?: number; batchIds: string[]; seq: number; pushed: Record<string, number>; filesPushedAt: number }
 type PendingBatch = { id: string; name: string; ciphertext: string; account: string; vault: string; mine: Mine; count: number }
 const PENDING_BATCH = 'drivePendingBatch'
+const ANDROID_OUTBOX = 'driveAndroidOutbox'
+const ANDROID_BATCH_LIMIT = 8 * 1024 * 1024
+type AndroidBatch = {
+  account: string; vault: string; name: string; body: string; seq: number; count: number
+  pushed: Record<string, number>; filesThrough: number; staged?: boolean
+}
 
 type DriveFile = { id: string; name: string; modifiedTime: string; headRevisionId?: string }
 async function list(): Promise<DriveFile[]> {
@@ -59,6 +66,93 @@ const randomName = () => S().to_hex(S().randombytes_buf(16)) + '.bin'
 
 async function loadMine(): Promise<Mine> {
   return (await getMeta<Mine>('driveMine')) ?? { batchIds: [], seq: 0, pushed: {}, filesPushedAt: 0 }
+}
+
+async function loadAndroidOutbox() { return await getMeta<AndroidBatch[]>(ANDROID_OUTBOX) ?? [] }
+
+function coverAndroidBatch(mine: Mine, batch: AndroidBatch) {
+  mine.seq = Math.max(mine.seq, batch.seq)
+  mine.filesPushedAt = Math.max(mine.filesPushedAt, batch.filesThrough)
+  for (const [id, version] of Object.entries(batch.pushed)) mine.pushed[id] = Math.max(mine.pushed[id] ?? 0, version)
+}
+
+/** Seal pending changes while the vault is open. The OS can deliver them after lock. */
+export async function stageAndroidDriveChanges() {
+  if (!Capacitor.isNativePlatform()) return
+  const stage = async () => {
+    const state = useVault.getState()
+    const account = state.settings.googleEmail
+    if (state.status !== 'unlocked' || !account || await getMeta(PENDING_BATCH)) return
+    const [header, mine, outbox, me] = await Promise.all([getMeta<VaultHeader>('header'), loadMine(), loadAndroidOutbox(), deviceId()])
+    if (!header || !mine.snapId || outbox.length >= 32) return
+    const vault = header.recovery.c
+    for (const outstanding of outbox) if (outstanding.account === account && outstanding.vault === vault) {
+      // An interrupted handoff can be replayed by name with no new Drive file.
+      if (!outstanding.staged) {
+        if (!(await androidDriveOutbox.stage(outstanding)).staged) return
+        outstanding.staged = true
+        await setMeta(ANDROID_OUTBOX, outbox)
+      }
+      coverAndroidBatch(mine, outstanding)
+    }
+    const now = Date.now()
+    const [allRows, files] = await Promise.all([
+      db.records.toArray(), db.files.where('updatedAt').between(mine.filesPushedAt, now, true, false).toArray(),
+    ])
+    const rows = allRows.filter((row) => (row.vv?.[me] ?? 0) > (mine.pushed[row.id] ?? 0))
+    if ((!rows.length && !files.length) || useVault.getState().settings.googleEmail !== account) return
+    const seq = mine.seq + 1
+    const body = seal({ kind: 'batch', device: me, seq, at: now, rows, files, header })
+    if (body.length > ANDROID_BATCH_LIMIT) return
+    const batch: AndroidBatch = { account, vault, name: randomName(), body, seq, count: rows.length,
+      pushed: Object.fromEntries(rows.map((row) => [row.id, row.vv?.[me] ?? 0])), filesThrough: now }
+    await setMeta(ANDROID_OUTBOX, [...outbox, batch])
+    if ((await androidDriveOutbox.stage(batch)).staged) {
+      batch.staged = true
+      await setMeta(ANDROID_OUTBOX, [...outbox, batch])
+    } else await setMeta(ANDROID_OUTBOX, outbox)
+  }
+  if (globalThis.navigator?.locks) {
+    await navigator.locks.request('ember-drive-sync', { ifAvailable: true }, (lock) => {
+      if (lock) return stage()
+      // Saving locally must never wait on an in-flight network sync.
+      void navigator.locks.request('ember-drive-sync', stage).catch(() => null)
+    })
+  } else {
+    if (running) { void running.catch(() => null).then(stage).catch(() => null); return }
+    await stage()
+  }
+}
+
+async function finishAndroidUploads(mine: Mine, account: string | undefined, vault: string, remoteFiles: Set<string>) {
+  if (!Capacitor.isNativePlatform() || !account) return { pushed: 0, pending: false }
+  const outbox = await loadAndroidOutbox()
+  const remaining: AndroidBatch[] = []
+  const received: { name: string; id: string; count: number }[] = []
+  for (const batch of outbox) {
+    if (batch.account !== account || batch.vault !== vault) { remaining.push(batch); continue }
+    const { id } = await androidDriveOutbox.receipt(account, batch.name)
+    if (!id || !remoteFiles.has(id)) {
+      // Drive listing may lag behind a successful background create.
+      if (!id && !batch.staged) await androidDriveOutbox.stage(batch)
+      remaining.push(batch)
+      continue
+    }
+    coverAndroidBatch(mine, batch)
+    if (!mine.batchIds.includes(id)) mine.batchIds.push(id)
+    received.push({ name: batch.name, id, count: batch.count })
+  }
+  if (received.length) {
+    await db.transaction('rw', db.meta, async () => {
+      await setMeta('driveMine', mine)
+      await setMeta(ANDROID_OUTBOX, remaining)
+    })
+    for (const { name, id } of received) void androidDriveOutbox.acknowledge(account, name, id).catch(() => null)
+  }
+  return {
+    pushed: received.reduce((count, batch) => count + batch.count, 0),
+    pending: remaining.some((batch) => batch.account === account && batch.vault === vault),
+  }
 }
 
 async function finishBatch(batch: PendingBatch, publishing = false) {
@@ -136,7 +230,7 @@ function wrapCreatedAt(header: VaultHeader) {
   return header.passkeys.length ? Math.min(...header.passkeys.map((key) => key.addedAt)) : header.createdAt
 }
 
-interface SyncResult { pulled: number; pushed: number; conflicts: number; unreadable: number }
+interface SyncResult { pulled: number; pushed: number; conflicts: number; unreadable: number; pending: boolean }
 let running: Promise<SyncResult> | undefined
 
 /** Two-way sync: apply other devices' new files, then push our own changes. */
@@ -180,6 +274,8 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
     mine = pending.mine
     files = await list()
   }
+  const alive = new Set(files.map((f) => f.id))
+  const android = replacing ? { pushed: 0, pending: false } : await finishAndroidUploads(mine, signedInEmail(), localHeader.recovery.c, alive)
   const own = new Set([mine.snapId, ...mine.batchIds].filter(Boolean) as string[])
 
   // ---- pull: download unseen files from other devices; snapshots first, then batches in order
@@ -216,7 +312,6 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
     seen[f.id] = f.modifiedTime
   }
   // forget files that no longer exist (compacted away by their device)
-  const alive = new Set(files.map((f) => f.id))
   for (const id of Object.keys(seen)) if (!alive.has(id)) delete seen[id]
   for (const id of Object.keys(unreadable)) if (!alive.has(id)) delete unreadable[id]
   await setMeta('driveSeen', seen)
@@ -237,7 +332,8 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
   const needSnapshot = (replacing && !pending) || !mine.snapId || !alive.has(mine.snapId) || mine.batchIds.length >= SNAPSHOT_AFTER_BATCHES || now - (mine.snapAt ?? 0) > SNAPSHOT_EVERY
   let compact: string[] = []
 
-  if (needSnapshot || dirty.length || newFiles.length) {
+  const pushNow = !android.pending && (needSnapshot || dirty.length > 0 || newFiles.length > 0)
+  if (pushNow) {
     const account = signedInEmail()
     if (!account) throw new Error('Reconnect Google before uploading changes.')
     const { ids } = await (await gfetch(`${API}/generateIds?count=1&space=appDataFolder`, {}, false)).json() as { ids?: string[] }
@@ -286,8 +382,9 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
     const { rescheduleNative } = await import('../lib/reminders')
     await rescheduleNative(newlySynced).catch((error) => console.warn('Could not re-arm reminders after Drive sync', error))
   }
-  if (pending || dirty.length || newFiles.length) void import('./reminderPush').then(({ wakePhoneForDriveSync }) => wakePhoneForDriveSync()).catch(() => null)
-  return { pulled, pushed: (pending?.count ?? 0) + (needSnapshot ? allRows.length : dirty.length), conflicts, unreadable: Object.keys(unreadable).length }
+  if (pending || pushNow) void import('./reminderPush').then(({ wakePhoneForDriveSync }) => wakePhoneForDriveSync()).catch(() => null)
+  return { pulled, pushed: android.pushed + (pending?.count ?? 0) + (pushNow ? (needSnapshot ? allRows.length : dirty.length) : 0),
+    conflicts, unreadable: Object.keys(unreadable).length, pending: android.pending }
 }
 
 /** New device: fetch the vault header so the user can unlock (password + Secret Key + passkey, or recovery code). */

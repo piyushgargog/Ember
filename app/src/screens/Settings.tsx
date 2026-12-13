@@ -11,7 +11,8 @@ import { downloadBackup, importBackupFile, folderBackupSupported, backupNowToFol
 import { DriveVaultMismatchError, syncDrive } from '../sync/drive'
 import { syncCalendar } from '../sync/calendar'
 import { DEFAULT_REMINDER_RELAY, pairReminderPush, refreshBrowserReminderBinding, reminderPushPaired, removeReminderPush } from '../sync/reminderPush'
-import { getClientId, signedIn } from '../sync/google'
+import { clearDriveAccess, getClientId, signedIn } from '../sync/google'
+import { backgroundDriveAvailable, beginBackgroundDrive, disconnectBackgroundDrive, hasBackgroundDrive } from '../sync/driveOAuth'
 import { getMeta, setMeta } from '../db/db'
 import { Gemma, MODELS, isNative, type ModelStatus } from '../ai/engine'
 import { WEB_MODELS, useWebDownload, webDelete, webDownload, webExport, webImport, webStatus, type WebModelStatus } from '../ai/webllm'
@@ -28,6 +29,7 @@ export default function Settings() {
   const [cid, setCid] = useState(''), [rpId, setRpId] = useState('')
   const [driveMismatch, setDriveMismatch] = useState(false)
   const [drivePhoneStatus, setDrivePhoneStatus] = useState<string>()
+  const [backgroundDrive, setBackgroundDrive] = useState(false)
   const [model, setModel] = useState<ModelStatus | null>(null)
   const [localUnlock, setLocalUnlock] = useState(false)
   const [wm, setWm] = useState<WebModelStatus | null>(null)
@@ -38,6 +40,7 @@ export default function Settings() {
   const [smsOn, setSmsOn] = useState(false)
   useEffect(() => {
     getClientId().then((v) => setCid(v ?? ''))
+    hasBackgroundDrive().then(setBackgroundDrive).catch(() => null)
     getMeta<string>('rpId').then((v) => setRpId(v ?? ''))
     getMeta<boolean>('smsAuto').then((v) => setSmsOn(!!v))
     if (!isNative()) hasBrowserUnlock().then(setLocalUnlock).catch(() => null)
@@ -146,7 +149,7 @@ export default function Settings() {
             try {
               const r = await syncDrive()
               setDriveMismatch(false)
-              toast(`Drive synced: ${r.pulled} in, ${r.pushed} out${r.conflicts ? `, ${r.conflicts} conflict copies` : ''}${r.unreadable ? `, ${r.unreadable} unreadable files skipped` : ''}`)
+              toast(`Drive synced: ${r.pulled} in, ${r.pushed} out${r.pending ? ', background upload pending' : ''}${r.conflicts ? `, ${r.conflicts} conflict copies` : ''}${r.unreadable ? `, ${r.unreadable} unreadable files skipped` : ''}`)
               if (!isNative()) {
                 void refreshBrowserReminderBinding().then((paired) => {
                   setDrivePhoneStatus(paired ? 'Phone reminders paired' : 'No phone paired for background reminders')
@@ -159,8 +162,20 @@ export default function Settings() {
           })}><Cloud size={14} className="mr-1 inline" />Sync Drive</Btn>
           <Btn variant="soft" disabled={busy} onClick={() => run(async () => { const r = await syncCalendar(); toast(`Calendar: ${r.pushed} sent, ${r.pulled} received`) })}><CalendarDays size={14} className="mr-1 inline" />Sync Calendar</Btn>
         </div>
+        {backgroundDriveAvailable() && <div className="mt-3 border-t border-neutral-800 pt-3">
+          <p className="text-sm font-medium">Background Drive</p>
+          <p className="mt-1 text-xs text-neutral-400">{backgroundDrive ? 'Connected. Ember can renew Drive access after a refresh.' : 'Connect once to resume sync after refreshing this browser.'}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Btn variant="soft" disabled={busy} onClick={() => run(() => beginBackgroundDrive(settings.googleEmail))}>{backgroundDrive ? 'Reconnect background Drive' : 'Connect background Drive'}</Btn>
+            {backgroundDrive && <Btn variant="ghost" disabled={busy} onClick={() => run(async () => {
+              await disconnectBackgroundDrive()
+              clearDriveAccess()
+              setBackgroundDrive(false)
+            })}>Disconnect</Btn>}
+          </div>
+        </div>}
         <div className="mt-2 space-y-1 text-xs text-neutral-400" aria-live="polite">
-          {!isNative() && settings.googleEmail && !signedIn() && <p>Reconnect Google to resume Drive sync.</p>}
+          {!isNative() && !backgroundDrive && settings.googleEmail && !signedIn() && <p>Reconnect Google to resume Drive sync.</p>}
           {settings.lastDriveSync && <p>Last successful sync <time dateTime={new Date(settings.lastDriveSync).toISOString()}>{new Date(settings.lastDriveSync).toLocaleString()}</time></p>}
           {drivePhoneStatus && <p>{drivePhoneStatus}</p>}
         </div>

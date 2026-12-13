@@ -41,11 +41,15 @@ interface VaultState {
   updateSettings: (p: Partial<Settings>) => Promise<void>
 }
 
-type Listener = (r: AnyRecord) => void
+type Listener = (r: AnyRecord) => void | Promise<void>
 const listeners = new Set<Listener>()
 export function onRecordSaved(listener: Listener) {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
+}
+
+async function notifySaved(record: AnyRecord) {
+  await Promise.allSettled([...listeners].map((listener) => Promise.resolve().then(() => listener(record))))
 }
 
 export const useVault = create<VaultState>((set, get) => ({
@@ -97,7 +101,7 @@ export const useVault = create<VaultState>((set, get) => ({
     await writeRow(rec, key, [], opts?.expectedUpdatedAt)
     if (key !== DK) return
     set({ records: { ...get().records, [rec.id]: rec } })
-    if (!opts?.silent) listeners.forEach((l) => l(rec))
+    if (!opts?.silent) await notifySaved(rec)
   },
   trash: async (id) => { const r = get().records[id]; if (r) await get().save({ ...r, deletedAt: Date.now() }) },
   restore: async (id) => { const r = get().records[id]; if (r) await get().save({ ...r, deletedAt: undefined }) },
@@ -109,7 +113,7 @@ export const useVault = create<VaultState>((set, get) => ({
     const { [id]: _gone, ...rest } = get().records
     void _gone
     set({ records: rest })
-    if (r) listeners.forEach((listener) => listener(r))
+    if (r) await notifySaved(r)
   },
   updateSettings: async (p) => {
     const key = dataKey()

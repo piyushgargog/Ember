@@ -5,6 +5,7 @@ import { dataKey } from '../store/vault'
 import type { AnyRecord } from '../types'
 import { readReminderPushBinding, writeReminderPushBinding } from './drive'
 import { signedIn } from './google'
+import { hasBackgroundDrive } from './driveOAuth'
 import { encryptReminderPush, pushBase64, reminderPushKey, taskToPush, type DriveWake, type PushBinding, type PushReminder } from './pushCrypto'
 
 interface NativeReminderPush {
@@ -77,7 +78,7 @@ type CachedBinding = { box: Box; savedAt: number }
 async function getBinding(key: Uint8Array, refresh = false) {
   const saved = await getMeta<CachedBinding>(CACHED_ROUTE)
   if (dataKey() !== key) return
-  if (signedIn() && (refresh || !saved || Date.now() - saved.savedAt > 5 * 60_000)) {
+  if ((signedIn() || await hasBackgroundDrive()) && (refresh || !saved || Date.now() - saved.savedAt > 5 * 60_000)) {
     const binding = await readReminderPushBinding()
     if (dataKey() !== key) return
     if (binding) await setMeta(CACHED_ROUTE, { box: sealJSON(key, binding, CACHED_ROUTE), savedAt: Date.now() } satisfies CachedBinding)
@@ -115,7 +116,7 @@ async function sendToPairedPhone(packet: PushReminder | DriveWake) {
     const encrypted = await encryptReminderPush(key, packet)
     const send = (target: PushBinding) => relayPost(target.relay, { action: 'send', route: target.route, sender: target.sender, wake: packet.v === 2, ...encrypted })
     try { await send(binding) } catch (error) {
-      if (!signedIn() || !(error instanceof Error) || !error.message.includes('unauthorized')) throw error
+      if (!(error instanceof Error) || !error.message.includes('unauthorized') || !(signedIn() || await hasBackgroundDrive())) throw error
       const updated = await getBinding(vaultKey, true)
       if (!updated || updated.route === binding.route) throw error
       await send(updated)

@@ -24,7 +24,7 @@ export default function Today() {
   const [gEvents, setG] = useState<{ title: string; at: string }[]>([])
   const [q, setQ] = useState('')
   useEffect(() => { setAlerts(dueNow(all)); const id = setInterval(() => setAlerts(dueNow(Object.values(useVault.getState().records))), 30000); return () => clearInterval(id) }, [all])
-  useEffect(() => { if (signedIn()) todaysGoogleEvents().then(setG).catch(() => null) }, [])
+  useEffect(() => { if (signedIn('calendar')) todaysGoogleEvents().then(setG).catch(() => null) }, [])
   const hour = new Date().getHours()
   const pinned = all.filter((r): r is Note => r.type === 'note' && !!r.pinned && !r.deletedAt)
   const results = q.trim() ? searchForUser(all, q) : []
