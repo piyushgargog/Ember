@@ -1,0 +1,38 @@
+# Ember
+
+Ember is a private life organizer for web and Android. Capture tasks, notes, expenses, bills, medicines and saved places in Hinglish or English. Records are encrypted before local storage or Google Drive sync.
+
+## Start on the web
+
+Install a recent Node.js release, then run these commands from the repository root.
+
+```sh
+cd app
+npm ci
+npm run dev
+```
+
+Open the URL printed by Vite. Create a vault with a PRF-capable passkey and save the Recovery Kit. Local capture, search and offline rules work without Google Drive or an AI model. Settings offers optional model downloads.
+
+```sh
+npm test
+npm run build
+```
+
+The release site is generated in `app/dist`. Serve a deployed vault from HTTPS on a dedicated origin. Keep a Recovery Kit before moving a vault to another origin because browser storage and passkeys depend on the origin or relying party.
+
+## Build for Android
+
+With Android Studio, Android SDK 37 and a JDK compatible with the Gradle wrapper installed, run `npm run android` from `app`. Then open `app/android` in Android Studio and run the debug app. To create a debug APK from the terminal, run `./gradlew assembleDebug` in `app/android`. On Windows use `gradlew.bat assembleDebug`.
+
+Host Digital Asset Links for the package and signing certificate at your passkey domain. Set `VITE_EMBER_PASSKEY_RP_ID` before building, or enter the domain in Ember's setup. Use the debug SHA-256 certificate from `gradlew signingReport` for debug builds. [Android passkey setup](https://developer.android.com/identity/passkeys/architecture)
+
+## Optional connections
+
+| Feature | Setup |
+| --- | --- |
+| Google Drive and Calendar | Create your own Google Cloud project and enable the APIs you plan to use. Register the web origin and Android signing identity. Copy `app/.env.example` to `app/.env.local` and set the Web OAuth client ID. Drive stores Ember ciphertext in the app-specific folder. Calendar sends the details of entries you choose to sync to Google Calendar. |
+| Android reminder push | Register the app in your Firebase project and put `google-services.json` in `app/android/app/`. Deploy [`push-relay`](push-relay/README.md) and set `VITE_EMBER_PUSH_RELAY`. |
+| Laptop AI helper | Run Ollama on `127.0.0.1:11434` with cloud features disabled, allow your Ember web origin in `OLLAMA_ORIGINS`, and run `ollama pull qwen2.5:7b`. Turn on the helper in Ember Settings. It only receives the current multi-item command. |
+
+Keep signing keys, OAuth secrets, Firebase deployment files, pairing codes, Recovery Kits, and model downloads in local storage. The examples contain public configuration names only.
