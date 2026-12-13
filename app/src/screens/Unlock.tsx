@@ -56,8 +56,8 @@ function SitePasskey() {
     if (busy || !code.trim() || !secret.trim() || !password) return
     setBusy(true)
     try {
-      await addSitePasskeyFromRecovery(code, secret, password)
-      toast('New site passkey added. Open Settings → Sync Drive to save it across devices.')
+      const synced = await addSitePasskeyFromRecovery(code, secret, password)
+      toast(synced ? 'New site passkey added and vault entry synced' : 'New site passkey added. Open Settings → Sync Drive to publish the vault entry.')
     } catch (error) { toastErr(error) }
     finally { setBusy(false); setCode(''); setSecret(''); setPassword('') }
   }}>

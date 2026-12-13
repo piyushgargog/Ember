@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto'
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import { createVault, rand, ready, sealJSON, type VaultHeader } from '../crypto/core'
+import { createVault, rand, ready, rewrap, sealJSON, type VaultHeader } from '../crypto/core'
 import { db, getMeta, setMeta } from '../db/db'
 import { loadFile, saveFile, useVault } from '../store/vault'
 import type { Task } from '../types'
-import { DriveVaultMismatchError, fetchHeaderFromDrive, syncDrive } from './drive'
+import { DriveVaultMismatchError, fetchHeaderFromDrive, syncDrive, syncPasskeyRegistration } from './drive'
 import { cachedBackgroundDriveFile, gfetch } from './google'
 
 const { device } = vi.hoisted(() => ({ device: { id: 'phone' } }))
@@ -94,6 +94,18 @@ test('recognizes an uploaded batch when the connection drops before the response
   expect([...remote.keys()].filter((id) => id.startsWith('reserved-'))).toEqual(['reserved-1'])
   await expect(syncDrive()).resolves.toMatchObject({ pushed: 0 })
   expect(reserved).toBe(1)
+})
+
+test('publishes and verifies a new passkey entry alongside the existing one', async () => {
+  const local = vault('phone')
+  await useDevice('phone', local.header, local.dk)
+  await syncDrive()
+  const updated = rewrap(local.header, local.dk, 'local test password', local.secretKey, rand(32), 'new-passkey', '', 'New passkey', true)
+  await setMeta('header', updated)
+  await expect(syncPasskeyRegistration('new-passkey')).resolves.toBe(true)
+  const remoteHeader = await fetchHeaderFromDrive()
+  expect(remoteHeader.passkeys.map((key) => key.credId)).toEqual(['phone', 'new-passkey'])
+  expect(remoteHeader.recovery).toEqual(local.header.recovery)
 })
 
 test('blocks a different vault, then explicitly publishes the phone and restores it in the browser', async () => {

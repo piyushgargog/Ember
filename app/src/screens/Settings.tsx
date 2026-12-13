@@ -246,9 +246,9 @@ function AddPasskey() {
       void run(async () => {
         const onThisDevice = mode === 'computer'
         try {
-          await addPasskey(password, onThisDevice ? 'This computer' : native ? 'Phone' : 'Backup passkey', onThisDevice, () => setCreating(true))
+          const synced = await addPasskey(password, onThisDevice ? 'This computer' : native ? 'Phone' : 'Backup passkey', onThisDevice, () => setCreating(true))
           setMode(null)
-          toast(onThisDevice ? 'Computer passkey added' : 'Passkey added')
+          toast(synced ? 'Passkey added and vault entry synced' : 'Passkey added. Sync Drive to publish the vault entry.')
         } finally { setPassword(''); setCreating(false) }
       })
     }}>

@@ -199,6 +199,7 @@ export async function addSitePasskeyFromRecovery(code: string, secretKeyInput: s
     })
     await useVault.getState().openWith(dk)
     opened = true
+    return await publishPasskeyRegistration(entry.credId)
   } finally {
     S().memzero(secretKey)
     if (prf) S().memzero(prf)
@@ -226,7 +227,17 @@ export async function addPasskey(password: string, label: string, onThisDevice =
       })
       if (onThisDevice) await setMeta(LOCAL_WEB_PASSKEY, pk.credId)
     })
+    return await publishPasskeyRegistration(pk.credId)
   } finally { S().memzero(dk) }
+}
+
+async function publishPasskeyRegistration(credentialId: string) {
+  try {
+    const { signedIn } = await import('../sync/google')
+    if (!signedIn() && !(Capacitor.isNativePlatform() && useVault.getState().settings.googleEmail)) return false
+    const { syncPasskeyRegistration } = await import('../sync/drive')
+    return await syncPasskeyRegistration(credentialId)
+  } catch { return false }
 }
 
 export const getHeader = () => getMeta<VaultHeader>('header')

@@ -147,6 +147,18 @@ export async function syncDrive(options: { interactive?: boolean; publishPhoneVa
   return running
 }
 
+export async function syncPasskeyRegistration(credentialId: string): Promise<boolean> {
+  // If an older sync was already running, its header may predate the new passkey.
+  if (running) await running.catch(() => null)
+  const local = await getMeta<VaultHeader>('header')
+  const entry = local?.passkeys.find((candidate) => candidate.credId === credentialId)
+  if (!local || !entry) return false
+  await syncDrive({ interactive: false })
+  const remote = await readHeader(await list())
+  return remote?.header.recovery.c === local.recovery.c && remote.header.passkeys.some((candidate) =>
+    candidate.credId === entry.credId && candidate.wrapped.c === entry.wrapped.c)
+}
+
 async function performSync({ interactive = true, publishPhoneVault = false }: { interactive?: boolean; publishPhoneVault?: boolean }): Promise<SyncResult> {
   dataKey()
   const localHeader = await getMeta<VaultHeader>('header')
