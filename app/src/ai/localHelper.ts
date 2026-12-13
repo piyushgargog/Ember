@@ -7,14 +7,14 @@ const SEPARATOR = /\s*(?:\n|;|\b(?:and then|aur phir)\b)\s*/i
 
 export async function splitCapture(input: string): Promise<{ parts: string[]; usedModel: boolean } | undefined> {
   const parts = input.split(SEPARATOR).map((part) => part.trim()).filter(Boolean)
-  if (parts.length < 2 || parts.length > 8 || input.length > 2400) return
-  if (Capacitor.isNativePlatform() || !(await getMeta<boolean>('localAiHelper').catch(() => false))) return { parts, usedModel: false }
+  if (parts.length < 2 || parts.length > 8) return
+  if (input.length > 1000 || Capacitor.isNativePlatform() || !(await getMeta<boolean>('localAiHelper').catch(() => false))) return { parts, usedModel: false }
   try {
     const response = await fetch(CHAT, {
       method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
       headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(35_000),
       body: JSON.stringify({
-        model: HELPER_MODEL, stream: false, keep_alive: '45s', options: { temperature: 0, num_predict: 250, num_ctx: 2048 },
+        model: HELPER_MODEL, stream: false, keep_alive: '2m', options: { temperature: 0, num_predict: 120, num_ctx: 1024 },
         format: { type: 'object', required: ['parts'], properties: { parts: { type: 'array', items: { type: 'string' } } } },
         messages: [
           { role: 'system', content: 'Split the user message into independent things to capture in a personal organizer. Copy each item verbatim, in order, including its own date and amount. Return parts as a JSON array. Never write new words or repeat an item.' },
