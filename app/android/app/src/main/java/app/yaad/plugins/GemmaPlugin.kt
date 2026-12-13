@@ -14,11 +14,14 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.OpenApiTool
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.tool
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 /** On-device LLM via Google LiteRT-LM (Apache-2.0). Model files live in app-private storage. */
 @CapacitorPlugin(name = "Gemma")
@@ -27,6 +30,16 @@ class GemmaPlugin : Plugin() {
     private var engine: Engine? = null
     private var backendName: String? = null
     @Volatile private var cancelDownload = false
+
+    private class PreviewTool(private val schema: String) : OpenApiTool {
+        override fun getToolDescriptionJsonString() = schema
+        override fun execute(paramsJsonString: String): String = error("Tool calls require review")
+    }
+
+    private val assistantTools = listOf(
+        tool(PreviewTool("""{"name":"manage_record","description":"Find, open, or preview changes to an existing Ember record. Adding text to an existing note is append_note. This tool never saves changes.","parameters":{"type":"object","properties":{"operation":{"type":"string","enum":["find","edit","rename","append_note","trash"]},"query":{"type":"string","description":"Existing record title or search phrase"},"kind":{"type":"string","enum":["task","note","bill","date","item","expense","med"]},"value":{"type":"string","description":"New title for rename or new text for append_note"}},"required":["operation","query"]}}""")),
+        tool(PreviewTool("""{"name":"draft_reminder","description":"Preview a new reminder from an explicit relative duration.","parameters":{"type":"object","properties":{"title":{"type":"string"},"afterSeconds":{"type":"integer","description":"The explicit delay converted to seconds"}},"required":["title","afterSeconds"]}}""")),
+    )
 
     private fun modelDir() = File(context.getExternalFilesDir(null) ?: context.filesDir, "models").apply { mkdirs() }
     private fun currentModel(): File? = modelDir().listFiles { f -> f.name.endsWith(".litertlm") && f.length() > 100_000_000 }?.maxByOrNull { it.lastModified() }
@@ -130,14 +143,25 @@ class GemmaPlugin : Plugin() {
         val system = call.getString("system") ?: ""
         val prompt = call.getString("prompt") ?: return call.reject("prompt required")
         val maxTokens = call.getInt("maxTokens") ?: 512
+        val useTools = call.getBoolean("tools") == true
         io.execute {
             try {
                 val cfg = ConversationConfig(
                     systemInstruction = Contents.of(system),
                     samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.3),
                     maxOutputToken = maxTokens,
+                    tools = if (useTools) assistantTools else emptyList(),
+                    automaticToolCalling = false,
                 )
-                val text = e.createConversation(cfg).use { conv -> conv.sendMessage(prompt).toString() }
+                val message = e.createConversation(cfg).use { conversation -> conversation.sendMessage(prompt) }
+                val invocation = message.toolCalls.singleOrNull()
+                val key = when (invocation?.name) {
+                    "manage_record" -> "action"
+                    "draft_reminder" -> "reminder"
+                    else -> null
+                }
+                val text = if (invocation != null && key != null) JSONObject().put(key, JSONObject(invocation.arguments)).toString()
+                    else if (message.toolCalls.isEmpty()) message.toString() else "{}"
                 call.resolve(JSObject().put("text", text))
             } catch (t: Throwable) { call.reject("Generation failed: ${t.message}") }
         }

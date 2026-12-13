@@ -41,6 +41,11 @@ const actionWords = {
   trash: /\b(?:trash|delete|remove|hata(?:o| do| de)?)\b/i,
 }
 
+export function explicitRecordChange(input: string) {
+  return actionWords.edit.test(input) || actionWords.rename.test(input) || actionWords.trash.test(input)
+    || (/\bnotes?\b/i.test(input) && actionWords.append_note.test(input))
+}
+
 export function planRecordAction(action: ModelAction, records: AnyRecord[], input: string): RecordActionPlan | undefined {
   if (action.operation !== 'find' && !actionWords[action.operation].test(input)) return undefined
   const query = normalize(action.query)

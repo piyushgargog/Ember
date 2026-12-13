@@ -10,7 +10,7 @@ interface GemmaPlugin {
   pickModel(): Promise<{ path: string }>
   deleteModel(): Promise<void>
   load(o: { path: string; backend: 'cpu' | 'gpu' }): Promise<{ backend: string }>
-  generate(o: { system: string; prompt: string; maxTokens?: number }): Promise<{ text: string }>
+  generate(o: { system: string; prompt: string; maxTokens?: number; tools?: boolean }): Promise<{ text: string }>
   cancel(): Promise<void>
   addListener(event: 'downloadProgress', cb: (p: { received: number; total: number }) => void): Promise<PluginListenerHandle>
   addListener(event: 'token', cb: (p: { text: string }) => void): Promise<PluginListenerHandle>
@@ -44,9 +44,9 @@ export async function ensureLoaded(): Promise<boolean> {
   return loading
 }
 
-export async function llm(system: string, prompt: string, maxTokens = 512): Promise<string | null> {
+export async function llm(system: string, prompt: string, maxTokens = 512, tools = false): Promise<string | null> {
   if (!(await ensureLoaded())) return null
   if (!isNative()) return webGenerate(system, prompt)
-  const r = await Gemma.generate({ system, prompt, maxTokens })
+  const r = await Gemma.generate({ system, prompt, maxTokens, tools })
   return r.text
 }
