@@ -234,8 +234,8 @@ interface SyncResult { pulled: number; pushed: number; conflicts: number; unread
 let running: Promise<SyncResult> | undefined
 
 /** Two-way sync: apply other devices' new files, then push our own changes. */
-export async function syncDrive(options: { interactive?: boolean; publishPhoneVault?: boolean } = {}): Promise<SyncResult> {
-  if (running && options.publishPhoneVault) await running.catch(() => null)
+export async function syncDrive(options: { interactive?: boolean; publishPhoneVault?: boolean; afterCurrent?: boolean } = {}): Promise<SyncResult> {
+  if (running && (options.publishPhoneVault || options.afterCurrent)) await running.catch(() => null)
   const perform = () => performSync(options)
   running ??= (globalThis.navigator?.locks ? navigator.locks.request('ember-drive-sync', perform) : perform()).finally(() => { running = undefined })
   return running
