@@ -4,10 +4,21 @@ import {
   encode_base64, encrypt_bytes, random_bytes, random_uniform, Sha256Stream,
   passkey_kek, pin_kek, recovery_kek, compare_sync_versions, merge_sync_versions,
   plan_android_alarms, reminder_id, parse_model_reply,
+  open_drive_batch, seal_drive_batch,
 } from '../generated/ember_vault.js'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
+
+export function sealDriveBatch(key: Uint8Array, payload: unknown) {
+  const bytes = utf8(JSON.stringify(payload))
+  try { return seal_drive_batch(key, bytes) } finally { bytes.fill(0) }
+}
+
+export function openDriveBatch<T>(key: Uint8Array, ciphertext: string): T {
+  const bytes = open_drive_batch(key, utf8(ciphertext))
+  try { return JSON.parse(decodeText(bytes)) } finally { bytes.fill(0) }
+}
 let initialized = false
 
 export function initVaultCrypto() {

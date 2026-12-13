@@ -8,7 +8,7 @@
 // Records carry version vectors; independent edits on two devices keep both versions.
 import { Capacitor } from '@capacitor/core'
 import { rand, sealJSON, openJSON, type Box, type VaultHeader } from '../crypto/core'
-import { hash, hex } from '../crypto/rust'
+import { hash, hex, openDriveBatch, sealDriveBatch } from '../crypto/rust'
 import { db, delMeta, deviceId, getMeta, setMeta, type EncFile, type EncRow } from '../db/db'
 import { dataKey, useVault } from '../store/vault'
 import { androidDriveOutbox, cachedBackgroundDriveFile, enableBackgroundDrive, getToken, gfetch, signedInEmail } from './google'
@@ -17,8 +17,6 @@ import type { PushBinding } from './pushCrypto'
 
 const API = 'https://www.googleapis.com/drive/v3/files'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files'
-const PAD = 64 * 1024
-const AD = 'drive/v2'
 const SNAPSHOT_AFTER_BATCHES = 20
 const SNAPSHOT_EVERY = 7 * 864e5
 const HEADER = 'ember-vault.json'
@@ -61,8 +59,7 @@ async function upload(name: string, body: string, existingId?: string, createId?
   return (await r.json()).id
 }
 
-const pad = (s: string) => s + ' '.repeat(Math.ceil((s.length + 1) / PAD) * PAD - s.length)
-const seal = (p: Payload) => pad(JSON.stringify(sealJSON(dataKey(), p, AD)))
+const seal = (p: Payload) => sealDriveBatch(dataKey(), p)
 const randomName = () => hex(rand(16)) + '.bin'
 
 async function loadMine(): Promise<Mine> {
@@ -287,11 +284,11 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
     const key = dataKey()
     try {
       let p: Payload
-      try { p = openJSON<Payload>(key, JSON.parse(body.trim()) as Box, AD) }
+      try { p = openDriveBatch<Payload>(key, body) }
       catch (error) {
         if (cached === undefined) throw error
         const fresh = await download(f.id)
-        p = openJSON<Payload>(dataKey(), JSON.parse(fresh.trim()) as Box, AD)
+        p = openDriveBatch<Payload>(dataKey(), fresh)
       }
       if (p.header.recovery.c !== localHeader.recovery.c) { unreadable[f.id] = f.modifiedTime; continue }
       delete unreadable[f.id]

@@ -18,6 +18,21 @@ fn fixed<const N: usize>(value: &[u8]) -> Result<[u8; N], JsError> {
 }
 
 #[wasm_bindgen]
+pub fn seal_drive_batch(key: Vec<u8>, payload: Vec<u8>) -> Result<String, JsError> {
+    let key = Zeroizing::new(key);
+    let payload = Zeroizing::new(payload);
+    drive::seal_batch(&Zeroizing::new(fixed(&key)?), &payload).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn open_drive_batch(key: Vec<u8>, payload: &[u8]) -> Result<Vec<u8>, JsError> {
+    let key = Zeroizing::new(key);
+    drive::open_batch(&Zeroizing::new(fixed(&key)?), payload)
+        .map(|bytes| bytes.to_vec())
+        .map_err(js_error)
+}
+
+#[wasm_bindgen]
 pub fn unlock_secure_space(vault: Vec<u8>, passphrase: Vec<u8>) -> Result<Vec<u8>, JsError> {
     let vault = Zeroizing::new(vault);
     let passphrase = Zeroizing::new(passphrase);
