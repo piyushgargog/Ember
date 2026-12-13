@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::VaultError;
 
@@ -97,7 +97,16 @@ pub fn model_reply(value: &Value) -> Option<ModelReply<'_>> {
         .collect();
     let action = object
         .get("action")
-        .and_then(|action| ModelAction::deserialize(action).ok())
+        .and_then(|action| match action {
+            Value::String(operation) => ModelAction::deserialize(json!({
+                "operation": operation,
+                "query": object.get("query"),
+                "kind": object.get("kind"),
+                "value": object.get("value"),
+            }))
+            .ok(),
+            _ => ModelAction::deserialize(action).ok(),
+        })
         .filter(ModelAction::valid);
     let reminder = object
         .get("reminder")
@@ -216,6 +225,22 @@ mod tests {
         assert_eq!(reply.proposals, ["kal 8 baje yaad dilana"]);
         let value = json!({"add": (0..10).map(|index| json!({"text": index.to_string()})).collect::<Vec<_>>()});
         assert_eq!(model_reply(&value).unwrap().proposals.len(), 8);
+    }
+
+    #[test]
+    fn accepts_the_flat_action_shape_from_browser_gemma() {
+        let reply =
+            json!({"action":"append_note","query":"From Rust build","value":"checked offline"});
+        let parsed = model_reply(&reply).unwrap().action.unwrap();
+        assert!(matches!(parsed.operation, Operation::AppendNote));
+        assert_eq!(parsed.query, "From Rust build");
+        assert_eq!(parsed.value.as_deref(), Some("checked offline"));
+        assert!(
+            model_reply(&json!({"action":"purge","query":"From Rust build"}))
+                .unwrap()
+                .action
+                .is_none()
+        );
     }
 
     #[test]
