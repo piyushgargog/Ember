@@ -9,8 +9,9 @@ import { parseModelReply } from '../crypto/rust'
 
 export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan }
 
-const QUESTION = /\?|^\s*(kya|kab|kaha|kahan|kitna|kitne|kitni|kaun|kaunsa|konsa|kaise|kyu|kyun|batao|bata|dikhao|show|list|what|when|where|how|which|who|summary)\b/i
-const REMINDER_REQUEST = /\b(?:remind me|set (?:a )?reminder|yaad (?:dilana|dilao|dila dena|dila do))\b/i
+const QUESTION_START = /^\s*(kya|kab|kaha|kahan|kitna|kitne|kitni|kaun|kaunsa|konsa|kaise|kyu|kyun|batao|bata|dikhao|show|list|what|when|where|how|which|who|summary)\b/i
+const REMINDER_REQUEST = /\b(?:remind me|set (?:a )?(?:reminder|timer)|yaad (?:dilana|dilao|dila dena|dila do)|(?:alarm|reminder|timer) (?:l(?:a)?ga\s*(?:do|de|dena|o)|set (?:karo|kar do)))\b/i
+const isQuestion = (input: string) => QUESTION_START.test(input) || (input.includes('?') && !REMINDER_REQUEST.test(input))
 
 // ---------- retrieval ----------
 const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2)
@@ -111,10 +112,10 @@ Otherwise reply with JSON only: {"reply":"<answer>","add":[]}`
 
 export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = []): Promise<AssistantReply> {
   const now = new Date()
-  const isQ = QUESTION.test(input)
+  const isQ = isQuestion(input)
   if (!isQ && !explicitNote(input)) {
     const parts = input.split(/\s*(?:\n|;|\b(?:and then|aur phir)\b)\s*/i).map((part) => part.trim()).filter(Boolean)
-    if (parts.length > 1 && parts.length <= 8 && parts.every((part) => !QUESTION.test(part) && !planTaskChange(part, records, now))) {
+    if (parts.length > 1 && parts.length <= 8 && parts.every((part) => !isQuestion(part) && !planTaskChange(part, records, now))) {
       return { text: 'Items check karke save karo.', proposals: parts.map((part) => parseQuick(part, now)), usedModel: false }
     }
   }
@@ -126,6 +127,9 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   // Preserve the user's amounts, dates and wording for structured non-task captures.
   const original = isQ ? undefined : parseQuick(input, now)
   if (original && original.type !== 'task') return { text: 'Details check karke save karo.', proposals: [original], usedModel: false }
+  if (original && typeof original.fields.due === 'number' && REMINDER_REQUEST.test(input)) {
+    return { text: 'Reminder ka time check karke Save dabao.', proposals: [original], usedModel: false }
+  }
   const hits = search(records, input)
   const f = facts(records)
   const data = [factsText(f), ...hits.map(describe)].join('\n')
@@ -139,18 +143,11 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       if (j) {
         // The model decides WHAT to add; our deterministic parser turns it into exact fields.
         const proposals = isQ ? [] : j.proposals.map((entry) => parseQuick(entry, now))
-        if (!proposals.length && !isQ && REMINDER_REQUEST.test(input)) {
-          const original = parseQuick(input, now)
-          if (original.type === 'task' && typeof original.fields.due === 'number') {
-            return { text: `Samjha: ${original.summary}. Save karu?`, proposals: [original], usedModel: false }
-          }
-        }
         // A single missing time can be recovered from the original request.
         // With several proposals we can't tell which task the time belongs to.
         const task = proposals.length === 1 ? proposals[0] : undefined
         if (task?.type === 'task' && !task.fields.due) {
-          const original = parseQuick(input, now)
-          if (original.type === 'task' && typeof original.fields.due === 'number') {
+          if (original?.type === 'task' && typeof original.fields.due === 'number') {
             task.fields.due = original.fields.due
             task.fields.remind = true
             const repeat = task.fields.repeat

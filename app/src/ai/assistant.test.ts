@@ -28,14 +28,10 @@ afterEach(() => {
   vi.mocked(llm).mockReset()
 })
 
-test.each(['2:20', '2.20', '2 20'])('keeps the %s reminder when Gemma drops the time', async (time) => {
+test.each(['2:20', '2.20', '2 20'])('previews the %s reminder without waiting for Gemma', async (time) => {
   const now = new Date(2026, 11, 13, 13, 50)
   vi.useFakeTimers()
   vi.setSystemTime(now)
-  vi.mocked(llm).mockResolvedValue(JSON.stringify({
-    reply: 'Save karu?',
-    add: [{ type: 'task', text: 'padhna' }],
-  }))
 
   const due = new Date(2026, 11, 13, 14, 20).getTime()
   const { proposals } = await ask(`mujhe ${time} pe padhna yaad dilana`, [])
@@ -44,6 +40,7 @@ test.each(['2:20', '2.20', '2 20'])('keeps the %s reminder when Gemma drops the 
   expect(proposal).toMatchObject({ type: 'task', fields: { due, remind: true } })
   expect(proposal.summary).toContain('2:20')
   expect(alertsFor([blank(proposal.type, proposal.fields)], now.getTime(), due + 60000)[0]?.at).toBe(due)
+  expect(llm).not.toHaveBeenCalled()
 })
 
 test('does not attach one time to several tasks when Gemma drops it', async () => {
@@ -56,19 +53,22 @@ test('does not attach one time to several tasks when Gemma drops it', async () =
   expect(proposals.map((p) => p.fields.due)).toEqual([undefined, undefined])
 })
 
-test('shows a timed confirmation when Gemma replies without a proposal', async () => {
+test.each(['2 minute baad Rust alarm test yaad dilana', '2 minute baad Rust alarm test yaad dilana?'])('immediately previews %s', async (command) => {
   const now = new Date(2026, 11, 13, 13, 50)
   vi.useFakeTimers()
   vi.setSystemTime(now)
-  vi.mocked(llm).mockResolvedValue(JSON.stringify({ reply: 'Theek hai', add: [] }))
-
-  const { proposals } = await ask('2 minute baad Ember test yaad dilana', [])
+  const { proposals } = await ask(command, [])
   const due = now.getTime() + 120000
   expect(proposals).toHaveLength(1)
   const [proposal] = proposals
-  expect(proposal).toMatchObject({ type: 'task', fields: { title: 'Ember test', due, remind: true } })
+  expect(proposal).toMatchObject({ type: 'task', fields: { title: 'Rust alarm test', due, remind: true } })
   expect(alertsFor([blank(proposal.type, proposal.fields)], now.getTime(), due + 60000)[0]?.at).toBe(due)
+  expect(llm).not.toHaveBeenCalled()
+})
+
+test('keeps a reminder lookup read-only', async () => {
   expect((await ask('kab 2:20 wala reminder hai?', [])).proposals).toEqual([])
+  expect((await ask('kya tum 2 minute baad awaaz dekar yaad dila do?', [])).proposals).toEqual([])
 })
 
 test.each([
