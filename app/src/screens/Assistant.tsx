@@ -78,19 +78,19 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
   return <div className="flex h-full flex-col">
     <div className="flex-1 space-y-3 overflow-y-auto pb-3">
       {!msgs.length && <div className="mx-auto grid max-w-sm gap-3 py-8">
-        <div className="text-lg font-semibold">Aaj kya karna hai?</div>
+        <div><div className="font-display text-2xl font-bold">Aaj kya karna hai?</div><p className="mt-1 text-sm text-neutral-400">Task, kharcha, note ya sawaal, kuch bhi likho ya bolo. Save karne se pehle Ember dikhayega.</p></div>
         <div className="flex flex-wrap gap-2">
           {['Naya note', 'Notes dhoondo', 'Record edit karo', 'Task reschedule'].map((label, index) => <Btn key={label} variant="soft" onClick={() => setText(['Note: ', 'Find ', 'Edit ', 'Move '][index])}>{label}</Btn>)}
         </div>
       </div>}
       {msgs.map((m, mi) => <div key={mi} className={cx('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
-        <div className={cx('max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm', m.role === 'user' ? 'bg-orange-400 text-neutral-950' : 'bg-neutral-900')}>
+        <div className={cx('max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm', m.role === 'user' ? 'bg-orange-400 text-neutral-950' : 'border border-neutral-800 bg-neutral-950')}>
           {m.text}
           {m.role === 'assistant' && <div className="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m.usedModel ? <><Cpu size={10} />Gemma · offline</> : <><Sparkles size={10} />offline rules</>}</div>}
           {m.taskPlan && <TaskChangeCard plan={m.taskPlan} />}
           {m.recordPlan && <RecordActionCard plan={m.recordPlan} onEdit={(record) => { setEditExisting(true); setEdit(record) }} />}
-          {m.proposals?.map((p, pi) => <Card key={pi} className="mt-2 bg-neutral-950">
-            <div className="text-xs text-neutral-500">{TYPE_LABEL[p.type]}</div>
+          {m.proposals?.map((p, pi) => <Card key={pi} className="mt-2 border-orange-400/30 bg-neutral-900">
+            <div className="text-xs font-medium text-glow">{TYPE_LABEL[p.type]}</div>
             <div className="font-medium">{String(p.fields.title ?? p.fields.name ?? '')}</div>
             {p.type === 'task'
               ? typeof p.fields.due === 'number'
@@ -100,19 +100,19 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
                 </div>
                 : <div className="text-xs text-red-400">No time found. No reminder will be set.</div>
               : <div className="mt-1 text-xs text-neutral-400">{proposalDetails(p)}</div>}
-            {m.savedIdx?.includes(pi) ? <div className="mt-2 text-xs text-orange-400">✓ Saved</div> :
+            {m.savedIdx?.includes(pi) ? <div className="mt-2 text-sm font-medium text-sage">✓ Saved</div> :
               <div className="mt-2 flex gap-2"><Btn className="px-3 py-1.5" onClick={() => confirm(mi, pi, p)}><Check size={14} className="mr-1 inline" />Save</Btn>
                 <Btn variant="soft" className="px-3 py-1.5" onClick={() => { setEditExisting(false); setEdit(blank(p.type, p.fields)) }}>Edit</Btn></div>}
           </Card>)}
         </div></div>)}
-      {thinking && <div className="text-sm text-neutral-500">Thinking…</div>}
+      {thinking && <div className="text-sm text-neutral-400" role="status">Thinking…</div>}
       {voiceStage && <div className="text-sm text-neutral-300" role="status">
         {voiceStage === 'transcribing' ? 'Offline speech samajh raha hai…' : 'Hindi ya English mix mein bolo…'}
       </div>}
       <div ref={end} />
     </div>
-    <div className="safe-b flex gap-2 border-t border-neutral-900 pt-2">
-      <input aria-label="Message Ember" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && send()} placeholder="Type ya bolo…" className="min-w-0 flex-1 rounded-xl border border-neutral-800 bg-neutral-900 px-3 outline-none focus:border-orange-500" />
+    <div className="safe-b flex gap-2 border-t border-neutral-800 pt-3">
+      <input aria-label="Message Ember" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && send()} placeholder="Type ya bolo…" className="min-w-0 flex-1 rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 outline-none placeholder:text-neutral-500 focus:border-orange-400" />
       <Btn variant="soft" disabled={thinking || voiceStage === 'starting' || voiceStage === 'transcribing'} onClick={voice} aria-label={voiceStage === 'recording' ? 'Stop recording' : 'Voice'}>{voiceStage === 'recording' ? <Square size={16} /> : <Mic size={18} />}</Btn>
       <Btn onClick={() => send()} disabled={thinking || !text.trim()} aria-label="Send"><Send size={18} /></Btn>
     </div>

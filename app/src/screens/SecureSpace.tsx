@@ -12,6 +12,8 @@ export function SecureSpace({ onClose }: { onClose: () => void }) {
   const entries = live(records, 'vault').filter(isSpaceRecord)
   const hasSpace = entries.length > 0 || Object.values(records).some((item) => item.type === 'vault' && isSpaceRecord(item))
   const key = useRef<Uint8Array | null>(null)
+  // Mirrors key.current for rendering; key.current is what handlers and cleanup zero out.
+  const [spaceKey, setSpaceKey] = useState<Uint8Array | null>(null)
   const [open, setOpen] = useState(false)
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
@@ -23,6 +25,7 @@ export function SecureSpace({ onClose }: { onClose: () => void }) {
   const lock = useCallback(() => {
     key.current?.fill(0)
     key.current = null
+    setSpaceKey(null)
     setOpen(false)
     setPassword('')
     setRepeat('')
@@ -51,8 +54,8 @@ export function SecureSpace({ onClose }: { onClose: () => void }) {
   }, [lock, open])
   useEffect(() => () => { key.current?.fill(0); key.current = null }, [])
 
-  const decoded = key.current ? entries.flatMap((record) => {
-    try { return [{ record, value: readSpaceEntry(key.current!, record) }] } catch { return [] }
+  const decoded = spaceKey ? entries.flatMap((record) => {
+    try { return [{ record, value: readSpaceEntry(spaceKey, record) }] } catch { return [] }
   }) : []
 
   const openSpace = () => {
@@ -67,6 +70,7 @@ export function SecureSpace({ onClose }: { onClose: () => void }) {
       })
       if (!verified) throw new Error('Secure Space did not unlock. Check your passphrase.')
       key.current = candidate
+      setSpaceKey(candidate)
       setOpen(true)
       setPassword('')
       setRepeat('')
@@ -81,25 +85,25 @@ export function SecureSpace({ onClose }: { onClose: () => void }) {
       event.preventDefault()
       try { openSpace() } catch (error) { setIssue(error instanceof Error ? error.message : 'Secure Space did not unlock.') }
     }}>
-      <p className="text-sm text-neutral-400">{hasSpace ? 'Unlock with your Secure Space passphrase.' : 'Choose a separate passphrase for your secrets. Keep it safe. Ember cannot recover it.'}</p>
+      <p className="text-sm text-neutral-400">{hasSpace ? 'Unlock with your Secure Space passphrase. It locks again after one minute or when you leave the app.' : 'Choose a separate passphrase of at least 16 characters. Ember cannot recover it, and the Recovery Kit does not include it.'}</p>
       <label className="block text-sm">Secure Space passphrase
         <Input type="password" autoComplete={hasSpace ? 'current-password' : 'new-password'} value={password} maxLength={256} onChange={(event) => setPassword(event.target.value)} />
       </label>
       {!hasSpace && <label className="block text-sm">Repeat passphrase
         <Input type="password" autoComplete="new-password" value={repeat} maxLength={256} onChange={(event) => setRepeat(event.target.value)} />
       </label>}
-      {issue && <p className="text-sm text-red-300" role="alert">{issue}</p>}
+      {issue && <p className="text-sm text-kiln" role="alert">{issue}</p>}
       <Btn type="submit"><Shield size={15} className="mr-1 inline" />{hasSpace ? 'Unlock' : 'Open Secure Space'}</Btn>
     </form> : <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <Btn onClick={() => { setEditor({ value: EMPTY }); setReveal(false); setRemove(false) }}><Plus size={15} className="mr-1 inline" />Add secret</Btn>
         <Btn variant="soft" onClick={lock}><Lock size={15} className="mr-1 inline" />Lock</Btn>
       </div>
-      {entries.length > decoded.length && <p className="text-sm text-amber-200">Some entries need another Secure Space passphrase.</p>}
-      {!decoded.length && <Empty>No secrets to show</Empty>}
+      {entries.length > decoded.length && <p className="text-sm text-glow">Some entries were saved with a different Secure Space passphrase.</p>}
+      {!decoded.length && <Empty>No secrets yet. Add API keys, environment variables or passwords you never want the AI to see.</Empty>}
       {decoded.map(({ record, value }) => <Card key={record.id} className="flex items-center gap-3">
         <div className="min-w-0 flex-1"><div className="break-words">{value.name}</div>
-          <div className="text-xs text-neutral-400">{KINDS[value.kind]}{record.title.startsWith('Conflict copy') ? ' · Conflict copy' : ''}</div></div>
+          <div className="text-sm text-neutral-400">{KINDS[value.kind]}{record.title.startsWith('Conflict copy') ? ', conflict copy' : ''}</div></div>
         <Btn variant="soft" onClick={() => { setEditor({ previous: record, value }); setReveal(false); setRemove(false) }}>Open</Btn>
       </Card>)}
       {editor && <Card className="space-y-3">

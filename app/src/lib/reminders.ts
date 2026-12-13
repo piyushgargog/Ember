@@ -147,6 +147,11 @@ export async function rescheduleNative(incoming?: ReadonlySet<string>) {
       if (at.getTime() <= now) continue
       notifications.push({ id: 1_999_999_900 + d * 2 + (when === 'morning' ? 0 : 1), title: when === 'morning' ? '☀️ Aaj ka plan' : '🌙 Aaj ka hisaab', body: REMINDER_BODY, schedule: { at, allowWhileIdle: true }, channelId: 'reminders' })
     }
+    // Weekly review: next Sunday, half an hour after the night review.
+    const [nh, nm] = st.nightTime.split(':').map(Number)
+    const sunday = new Date(now); sunday.setDate(sunday.getDate() + ((7 - sunday.getDay()) % 7)); sunday.setHours(nh, nm + 30, 0, 0)
+    if (sunday.getTime() <= now) sunday.setDate(sunday.getDate() + 7)
+    notifications.push({ id: 1_999_999_950, title: '🗓️ Hafte ka hisaab', body: REMINDER_BODY, schedule: { at: sunday, allowWhileIdle: true }, channelId: 'reminders' })
     if (notifications.length) await LocalNotifications.schedule({ notifications })
     const next = plan.map((p) => p.at).filter((at) => at > now).sort((x, y) => x - y)[0] ?? 0
     await EmberWidget.setNext({ at: next }).catch(() => null)
