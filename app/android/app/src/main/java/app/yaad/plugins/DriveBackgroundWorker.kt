@@ -32,6 +32,7 @@ class DriveBackgroundWorker(context: Context, parameters: WorkerParameters) : Wo
     override fun doWork(): Result {
         val context = applicationContext
         val account = DriveBackground.account(context) ?: return Result.success()
+        var uploadedVault: String? = null
         return try {
             val request = AuthorizationRequest.builder()
                 .setAccount(Account(account, "com.google"))
@@ -41,9 +42,11 @@ class DriveBackgroundWorker(context: Context, parameters: WorkerParameters) : Wo
             val auth = Tasks.await(Identity.getAuthorizationClient(context).authorize(request), 20, TimeUnit.SECONDS)
             val token = auth.accessToken
             if (auth.hasResolution() || token.isNullOrEmpty()) return Result.success()
-            synchronized(cacheLock) {
-                try { flushUploads(account, token) }
-                finally { prefetch(account, token) }
+            try {
+                synchronized(cacheLock) { flushUploads(account, token) { uploadedVault = it } }
+            } finally {
+                uploadedVault?.let { DriveLiveSignal.publish(context, it) }
+                synchronized(cacheLock) { prefetch(account, token) }
             }
             Result.success()
         } catch (_: IOException) {
@@ -53,7 +56,7 @@ class DriveBackgroundWorker(context: Context, parameters: WorkerParameters) : Wo
         }
     }
 
-    private fun flushUploads(account: String, token: String) {
+    private fun flushUploads(account: String, token: String, onUploaded: (String) -> Unit) {
         val context = applicationContext
         val names = DriveUploadQueue.pendingNames(context, account)
         if (names.none { DriveUploadQueue.next(context, account, it) != null }) return
@@ -70,7 +73,7 @@ class DriveBackgroundWorker(context: Context, parameters: WorkerParameters) : Wo
         }.distinct().singleOrNull() ?: return
         var uploaded = 0
         for (name in names) {
-            if (isStopped || account != DriveBackground.account(context)) return
+            if (isStopped || account != DriveBackground.account(context)) break
             val job = DriveUploadQueue.next(context, account, name) ?: continue
             if (job.vault != vault) continue
             val id = job.id ?: json(request("/generateIds?count=1&space=appDataFolder", token, 16 * 1024)).getJSONArray("ids").getString(0)
@@ -83,6 +86,7 @@ class DriveBackgroundWorker(context: Context, parameters: WorkerParameters) : Wo
                 if (!request("/$id?alt=media", token, DriveUploadQueue.MAX_BATCH_BYTES).contentEquals(body)) throw error
             }
             DriveUploadQueue.update(context, account, job.copy(body = "", id = id, sent = true))
+            onUploaded(vault)
             uploaded++
         }
         if (uploaded > 0) Log.i("EmberDrive", "Background Drive uploaded $uploaded encrypted batches")

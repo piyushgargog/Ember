@@ -51,6 +51,16 @@ class ReminderPushPlugin : Plugin() {
         if (FirebaseApp.getApps(context).isEmpty()) return call.reject("Firebase is not configured on this build.")
         val encoded = call.getString("key") ?: return call.reject("Missing reminder encryption key.")
         try {
+            val live = call.getObject("live")
+            if (live != null) {
+                val endpoint = live.getString("endpoint") ?: return call.reject("Missing live relay endpoint.")
+                val route = live.getString("route") ?: return call.reject("Missing live relay route.")
+                val publisher = live.getString("publisher") ?: return call.reject("Missing live relay publisher.")
+                val vault = live.getString("vault") ?: return call.reject("Missing live relay vault identity.")
+                DriveLiveSignal.configure(context, endpoint, route, publisher, vault)
+            } else {
+                DriveLiveSignal.clear(context)
+            }
             PushAlarms.configure(context, encoded)
             FirebaseMessaging.getInstance().isAutoInitEnabled = true
             call.resolve()
@@ -63,11 +73,19 @@ class ReminderPushPlugin : Plugin() {
     fun disable(call: PluginCall) {
         try {
             PushAlarms.clear(context)
+            DriveLiveSignal.clear(context)
             if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseMessaging.getInstance().isAutoInitEnabled = false
             call.resolve()
         } catch (_: Exception) {
             call.reject("Android could not disable background reminders.")
         }
+    }
+
+    @PluginMethod
+    fun signalDrive(call: PluginCall) {
+        val vault = call.getString("vault") ?: return call.reject("Missing live relay vault identity.")
+        DriveLiveSignal.publishInBackground(context, vault)
+        call.resolve()
     }
 
     @PluginMethod

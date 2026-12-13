@@ -17,7 +17,7 @@ import { DriveVaultMismatchError, stageAndroidDriveChanges, syncDrive } from './
 import { createDriveChangePoller } from './sync/driveChanges'
 import { completeDriveSignIn, signedIn } from './sync/google'
 import { DriveReconnectError, hasBackgroundDrive } from './sync/driveOAuth'
-import { pushBrowserReminder } from './sync/reminderPush'
+import { pushBrowserReminder, startDriveSignals } from './sync/reminderPush'
 import { getMeta } from './db/db'
 import { importSms } from './lib/smsImport'
 import { App as CapApp } from '@capacitor/app'
@@ -119,6 +119,7 @@ function startDriveSync() {
   })
   const timer = setInterval(sync, 30_000)
   const pollDriveChanges = createDriveChangePoller(() => sync(true))
+  const stopDriveSignals = startDriveSignals(() => sync(true))
   const changeTimer = Capacitor.isNativePlatform() ? undefined : setInterval(() => {
     if (document.visibilityState === 'visible' && navigator.onLine && useVault.getState().status === 'unlocked') {
       void pollDriveChanges()
@@ -130,6 +131,7 @@ function startDriveSync() {
   void stageAndroidDriveChanges().catch(() => null).then(syncOnAvailability)
   return () => {
     unsubscribe()
+    stopDriveSignals?.()
     clearTimeout(saveTimer)
     clearInterval(timer)
     clearInterval(changeTimer)

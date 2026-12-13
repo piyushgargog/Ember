@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { openJSON, rand, sealJSON, type Box } from '../crypto/core'
+import { openJSON, rand, sealJSON, type Box, type VaultHeader } from '../crypto/core'
 import { hex } from '../crypto/rust'
 import { delMeta, getMeta, setMeta } from '../db/db'
 import { dataKey } from '../store/vault'
@@ -12,8 +12,9 @@ import { encryptReminderPush, pushBase64, reminderPushKey, taskToPush, type Driv
 
 interface NativeReminderPush {
   token(): Promise<{ token: string }>
-  enable(options: { key: string }): Promise<void>
+  enable(options: { key: string; live?: { endpoint: string; route: string; publisher: string; vault: string } }): Promise<void>
   disable(): Promise<void>
+  signalDrive(options: { vault: string }): Promise<void>
   pendingWithoutRecords(options: { known: Record<string, number> }): Promise<{ ids: number[] }>
   deliveredTasks(options: { known: Record<string, number> }): Promise<{ ids: string[] }>
 }
@@ -23,31 +24,52 @@ const PAIRED = 'reminderPushPaired'
 const CACHED_ROUTE = 'browserReminderPushBinding'
 export const DEFAULT_REMINDER_RELAY = defaultRelay
 
-async function relayPost(relay: string, message: object) {
+class RelayError extends Error {
+  readonly code: string
+
+  constructor(code: string) {
+    super(`The reminder relay returned ${code}.`)
+    this.code = code
+  }
+}
+
+async function relayPost(relay: string, message: object, signal = AbortSignal.timeout(12_000)) {
   const endpoint = trustedRelay(relay)
   if (!endpoint) throw new Error('Use the configured Ember relay or an Apps Script deployment URL.')
   const response = await fetch(endpoint, {
     method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
     body: JSON.stringify(message), credentials: 'omit', referrerPolicy: 'no-referrer',
-    signal: AbortSignal.timeout(12_000),
+    signal, cache: 'no-store',
     redirect: isAppsScriptRelay(endpoint) ? 'follow' : 'error',
   })
   if (!response.ok) throw new Error('The reminder relay is unreachable.')
-  const result = await response.json() as { ok?: boolean; error?: string }
-  if (!result.ok) throw new Error(`The reminder relay returned ${result.error ?? 'an error'}.`)
+  const result = await response.json() as { ok?: boolean; error?: string; revision?: number }
+  if (!result.ok) throw new RelayError(result.error ?? 'an error')
+  return result
 }
 
 export async function pairReminderPush(relay: string, activation: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(activation)) throw new Error('Enter the Ember relay pairing code.')
-  if (!trustedRelay(relay)) throw new Error('Use the configured Ember relay or an Apps Script deployment URL.')
+  const endpoint = trustedRelay(relay)
+  if (!endpoint) throw new Error('Use the configured Ember relay or an Apps Script deployment URL.')
+  const vaultKey = dataKey()
   const route = hex(rand(16))
   const sender = pushBase64(rand(32))
+  let live: Parameters<NativeReminderPush['enable']>[0]['live']
+  if (!isAppsScriptRelay(endpoint)) {
+    const header = await getMeta<VaultHeader>('header')
+    if (!header) throw new Error('Open your Ember vault before pairing.')
+    live = { endpoint, route, publisher: pushBase64(rand(32)), vault: header.recovery.c }
+  }
   const { token } = await NativePush.token()
-  await relayPost(relay, { action: 'register', activation, route, sender, token })
-  const key = reminderPushKey(dataKey())
+  if (dataKey() !== vaultKey) throw new Error('Unlock Ember before pairing.')
+  await relayPost(endpoint, { action: 'register', activation, route, sender, token, publisher: live?.publisher })
+  if (dataKey() !== vaultKey) throw new Error('Unlock Ember before pairing.')
+  const key = reminderPushKey(vaultKey)
   try {
-    await NativePush.enable({ key: pushBase64(key) })
-    await writeReminderPushBinding({ relay, route, sender })
+    await NativePush.enable({ key: pushBase64(key), live })
+    if (dataKey() !== vaultKey) throw new Error('Unlock Ember before pairing.')
+    await writeReminderPushBinding({ relay: endpoint, route, sender })
     await setMeta(PAIRED, true)
   } catch (error) {
     await NativePush.disable().catch(() => null)
@@ -107,7 +129,68 @@ export async function pushBrowserReminder(record: AnyRecord) {
 }
 
 export async function wakePhoneForDriveSync() {
-  if (!Capacitor.isNativePlatform()) await sendToPairedPhone({ v: 2, updatedAt: Date.now() })
+  if (Capacitor.isNativePlatform()) {
+    const header = await getMeta<VaultHeader>('header')
+    if (header) await NativePush.signalDrive({ vault: header.recovery.c })
+    return
+  }
+  const key = dataKey()
+  const binding = await getBinding(key)
+  if (!binding || dataKey() !== key) return
+  const signal = isAppsScriptRelay(binding.relay) ? undefined : relayPost(binding.relay, {
+    action: 'drive-signal', route: binding.route, credential: binding.sender,
+  })
+  await Promise.allSettled([signal, sendToPairedPhone({ v: 2, updatedAt: Date.now() })])
+}
+
+function waitForReconnect(signal: AbortSignal, milliseconds: number) {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, milliseconds)
+    signal.addEventListener('abort', finish, { once: true })
+  })
+}
+
+export function startDriveSignals(sync: () => Promise<boolean | undefined>) {
+  const relay = defaultRelay
+  if (Capacitor.isNativePlatform() || !relay || isAppsScriptRelay(relay)) return
+  const stop = new AbortController()
+  const run = async () => {
+    const key = dataKey()
+    let route: string | undefined
+    let revision: number | undefined
+    let refresh = false
+    while (!stop.signal.aborted) {
+      try {
+        const binding = await getBinding(key, refresh)
+        if (stop.signal.aborted || dataKey() !== key) return
+        refresh = false
+        if (!binding || trustedRelay(binding.relay) !== relay) throw new Error('No live Drive binding')
+        if (route !== binding.route) { route = binding.route; revision = undefined }
+        const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(32_000)])
+        const started = Date.now()
+        const update = await relayPost(relay, { action: 'drive-wait', route, sender: binding.sender, after: revision }, signal)
+        if (stop.signal.aborted || dataKey() !== key) return
+        if (update.revision === undefined || !Number.isSafeInteger(update.revision) || update.revision < 0) throw new Error('Invalid Drive signal')
+        if (revision !== update.revision) {
+          if (await sync()) revision = update.revision
+          else await waitForReconnect(stop.signal, 5_000)
+        } else if (Date.now() - started < 1_000) {
+          await waitForReconnect(stop.signal, 1_000)
+        }
+      } catch (error) {
+        refresh = error instanceof RelayError && error.code === 'unauthorized'
+        await waitForReconnect(stop.signal, 15_000)
+      }
+    }
+  }
+  void run().catch(() => null)
+  return () => stop.abort()
 }
 
 async function sendToPairedPhone(packet: PushReminder | DriveWake) {
@@ -119,7 +202,7 @@ async function sendToPairedPhone(packet: PushReminder | DriveWake) {
     const encrypted = await encryptReminderPush(key, packet)
     const send = (target: PushBinding) => relayPost(target.relay, { action: 'send', route: target.route, sender: target.sender, wake: packet.v === 2, ...encrypted })
     try { await send(binding) } catch (error) {
-      if (!(error instanceof Error) || !error.message.includes('unauthorized') || !(signedIn() || await hasBackgroundDrive())) throw error
+      if (!(error instanceof RelayError) || error.code !== 'unauthorized' || !(signedIn() || await hasBackgroundDrive())) throw error
       const updated = await getBinding(vaultKey, true)
       if (!updated || updated.route === binding.route) throw error
       await send(updated)
