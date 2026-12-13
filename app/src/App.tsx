@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CrashBoundary, logCrash } from './components/Crash'
-import { Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles } from 'lucide-react'
+import { Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles, Flame, Lock } from 'lucide-react'
 import { Capacitor } from '@capacitor/core'
 import { ready } from './crypto/core'
 import { onRecordSaved, useVault } from './store/vault'
@@ -18,7 +18,6 @@ import { completeDriveSignIn, signedIn } from './sync/google'
 import { DriveReconnectError, hasBackgroundDrive } from './sync/driveOAuth'
 import { pushBrowserReminder } from './sync/reminderPush'
 import { getMeta } from './db/db'
-import { smartSummary } from './ai/assistant'
 import { importSms } from './lib/smsImport'
 import { App as CapApp } from '@capacitor/app'
 import { listen } from './ai/voice'
@@ -121,7 +120,7 @@ function startDriveSync() {
   }
 }
 
-/** Morning/night brief: generated on-device and shown as a local notification. */
+/** Prompt for the on-device brief without passing its contents to the OS. */
 async function scheduleSummaryNotifications() {
   if (Capacitor.isNativePlatform()) return // phone: pre-scheduled with reminders (lib/reminders.ts)
   const v = useVault.getState()
@@ -131,12 +130,10 @@ async function scheduleSummaryNotifications() {
     const at = new Date(); at.setHours(h, m, 0, 0)
     if (Date.now() < at.getTime() || v.settings.lastSummary?.[when] === today) continue
     if (Date.now() - at.getTime() > 3 * 3600e3) continue // too late, skip
-    const text = await smartSummary(Object.values(v.records), when)
-    await v.updateSettings({ lastSummary: { ...(v.settings.lastSummary ?? {}), [when]: today } })
-    if (Capacitor.isNativePlatform()) {
-      const { LocalNotifications } = await import('@capacitor/local-notifications')
-      await LocalNotifications.schedule({ notifications: [{ id: when === 'morning' ? 1 : 2, title: when === 'morning' ? '☀️ Aaj ka plan' : '🌙 Aaj ka hisaab', body: text, largeBody: text, channelId: 'reminders', schedule: { at: new Date(Date.now() + 1000) } }] })
-    } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(when === 'morning' ? 'Aaj ka plan' : 'Aaj ka hisaab', { body: text })
+    await v.updateSettings({ lastSummary: { ...(useVault.getState().settings.lastSummary ?? {}), [when]: today } })
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      new Notification(when === 'morning' ? 'Aaj ka plan' : 'Aaj ka hisaab', { body: 'Open Ember to view.' })
+    }
   }
 }
 
@@ -174,23 +171,41 @@ function Shell() {
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => tab === 'today' && !sub ? undefined : pushBack(() => { if (sub) setSub(null); else setTab('today') }), [tab, sub])
   const go = (t: Tab) => { setTab(t); setSub(null); scroller.current?.scrollTo(0, 0) }
+  const open = (page: Sub) => { setTab('more'); setSub(page); scroller.current?.scrollTo(0, 0) }
+  const openAssistant = () => setAi({ open: true })
+  const navigation: { tab: Tab; label: string; icon: ReactNode }[] = [
+    { tab: 'today', label: 'Today', icon: <Home size={19} /> },
+    { tab: 'tasks', label: 'Tasks', icon: <CheckSquare size={19} /> },
+    { tab: 'money', label: 'Money', icon: <Wallet size={19} /> },
+    { tab: 'vault', label: 'Vault', icon: <KeyRound size={19} /> },
+    { tab: 'more', label: 'More', icon: <LayoutGrid size={19} /> },
+  ]
 
   let body: ReactNode
-  if (tab === 'more' && sub) body = <><button onClick={() => setSub(null)} className="safe-t -ml-1 mt-3 flex items-center text-sm text-neutral-400"><ChevronLeft size={16} />More</button>
+  if (tab === 'more' && sub) body = <><button onClick={() => setSub(null)} className="safe-t -ml-1 mt-3 flex items-center text-sm text-neutral-400 lg:hidden"><ChevronLeft size={16} />More</button>
     {sub === 'notes' && <Notes />}{sub === 'dates' && <Dates />}{sub === 'items' && <Items />}{sub === 'meds' && <Meds />}{sub === 'trash' && <Trash />}{sub === 'settings' && <Settings />}</>
-  else body = { today: <Today />, tasks: <Tasks />, money: <Money />, vault: <Vault />, more: <More open={setSub} /> }[tab]
+  else body = { today: <Today />, tasks: <Tasks />, money: <Money />, vault: <Vault />, more: <More open={open} /> }[tab]
 
-  return <div className="mx-auto flex h-full max-w-lg flex-col">
-    <div ref={scroller} className="flex-1 overflow-y-auto px-4 pb-28"><CrashBoundary key={`${tab}/${sub}`}>{body}</CrashBoundary></div>
-    {/* Big + button floats above the middle of the tab bar */}
-    <button onClick={() => setAi({ open: true })} aria-label="Add or ask" className="fixed bottom-[4.25rem] left-1/2 z-30 mb-[env(safe-area-inset-bottom)] flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-orange-400 text-neutral-950 shadow-lg shadow-orange-500/20 active:scale-95"><Plus size={28} /></button>
-    <nav className="safe-b fixed inset-x-0 bottom-0 z-20 border-t border-neutral-900 bg-neutral-950/95 backdrop-blur">
+  return <div className="mx-auto flex h-full max-w-lg flex-col lg:max-w-none lg:flex-row">
+    <aside className="hidden w-56 shrink-0 flex-col gap-5 overflow-y-auto border-r border-neutral-800 bg-[#11100f] px-4 py-6 lg:flex xl:w-64 xl:px-6">
+      <button type="button" onClick={() => go('today')} className="flex items-center gap-3 px-2 text-left text-xl font-bold tracking-tight"><span className="grid size-9 place-items-center rounded-xl bg-orange-400 text-neutral-950"><Flame size={21} /></span>Ember</button>
+      <button type="button" onClick={openAssistant} className="flex items-center gap-2 rounded-xl bg-orange-400 px-3 py-2.5 text-sm font-semibold text-neutral-950 hover:bg-orange-300"><Plus size={18} />Add or ask</button>
+      <nav aria-label="Workspace" className="grid gap-1">
+        {navigation.map(({ tab: target, icon, label }) => <NavBtn key={target} icon={icon} label={label} on={tab === target && !sub} onClick={() => go(target)} desktop />)}
+        <NavBtn icon={<StickyNote size={19} />} label="Notes" on={sub === 'notes'} onClick={() => open('notes')} desktop />
+      </nav>
+      <nav aria-label="Preferences" className="mt-auto grid gap-1 border-t border-neutral-800 pt-3">
+        <NavBtn icon={<Cog size={19} />} label="Settings" on={sub === 'settings'} onClick={() => open('settings')} desktop />
+        <NavBtn icon={<Lock size={19} />} label="Lock Ember" on={false} onClick={() => useVault.getState().lock()} desktop />
+      </nav>
+    </aside>
+    <main ref={scroller} className="min-w-0 flex-1 overflow-y-auto [color-scheme:dark]">
+      <div className={cx('mx-auto px-4 pb-28 lg:px-8 lg:pb-10 lg:pt-4 xl:px-12', tab === 'today' ? 'max-w-6xl' : 'max-w-4xl')}><CrashBoundary key={`${tab}/${sub}`}>{body}</CrashBoundary></div>
+    </main>
+    <button onClick={openAssistant} aria-label="Add or ask" className="fixed bottom-[4.25rem] left-1/2 z-30 mb-[env(safe-area-inset-bottom)] flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-orange-400 text-neutral-950 shadow-lg shadow-orange-500/20 active:scale-95 lg:hidden"><Plus size={28} /></button>
+    <nav aria-label="Workspace" className="safe-b fixed inset-x-0 bottom-0 z-20 border-t border-neutral-900 bg-neutral-950/95 backdrop-blur lg:hidden">
       <div className="mx-auto grid max-w-lg grid-cols-5 px-2 pt-1">
-        <NavBtn icon={<Home size={20} />} label="Today" on={tab === 'today'} onClick={() => go('today')} />
-        <NavBtn icon={<CheckSquare size={20} />} label="Tasks" on={tab === 'tasks'} onClick={() => go('tasks')} />
-        <NavBtn icon={<Wallet size={20} />} label="Money" on={tab === 'money'} onClick={() => go('money')} />
-        <NavBtn icon={<KeyRound size={20} />} label="Vault" on={tab === 'vault'} onClick={() => go('vault')} />
-        <NavBtn icon={<LayoutGrid size={20} />} label="More" on={tab === 'more'} onClick={() => go('more')} />
+        {navigation.map(({ tab: target, icon, label }) => <NavBtn key={target} icon={icon} label={label} on={tab === target} onClick={() => go(target)} />)}
       </div>
     </nav>
     <Sheet open={ai.open} onClose={() => setAi({ open: false })} title={<span className="flex items-center gap-2"><Sparkles size={18} className="text-orange-400" />Add or ask</span>}>
@@ -199,8 +214,12 @@ function Shell() {
   </div>
 }
 
-function NavBtn({ icon, label, on, onClick }: { icon: ReactNode; label: string; on: boolean; onClick: () => void }) {
-  return <button onClick={onClick} className={cx('flex flex-col items-center gap-0.5 py-2 text-[11px]', on ? 'text-orange-400' : 'text-neutral-500')}>{icon}{label}</button>
+function NavBtn({ icon, label, on, onClick, desktop }: { icon: ReactNode; label: string; on: boolean; onClick: () => void; desktop?: boolean }) {
+  return <button type="button" onClick={onClick} aria-current={on ? 'page' : undefined} className={cx(
+    'flex items-center rounded-xl focus-visible:outline-2 focus-visible:outline-orange-400',
+    desktop ? 'gap-3 px-3 py-2.5 text-sm hover:bg-neutral-800/60' : 'flex-col gap-0.5 py-2 text-[11px]',
+    on ? 'text-orange-400' : 'text-neutral-400', on && desktop && 'bg-orange-400/10',
+  )}>{icon}{label}</button>
 }
 
 function More({ open }: { open: (s: Sub) => void }) {
@@ -212,6 +231,6 @@ function More({ open }: { open: (s: Sub) => void }) {
     { s: 'trash', icon: <Trash2 size={20} />, l: 'Trash', d: '30-day recovery' },
     { s: 'settings', icon: <Cog size={20} />, l: 'Settings', d: 'AI model, sync, backup, security' },
   ]
-  return <><Header title="More" /><div className="grid grid-cols-2 gap-2">{items.map((i) =>
+  return <><Header title="More" /><div className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-3">{items.map((i) =>
     <button key={i.l} type="button" onClick={() => open(i.s)} className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 text-left transition hover:border-neutral-600 focus-visible:outline-2 focus-visible:outline-orange-400"><div className="mb-2 text-orange-400">{i.icon}</div><div className="font-medium">{i.l}</div><div className="text-xs text-neutral-400">{i.d}</div></button>)}</div></>
 }

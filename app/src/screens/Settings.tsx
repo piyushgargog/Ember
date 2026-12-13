@@ -137,13 +137,16 @@ export default function Settings() {
           await Biometric.enroll({ secret: pin }); await setMeta('bioEnrolled', true); toast('Fingerprint unlock on')
         })}><Fingerprint size={14} className="mr-1 inline" />Enable fingerprint unlock</Btn>}
         <AddPasskey />
-        <p className="mt-2 text-xs text-neutral-500">Auto-lock: 1 minute of inactivity. Vault screens are hidden from screenshots on Android.</p>
+        <p className="mt-2 text-xs text-neutral-400">Ember locks after one minute of inactivity. Reminder notifications ask you to open Ember for details.</p>
       </Card>
     </Section>
 
     <Section title="Sync & calendar">
       <Card>
-        <p className="text-sm text-neutral-400">Signed in as: {settings.googleEmail ?? '—'}</p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div><h3 className="font-medium">Google Drive</h3><p className="mt-1 text-sm text-neutral-400">Encrypted vault sync{settings.googleEmail ? ` · ${settings.googleEmail}` : ''}</p></div>
+          {backgroundDrive && <span className="text-sm text-emerald-300">Background sync connected</span>}
+        </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <Btn disabled={busy} onClick={() => run(async () => {
             try {
@@ -160,7 +163,6 @@ export default function Settings() {
               throw error
             }
           })}><Cloud size={14} className="mr-1 inline" />Sync Drive</Btn>
-          <Btn variant="soft" disabled={busy} onClick={() => run(async () => { const r = await syncCalendar(); toast(`Calendar: ${r.pushed} sent, ${r.pulled} received`) })}><CalendarDays size={14} className="mr-1 inline" />Sync Calendar</Btn>
         </div>
         {backgroundDriveAvailable() && <div className="mt-3 border-t border-neutral-800 pt-3">
           <p className="text-sm font-medium">Background Drive</p>
@@ -197,6 +199,12 @@ export default function Settings() {
             <div className="flex gap-2"><Input aria-label="Web OAuth Client ID" value={cid} onChange={(e) => setCid(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" /><Btn variant="soft" onClick={() => setMeta('googleClientId', cid.trim()).then(() => toast('Saved'))}>Save</Btn></div></> : <>
             <Label>Passkey domain</Label><div className="flex gap-2"><Input aria-label="Passkey domain" value={rpId} onChange={(e) => setRpId(e.target.value)} placeholder="yourname.github.io" /><Btn variant="soft" onClick={() => setMeta('rpId', rpId.trim()).then(() => toast('Saved'))}>Save</Btn></div></>}
         </details>
+      </Card>
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="font-medium">Google Calendar</h3><p className="mt-1 text-sm text-neutral-400">Share a title and schedule by enabling Calendar on that item.</p></div>
+          <Btn variant="soft" disabled={busy} onClick={() => run(async () => { const r = await syncCalendar(); toast(`Calendar: ${r.pushed} sent, ${r.pulled} received`) })}><CalendarDays size={14} className="mr-1 inline" />Sync Calendar</Btn>
+        </div>
       </Card>
     </Section>
 

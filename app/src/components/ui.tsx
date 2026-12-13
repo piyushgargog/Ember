@@ -64,9 +64,9 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 }
 
 export function Header({ title, right, sub }: { title: ReactNode; right?: ReactNode; sub?: ReactNode }) {
-  return <header className="safe-t sticky top-0 z-10 -mx-4 mb-3 bg-neutral-950/90 px-4 pb-2 pt-4 backdrop-blur">
-    <div className="flex items-center justify-between gap-2"><h1 className="text-2xl font-bold tracking-tight">{title}</h1><div className="flex items-center gap-1">{right}</div></div>
-    {sub && <p className="mt-0.5 text-sm text-neutral-500">{sub}</p>}
+  return <header className="safe-t sticky top-0 z-10 -mx-4 mb-4 bg-neutral-950/95 px-4 pb-3 pt-4 backdrop-blur lg:static lg:mb-6 lg:bg-transparent lg:pt-6">
+    <div className="flex items-center justify-between gap-2"><h1 className="text-2xl font-bold tracking-tight lg:text-4xl">{title}</h1>{right && <div className="flex items-center gap-1">{right}</div>}</div>
+    {sub && <p className="mt-1 text-sm text-neutral-400">{sub}</p>}
   </header>
 }
 
