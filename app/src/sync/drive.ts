@@ -209,16 +209,21 @@ export class DriveVaultMismatchError extends Error {
 
 /** The Drive copy of the header is plaintext JSON. A tag keyed by the data key lets
  *  unlocked devices reject a header that was edited outside Ember. */
+const withoutTag = (header: VaultHeader) => {
+  const { auth, ...rest } = header as VaultHeader & { auth?: unknown }
+  void auth
+  return rest as VaultHeader
+}
 function headerTag(header: VaultHeader, key: Uint8Array) {
   const subkey = hash(32, HEADER_AD, key)
-  try { return authTag(subkey, utf8(JSON.stringify(header))) } finally { subkey.fill(0) }
+  try { return authTag(subkey, utf8(JSON.stringify(withoutTag(header)))) } finally { subkey.fill(0) }
 }
 function headerAuthentic(header: VaultHeader, auth: string | undefined, key: Uint8Array) {
   if (!auth) return false
   try { return equalBytes(unb64(auth), headerTag(header, key)) } catch { return false }
 }
 const authenticatedHeader = (header: VaultHeader, key: Uint8Array) =>
-  JSON.stringify({ ...header, auth: b64(headerTag(header, key)) })
+  JSON.stringify({ ...withoutTag(header), auth: b64(headerTag(header, key)) })
 
 async function readHeader(files: DriveFile[]) {
   // Older installations continue to update header.json. Once migrated, only the
@@ -370,7 +375,7 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
   // A legacy (untagged) header with newer factors may come from a recovery on another device: leave it in place.
   const legacyNewer = !!remote && !replacing && !authentic && remote.header.salt !== currentLocal.salt
     && wrapCreatedAt(remote.header) >= wrapCreatedAt(currentLocal)
-  if (!legacyNewer && (remote?.file.name !== HEADER || !authentic || JSON.stringify(header) !== JSON.stringify(remote.header))) {
+  if (!legacyNewer && (remote?.file.name !== HEADER || !authentic || JSON.stringify(withoutTag(header)) !== JSON.stringify(remote.header))) {
     if (replacing && remote.file.name === HEADER) {
       const archiveId = hex(hash(16, remote.header.recovery.c))
       const archiveName = `archived-header-${archiveId}.json`
