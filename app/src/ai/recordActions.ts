@@ -53,7 +53,7 @@ export function planRecordAction(action: ModelAction, records: AnyRecord[], inpu
   const eligible = records.filter(searchable).filter((record) =>
     (!action.kind || record.type === action.kind) && (action.operation !== 'append_note' || record.type === 'note'))
   const exact = eligible.filter((record) => normalize(recordName(record)) === query)
-  const result = exact.length ? exact : eligible.filter((record) => {
+  const matches = exact.length ? exact : eligible.filter((record) => {
     const title = normalize(recordName(record))
     const content = action.operation !== 'find' ? title : normalize([
       title, 'notes' in record && record.notes, 'body' in record && record.body,
@@ -63,6 +63,13 @@ export function planRecordAction(action: ModelAction, records: AnyRecord[], inpu
     ].filter(Boolean).join(' '))
     return query.split(' ').every((word) => content.includes(word))
   })
+  const request = ` ${normalize(input)} `
+  const named = action.operation === 'find' ? [] : eligible.filter((record) => {
+    const title = normalize(recordName(record))
+    return title.length > 0 && request.includes(` ${title} `)
+  })
+  // Recover an explicitly named record when the model includes filler in the query.
+  const result = named.length ? named : matches
   return { action, matches: result.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8), total: result.length }
 }
 

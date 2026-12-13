@@ -131,6 +131,15 @@ test('previews a typed Gemma action without changing the original note', async (
   expect(reply.proposals).toEqual([])
 })
 
+test('grounds a noisy model query in the record named by the user', async () => {
+  vi.mocked(llm).mockResolvedValue(JSON.stringify({
+    action: { operation: 'append_note', query: 'Bank timings wale note', kind: 'note', value: 'Closed on Monday' },
+  }))
+  const reply = await ask('Bank timings wale note me Closed on Monday jod do', recs)
+  expect(reply.recordPlan?.matches.map(({ id }) => id)).toEqual(['2'])
+  expect(llm).toHaveBeenCalledWith(expect.any(String), expect.not.stringContaining('10 to 4'), 512, true)
+})
+
 test('ignores an unsolicited trash action and invalid tool payloads', async () => {
   const action = { operation: 'trash', query: 'Bank timings', kind: 'note' }
   vi.mocked(llm).mockResolvedValue(JSON.stringify({ action }))
