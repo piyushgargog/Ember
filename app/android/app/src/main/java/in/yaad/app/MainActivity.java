@@ -15,6 +15,7 @@ import app.yaad.plugins.GemmaPlugin;
 import app.yaad.plugins.GoogleAuthPlugin;
 import app.yaad.plugins.PasskeyPlugin;
 import app.yaad.plugins.PinProtectionPlugin;
+import app.yaad.plugins.QuickAddWidget;
 import app.yaad.plugins.ReminderPushPlugin;
 import app.yaad.plugins.SecureClipboardPlugin;
 import app.yaad.plugins.SmsPlugin;
@@ -52,14 +53,25 @@ public class MainActivity extends BridgeActivity {
         return new Intent(Intent.ACTION_VIEW, link);
     }
 
+    // Any app or web page can open ember:// links. Only the home-screen widget, which carries a
+    // per-install token, may start the microphone; other voice links just open the assistant.
+    private Intent guardLinks(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) return intent;
+        Uri data = intent.getData();
+        if (!"ember".equals(data.getScheme()) || !"voice".equals(data.getHost())) return intent;
+        String token = intent.getStringExtra(QuickAddWidget.TOKEN_EXTRA);
+        if (token != null && token.equals(QuickAddWidget.token(this))) return intent;
+        return new Intent(Intent.ACTION_VIEW, Uri.parse("ember://add"));
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
-        super.onNewIntent(shareAsLink(intent));
+        super.onNewIntent(guardLinks(shareAsLink(intent)));
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        setIntent(shareAsLink(getIntent()));
+        setIntent(guardLinks(shareAsLink(getIntent())));
         registerPlugin(GemmaPlugin.class);
         registerPlugin(PasskeyPlugin.class);
         registerPlugin(PinProtectionPlugin.class);

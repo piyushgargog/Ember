@@ -28,6 +28,18 @@ class QuickAddWidget : AppWidgetProvider() {
     companion object {
         private const val PREFS = "ember_widget"
         private const val NEXT_AT = "next_at"
+        private const val TOKEN = "link_token"
+        const val TOKEN_EXTRA = "app.ember.widget_token"
+
+        /** Random per-install secret that marks links as coming from this widget, not another app. */
+        @JvmStatic
+        fun token(context: Context): String {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs.getString(TOKEN, null)?.let { return it }
+            val fresh = java.util.UUID.randomUUID().toString()
+            prefs.edit().putString(TOKEN, fresh).apply()
+            return fresh
+        }
 
         fun setNext(context: Context, at: Long) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(NEXT_AT, at).apply()
@@ -58,6 +70,7 @@ class QuickAddWidget : AppWidgetProvider() {
 
         private fun link(c: Context, uri: String, code: Int): PendingIntent {
             val i = Intent(Intent.ACTION_VIEW, Uri.parse(uri), c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(TOKEN_EXTRA, token(c))
             return PendingIntent.getActivity(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
     }
