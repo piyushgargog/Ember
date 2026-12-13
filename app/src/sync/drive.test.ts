@@ -171,3 +171,30 @@ test('does not overwrite newer recovery wraps with an old device header', async 
   await syncDrive()
   expect(byName('ember-vault.json')).toBe(current)
 })
+
+test('ignores a passkey injected into the plaintext Drive header and re-tags it', async () => {
+  const local = vault('phone')
+  await useDevice('phone', local.header, local.dk)
+  await syncDrive()
+  const file = byName('ember-vault.json')!
+  const stored = JSON.parse(file.body) as VaultHeader & { auth?: string }
+  expect(typeof stored.auth).toBe('string')
+  const injected = { ...stored, passkeys: [...stored.passkeys, { ...stored.passkeys[0], credId: 'attacker', label: 'Attacker' }] }
+  put('ember-vault.json', JSON.stringify(injected), file.id)
+  await syncDrive()
+  expect((await getMeta<VaultHeader>('header'))!.passkeys.map((key) => key.credId)).toEqual(['phone'])
+  const repaired = JSON.parse(byName('ember-vault.json')!.body) as VaultHeader
+  expect(repaired.passkeys.map((key) => key.credId)).toEqual(['phone'])
+})
+
+test('merges a passkey from an authentic header written by another device', async () => {
+  const local = vault('phone')
+  await useDevice('laptop', local.header, local.dk)
+  await syncDrive()
+  const updated = rewrap(local.header, local.dk, 'local test password', local.secretKey, rand(32), 'laptop-key', '', 'Laptop', true)
+  await setMeta('header', updated)
+  await syncDrive()
+  await useDevice('phone', local.header, local.dk)
+  await syncDrive()
+  expect((await getMeta<VaultHeader>('header'))!.passkeys.map((key) => key.credId)).toEqual(['phone', 'laptop-key'])
+})

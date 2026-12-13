@@ -8,7 +8,7 @@
 // Records carry version vectors; independent edits on two devices keep both versions.
 import { Capacitor } from '@capacitor/core'
 import { rand, sealJSON, openJSON, type Box, type VaultHeader } from '../crypto/core'
-import { hash, hex, openDriveBatch, sealDriveBatch } from '../crypto/rust'
+import { authTag, equalBytes, hash, hex, openDriveBatch, sealDriveBatch, unb64, utf8, b64 } from '../crypto/rust'
 import { db, delMeta, deviceId, getMeta, setMeta, type EncFile, type EncRow } from '../db/db'
 import { dataKey, useVault } from '../store/vault'
 import { androidDriveOutbox, cachedBackgroundDriveFile, enableBackgroundDrive, getToken, gfetch, signedInEmail } from './google'
@@ -22,6 +22,7 @@ const SNAPSHOT_EVERY = 7 * 864e5
 const HEADER = 'ember-vault.json'
 const LEGACY_HEADER = 'header.json'
 const PUSH_AD = 'ember/drive/reminder-push/v1'
+const HEADER_AD = 'ember/drive/header/v1'
 
 interface Payload { kind: 'batch' | 'snapshot'; device: string; seq: number; at: number; rows: EncRow[]; files: EncFile[]; header: VaultHeader }
 /** Local bookkeeping (plain meta: only Drive file ids and counters, no content). */
@@ -206,19 +207,32 @@ export class DriveVaultMismatchError extends Error {
   }
 }
 
+/** The Drive copy of the header is plaintext JSON. A tag keyed by the data key lets
+ *  unlocked devices reject a header that was edited outside Ember. */
+function headerTag(header: VaultHeader, key: Uint8Array) {
+  const subkey = hash(32, HEADER_AD, key)
+  try { return authTag(subkey, utf8(JSON.stringify(header))) } finally { subkey.fill(0) }
+}
+function headerAuthentic(header: VaultHeader, auth: string | undefined, key: Uint8Array) {
+  if (!auth) return false
+  try { return equalBytes(unb64(auth), headerTag(header, key)) } catch { return false }
+}
+const authenticatedHeader = (header: VaultHeader, key: Uint8Array) =>
+  JSON.stringify({ ...header, auth: b64(headerTag(header, key)) })
+
 async function readHeader(files: DriveFile[]) {
   // Older installations continue to update header.json. Once migrated, only the
   // new header determines which vault new devices restore.
   const name = files.some((f) => f.name === HEADER) ? HEADER : LEGACY_HEADER
   const headers = files.filter((f) => f.name === name).sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))
-  let active: { file: DriveFile; header: VaultHeader } | undefined
+  let active: { file: DriveFile; header: VaultHeader; auth?: string } | undefined
   for (const file of headers) {
-    const header = JSON.parse(await download(file.id)) as VaultHeader
+    const { auth, ...header } = JSON.parse(await download(file.id)) as VaultHeader & { auth?: unknown }
     if (header?.v !== 1 || typeof header.recovery?.c !== 'string' || !header.recovery.c || !Array.isArray(header.passkeys)) {
       throw new Error('The Ember vault header in Drive could not be read.')
     }
     if (active && active.header.recovery.c !== header.recovery.c) throw new DriveVaultMismatchError()
-    active ??= { file, header }
+    active ??= { file, header, auth: typeof auth === 'string' ? auth : undefined }
   }
   return active
 }
@@ -263,7 +277,9 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
   const remote = await readHeader(files)
   const replacing = remote && remote.header.recovery.c !== localHeader.recovery.c
   if (replacing && !publishPhoneVault) throw new DriveVaultMismatchError()
-  if (remote && !replacing) await mergeHeader(remote.header)
+  const authentic = !!remote && !replacing && headerAuthentic(remote.header, remote.auth, dataKey())
+  // Unauthenticated header copies are never merged; other devices' passkeys also arrive inside sealed batches.
+  if (remote && authentic) await mergeHeader(remote.header)
   const pending = await getMeta<PendingBatch>(PENDING_BATCH)
   if (pending) {
     if (pending.vault !== localHeader.recovery.c) throw new DriveVaultMismatchError()
@@ -320,7 +336,7 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
   const currentLocal = (await getMeta<VaultHeader>('header'))!
   // A device that still has the pre-recovery factors must not undo a newer
   // recovery on Drive. The recovery box stays the same across factor changes.
-  const header = remote && !replacing && remote.header.salt !== currentLocal.salt
+  const header = remote && authentic && remote.header.salt !== currentLocal.salt
     && wrapCreatedAt(remote.header) >= wrapCreatedAt(currentLocal) ? remote.header : currentLocal
   const allRows = await db.records.toArray()
   const dirty = allRows.filter((r) => (r.vv?.[me] ?? 0) > (mine.pushed[r.id] ?? 0))
@@ -351,7 +367,10 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
     await finishBatch(batch, replacing)
   }
 
-  if (remote?.file.name !== HEADER || JSON.stringify(header) !== JSON.stringify(remote.header)) {
+  // A legacy (untagged) header with newer factors may come from a recovery on another device: leave it in place.
+  const legacyNewer = !!remote && !replacing && !authentic && remote.header.salt !== currentLocal.salt
+    && wrapCreatedAt(remote.header) >= wrapCreatedAt(currentLocal)
+  if (!legacyNewer && (remote?.file.name !== HEADER || !authentic || JSON.stringify(header) !== JSON.stringify(remote.header))) {
     if (replacing && remote.file.name === HEADER) {
       const archiveId = hex(hash(16, remote.header.recovery.c))
       const archiveName = `archived-header-${archiveId}.json`
@@ -363,7 +382,7 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
       throw new Error('Drive changed during sync. Try again.')
     }
     dataKey()
-    await upload(HEADER, JSON.stringify(header), remote?.file.name === HEADER ? remote.file.id : undefined)
+    await upload(HEADER, authenticatedHeader(header, dataKey()), remote?.file.name === HEADER ? remote.file.id : undefined)
   }
   await db.transaction('rw', db.meta, async () => {
     await setMeta('driveMine', mine)
