@@ -33,3 +33,9 @@ test('requires a separate device passphrase', async () => {
   await expect(enrollBrowserUnlock(vault.header, vault.dk, master, master, vault.secretKey)).rejects.toThrow('separate device passphrase')
   expect(await browserUnlockAvailable(vault.header)).toBe(false)
 })
+
+test('an obsolete browser unlock cannot be used after a vault header changes', async () => {
+  await enrollBrowserUnlock(vault.header, vault.dk, master, device, vault.secretKey)
+  await setMeta('header', { ...vault.header, salt: 'replacement' })
+  await expect(openBrowserUnlock(vault.header, master, device, vault.secretKey)).rejects.toThrow('Local unlock changed')
+})

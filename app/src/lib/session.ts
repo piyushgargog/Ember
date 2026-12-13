@@ -72,34 +72,53 @@ export async function setPin(dk: Uint8Array, pin: string) {
 
 export async function quickUnlockAvailable() {
   const pin = await readPin().catch(() => undefined)
-  const last = (await getMeta<number>('lastFullUnlock')) ?? 0
-  return { pin: !!pin, needFull: !pin || Date.now() - last > FULL_UNLOCK_EVERY }
+  return { pin: !!pin, needFull: !pin || !(await pinUnlockCurrent()) }
 }
 
-export async function unlockWithPin(pin: string) {
-  await ready()
-  const m = await readPin()
-  if (!m) throw new Error('PIN not set')
-  const k = await derivePinKey(pin, m)
-  try {
-    const dk = open(k, m.wrapped, 'dk/pin')
-    await setMeta('pin', { ...m, tries: 0 })
-    await useVault.getState().openWith(dk)
-  } catch {
-    const tries = m.tries + 1
-    if (tries >= MAX_PIN_TRIES) { await delMeta('pin'); throw new Error('Too many wrong PINs. PIN removed — unlock with password + passkey.') }
-    await setMeta('pin', { ...m, tries })
-    throw new Error(`Wrong PIN (${MAX_PIN_TRIES - tries} tries left)`)
-  } finally { S().memzero(k) }
+async function pinUnlockCurrent() {
+  const last = await getMeta<number>('lastFullUnlock')
+  const now = Date.now()
+  return Number.isFinite(last) && last! <= now && now - last! <= FULL_UNLOCK_EVERY
 }
 
-/** Check a PIN against the stored one without counting a failed try against the limit twice. */
-export async function verifyPin(pin: string) {
+async function checkPin(pin: string) {
   await ready()
+  if (!(await pinUnlockCurrent())) throw new Error('Unlock with your password and passkey to use the PIN again.')
   const m = await readPin()
   if (!m) throw new Error('Set a PIN first')
   const k = await derivePinKey(pin, m)
-  try { S().memzero(open(k, m.wrapped, 'dk/pin')) } catch { throw new Error('That is not your current PIN') } finally { S().memzero(k) }
+  let dk: Uint8Array | undefined
+  try { dk = open(k, m.wrapped, 'dk/pin') } catch { /* registered below */ }
+  finally { S().memzero(k) }
+  try {
+    const tries = await db.transaction('rw', db.meta, async () => {
+      const current = await getMeta<PinMeta>('pin')
+      if (!current || current.salt !== m.salt || current.wrapped.c !== m.wrapped.c || !(await pinUnlockCurrent())) {
+        throw new Error('PIN unlock changed. Unlock with your password and passkey.')
+      }
+      const tries = dk ? 0 : current.tries + 1
+      if (tries >= MAX_PIN_TRIES) {
+        await delMeta('pin')
+        await delMeta('bioEnrolled')
+      } else await setMeta('pin', { ...current, tries })
+      return tries
+    })
+    if (dk) return dk
+    if (tries >= MAX_PIN_TRIES) throw new Error('Too many wrong PINs. PIN removed. Unlock with your password and passkey.')
+    throw new Error(`Wrong PIN (${MAX_PIN_TRIES - tries} tries left)`)
+  } catch (error) {
+    if (dk) S().memzero(dk)
+    throw error
+  }
+}
+
+export async function unlockWithPin(pin: string) {
+  await useVault.getState().openWith(await checkPin(pin))
+}
+
+/** Fingerprint enrollment and normal unlock share the same PIN attempt limit. */
+export async function verifyPin(pin: string) {
+  S().memzero(await checkPin(pin))
 }
 
 export async function unlockFull(password: string, secretKeyInput?: string, onThisDevice = false, devicePassphrase?: string) {

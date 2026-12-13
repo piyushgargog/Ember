@@ -57,14 +57,20 @@ export function open(key: Uint8Array, box: Box, ad: string): Uint8Array {
   return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, unb64(box.c), utf8(ad), unb64(box.n), key)
 }
 export const sealJSON = (key: Uint8Array, v: unknown, ad: string) => seal(key, utf8(JSON.stringify(v)), ad)
-export const openJSON = <T>(key: Uint8Array, box: Box, ad: string): T =>
-  JSON.parse(sodium.to_string(open(key, box, ad)))
+export function openJSON<T>(key: Uint8Array, box: Box, ad: string): T {
+  const bytes = open(key, box, ad)
+  try { return JSON.parse(sodium.to_string(bytes)) } finally { sodium.memzero(bytes) }
+}
 
 // ---------- Key derivation ----------
 export interface KdfParams { ops: number; mem: number }
 export const DEFAULT_KDF: KdfParams = { ops: 3, mem: 256 * 1024 * 1024 }
 
 export function argon(secret: string, salt: Uint8Array, kdf: KdfParams): Uint8Array {
+  if (!kdf || !Number.isSafeInteger(kdf.ops) || kdf.ops < 1 || kdf.ops > 6
+    || !Number.isSafeInteger(kdf.mem) || kdf.mem < 1024 * 1024 || kdf.mem > DEFAULT_KDF.mem) {
+    throw new Error('Unsupported vault key derivation parameters')
+  }
   return sodium.crypto_pwhash(32, secret, salt, kdf.ops, kdf.mem, sodium.crypto_pwhash_ALG_ARGON2ID13)
 }
 

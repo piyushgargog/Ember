@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto'
 import { beforeAll, expect, test, vi } from 'vitest'
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false }, registerPlugin: () => ({}) }))
-import { ready, rand, sealJSON } from '../crypto/core'
-import { compareVV, db, deviceId, type EncRow } from '../db/db'
+import { createVault, ready, rand, sealJSON } from '../crypto/core'
+import { compareVV, db, deviceId, setMeta, type EncRow } from '../db/db'
 import { useVault } from '../store/vault'
-import { mergeRows, keepConflictCopies } from './backup'
+import { makeBundle, mergeBundle, mergeRows, keepConflictCopies } from './backup'
 import type { Task } from '../types'
 
 const task = (id: string, title: string, updatedAt: number): Task => ({ id, type: 'task', title, done: false, remind: false, repeat: 'none', priority: 'normal', createdAt: 1, updatedAt } as Task)
@@ -59,4 +59,31 @@ test('a permanently deleted record does not come back from another device', asyn
   await useVault.getState().openWith(dk.slice())
   expect(useVault.getState().records['t3']).toBeUndefined()
   expect((await db.records.get('t3'))!.vv![me]).toBe(2)
+})
+
+test('a changed backup record timestamp fails authentication before import', async () => {
+  const sample = createVault({ password: 'A test vault password', prf: rand(32), credId: 'test', prfSalt: '', label: 'Test', kdf: { ops: 1, mem: 1024 * 1024 } })
+  await setMeta('header', sample.header)
+  const backup = await makeBundle()
+  const before = await db.records.toArray()
+  const changed = { ...backup, records: backup.records.map((row) => ({ ...row, updatedAt: row.updatedAt + 1 })) }
+  await expect(mergeBundle(changed)).rejects.toThrow('Backup integrity check failed')
+  expect(await db.records.toArray()).toEqual(before)
+  await expect(mergeBundle(backup)).resolves.toBe(0)
+})
+
+test('a legacy backup recovers missing authenticated records without replacing local ones', async () => {
+  const sample = createVault({ password: 'A second test vault password', prf: rand(32), credId: 'legacy', prfSalt: '', label: 'Test', kdf: { ops: 1, mem: 1024 * 1024 } })
+  await setMeta('header', sample.header)
+  const before = (await db.records.get('t3'))!
+  const missing = task('legacy-missing', 'Legacy test note', 12)
+  const backup = {
+    format: 'tracker-backup-v1' as const, exportedAt: 50, header: sample.header, files: [],
+    records: [remoteRow(task('t3', 'Old record', 40), { old: 2 }), { ...remoteRow(missing, { old: 1 }), updatedAt: 999 }],
+  }
+  await expect(mergeBundle(backup)).resolves.toBe(1)
+  const restored = await db.records.get(missing.id)
+  expect(restored?.updatedAt).toBe(missing.updatedAt)
+  expect(restored?.vv).toBeUndefined()
+  expect(await db.records.get('t3')).toEqual(before)
 })

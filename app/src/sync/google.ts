@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { useVault } from '../store/vault'
+import { dataKey, useVault } from '../store/vault'
 import { getMeta } from '../db/db'
 import { finishBackgroundDrive, refreshBackgroundDrive, type DriveAccess } from './driveOAuth'
 
@@ -31,6 +31,9 @@ export const androidDriveOutbox = {
 type Token = { value: string; exp: number; email?: string; background?: boolean }
 const tokens: Partial<Record<GoogleService, Token>> = {}
 let refresh: Promise<DriveAccess | undefined> | undefined
+useVault.subscribe((state) => {
+  if (state.status !== 'unlocked' && tokens.drive?.background) delete tokens.drive
+})
 
 declare global {
   interface Window { google?: { accounts: { oauth2: { initTokenClient: (o: unknown) => { requestAccessToken: (o?: unknown) => void } } } } }
@@ -45,12 +48,7 @@ function loadGis(): Promise<void> {
   })
 }
 
-export async function completeDriveSignIn(): Promise<boolean> {
-  const access = await finishBackgroundDrive()
-  if (!access) return false
-  await useBackgroundToken(access)
-  return true
-}
+export const completeDriveSignIn = finishBackgroundDrive
 
 async function useBackgroundToken(access: DriveAccess) {
   tokens.drive = { value: access.accessToken, exp: access.expiresAt, email: access.account, background: true }
@@ -59,8 +57,11 @@ async function useBackgroundToken(access: DriveAccess) {
 }
 
 async function renewDriveToken(force = false) {
+  if (useVault.getState().status !== 'unlocked') return
+  const key = dataKey()
   refresh ??= refreshBackgroundDrive(force).finally(() => { refresh = undefined })
   const access = await refresh
+  if (key !== dataKey()) throw new Error('Vault session changed')
   return access ? useBackgroundToken(access) : undefined
 }
 

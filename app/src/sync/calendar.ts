@@ -19,9 +19,7 @@ const syncable = (r: AnyRecord): r is Task | Bill | ImpDate =>
 async function calendarId(): Promise<string> {
   const v = useVault.getState()
   if (v.settings.calendarId) return v.settings.calendarId
-  const list = await (await gfetch(`${API}/users/me/calendarList`)).json()
-  let cal = (list.items ?? []).find((c: { summary: string }) => c.summary === 'Ember')
-  if (!cal) cal = await (await gfetch(`${API}/calendars`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ summary: 'Ember' }) })).json()
+  const cal = await (await gfetch(`${API}/calendars`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ summary: 'Ember' }) })).json()
   await v.updateSettings({ calendarId: cal.id })
   return cal.id
 }
@@ -31,12 +29,11 @@ function toEvent(r: Task | Bill | ImpDate) {
   if (r.type === 'date') {
     const d = new Date(dateOccurrence(r)), ds = d.toISOString().slice(0, 10)
     const e = new Date(d.getTime() + 864e5).toISOString().slice(0, 10)
-    return { ...base, summary: r.title, description: r.notes ?? '', start: { date: ds }, end: { date: e }, recurrence: r.yearly ? ['RRULE:FREQ=YEARLY'] : undefined }
+    return { ...base, summary: r.title, start: { date: ds }, end: { date: e }, recurrence: r.yearly ? ['RRULE:FREQ=YEARLY'] : undefined }
   }
   const start = r.type === 'task' ? r.due! : r.due
-  const summary = r.type === 'bill' ? `💸 ${r.title}${r.amount ? ` ₹${r.amount}` : ''}` : r.title
   const rr = r.repeat !== 'none' ? [`RRULE:FREQ=${r.repeat.toUpperCase()}`] : undefined
-  return { ...base, summary, description: r.notes ?? '', start: { dateTime: new Date(start).toISOString() }, end: { dateTime: new Date(start + 30 * 60000).toISOString() }, recurrence: rr }
+  return { ...base, summary: r.title, start: { dateTime: new Date(start).toISOString() }, end: { dateTime: new Date(start + 30 * 60000).toISOString() }, recurrence: rr }
 }
 
 export async function syncCalendar(): Promise<{ pushed: number; pulled: number }> {
@@ -48,16 +45,16 @@ export async function syncCalendar(): Promise<{ pushed: number; pulled: number }
 
   // ---- push local changes ----
   for (const r of Object.values(useVault.getState().records)) {
-    if (!syncable(r) || r.calSync === false) continue
+    if (!syncable(r) || r.shareWithCalendar !== true) continue
     if (r.updatedAt <= lastPush && r.calEventId) continue
     try {
       if (r.deletedAt || (r.type === 'task' && r.done)) {
-        if (r.calEventId) { await gfetch(`${API}/calendars/${enc}/events/${r.calEventId}`, { method: 'DELETE' }).catch(() => null); await v.save({ ...r, calEventId: undefined }, { silent: true }) }
+        if (r.calEventId) { await gfetch(`${API}/calendars/${enc}/events/${encodeURIComponent(r.calEventId)}`, { method: 'DELETE' }).catch(() => null); await v.save({ ...r, calEventId: undefined }, { silent: true }) }
         continue
       }
       const body = JSON.stringify(toEvent(r))
       const res = r.calEventId
-        ? await gfetch(`${API}/calendars/${enc}/events/${r.calEventId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body })
+        ? await gfetch(`${API}/calendars/${enc}/events/${encodeURIComponent(r.calEventId)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body })
         : await gfetch(`${API}/calendars/${enc}/events`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
       const ev = await res.json()
       if (ev.id !== r.calEventId) await v.save({ ...r, calEventId: ev.id }, { silent: true })
@@ -87,8 +84,9 @@ export async function syncCalendar(): Promise<{ pushed: number; pulled: number }
 
 async function applyRemote(ev: Ev): Promise<number> {
   const v = useVault.getState()
-  const tid = ev.extendedProperties?.private?.trackerId
-  const rec = tid ? v.records[tid] : Object.values(v.records).find((r) => r.calEventId === ev.id)
+  if (!ev.id) return 0
+  const rec = Object.values(v.records).find((r) => r.calEventId === ev.id)
+  if (rec && (!syncable(rec) || rec.shareWithCalendar !== true)) return 0
   const updated = ev.updated ? Date.parse(ev.updated) : Date.now()
   const startMs = ev.start?.dateTime ? Date.parse(ev.start.dateTime) : ev.start?.date ? Date.parse(ev.start.date + 'T09:00:00') : undefined
   if (ev.status === 'cancelled') {
@@ -97,16 +95,16 @@ async function applyRemote(ev: Ev): Promise<number> {
   }
   if (rec) {
     if (updated <= rec.updatedAt + 5000) return 0 // our own push echoing back
-    const title = (ev.summary ?? '').replace(/^💸\s*/, '').replace(/\s*₹\d+$/, '')
+    const title = ev.summary ?? ''
     if (rec.type === 'task') { await v.save({ ...rec, title: title || rec.title, due: startMs ?? rec.due }); return 1 }
     if (rec.type === 'bill') { await v.save({ ...rec, title: title || rec.title, due: startMs ?? rec.due }); return 1 }
     if (rec.type === 'date') { await v.save({ ...rec, title: title || rec.title, date: startMs ?? rec.date }); return 1 }
     return 0
   }
   // Event created directly in Google Calendar's Ember calendar -> new task here.
-  if (!ev.summary) return 0
+  if (!ev.summary || ev.extendedProperties?.private?.trackerId) return 0
   const now = Date.now()
-  const t: Task = { id: newId(), type: 'task', title: ev.summary, notes: ev.description, due: startMs, remind: !!startMs, repeat: 'none', priority: 'normal', done: false, createdAt: now, updatedAt: now, calEventId: ev.id }
+  const t: Task = { id: newId(), type: 'task', title: ev.summary, notes: ev.description, due: startMs, remind: !!startMs, repeat: 'none', priority: 'normal', done: false, createdAt: now, updatedAt: now, calEventId: ev.id, shareWithCalendar: true }
   await v.save(t)
   return 1
 }

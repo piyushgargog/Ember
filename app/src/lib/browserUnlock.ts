@@ -55,6 +55,7 @@ export async function openBrowserUnlock(header: VaultHeader, password: string, d
 async function attemptBrowserUnlock(header: VaultHeader, password: string, devicePassphrase: string, secretKey: Uint8Array) {
   const enrollment = await enrollmentFor(header)
   if (!enrollment) throw new Error('Local unlock is unavailable. Use your passkey to unlock and set it up again.')
+  let dk: Uint8Array | undefined
   try {
     const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: enrollment.iv, additionalData: context }, enrollment.deviceKey, enrollment.body)
     const { factor, deviceSalt, salt, wrapped } = JSON.parse(new TextDecoder().decode(clear)) as ProtectedData
@@ -63,18 +64,28 @@ async function attemptBrowserUnlock(header: VaultHeader, password: string, devic
     const deviceSecret = pinKey(devicePassphrase, unb64(deviceSalt), deviceFactor)
     const kek = deriveKEK(password, secretKey, deviceSecret, unb64(salt), header.kdf)
     try {
-      const dk = open(kek, wrapped, 'dk/browser')
-      if (enrollment.attempts) await setMeta(META, { ...enrollment, attempts: 0 })
-      return dk
+      dk = open(kek, wrapped, 'dk/browser')
     } finally { S().memzero(kek); S().memzero(deviceFactor); S().memzero(deviceSecret) }
-  } catch {
-    const attempts = enrollment.attempts + 1
-    if (attempts >= MAX_ATTEMPTS) {
-      await delMeta(META)
-      throw new Error('Local unlock was removed after 5 failed attempts. Use your passkey to unlock.')
-    }
-    await setMeta(META, { ...enrollment, attempts })
+  } catch { /* Account for failure against the current enrollment below. */ }
+  try {
+    const attempts = await db.transaction('rw', db.meta, async () => {
+      const local = await getMeta<VaultHeader>('header')
+      const current = await enrollmentFor(header)
+      if (!current || local?.salt !== header.salt || local.recovery.c !== header.recovery.c
+        || !S().memcmp(current.iv, enrollment.iv)) {
+        throw new Error('Local unlock changed. Use your passkey to unlock.')
+      }
+      const attempts = dk ? 0 : current.attempts + 1
+      if (attempts >= MAX_ATTEMPTS) await delMeta(META)
+      else if (attempts !== current.attempts) await setMeta(META, { ...current, attempts })
+      return attempts
+    })
+    if (dk) return dk
+    if (attempts >= MAX_ATTEMPTS) throw new Error('Local unlock was removed after 5 failed attempts. Use your passkey to unlock.')
     throw new Error(`Local unlock failed. ${MAX_ATTEMPTS - attempts} attempts left.`)
+  } catch (error) {
+    if (dk) S().memzero(dk)
+    throw error
   }
 }
 

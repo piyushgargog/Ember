@@ -1,25 +1,36 @@
 // Encrypted backup bundle: vault header + encrypted rows. Already ciphertext, so it can
 // be stored anywhere (Drive, pendrive, Windows PC) without leaking anything.
 import { db, getMeta, setMeta, compareVV, mergeVV, type EncRow, type EncFile } from '../db/db'
-import { S, openJSON, type Box, type VaultHeader } from '../crypto/core'
+import { S, b64, unb64, open, openJSON, type Box, type VaultHeader } from '../crypto/core'
 import type { AnyRecord } from '../types'
 import { dataKey, useVault } from '../store/vault'
 
-export interface Bundle {
-  format: 'tracker-backup-v1'
+interface BackupData {
   exportedAt: number
   header: VaultHeader
   settings?: Box
   records: EncRow[]
   files: EncFile[]
 }
+export type Bundle = (BackupData & { format: 'tracker-backup-v1' }) | (BackupData & { format: 'ember-backup-v2'; auth: string })
+
+function backupTag(data: BackupData, key: Uint8Array) {
+  const { exportedAt, header, settings, records, files } = data
+  const sodium = S()
+  const subkey = sodium.crypto_generichash(32, 'ember/backup/v2', key)
+  try { return sodium.crypto_auth(JSON.stringify({ exportedAt, header, settings, records, files }), subkey) }
+  finally { sodium.memzero(subkey) }
+}
 
 export async function makeBundle(): Promise<Bundle> {
-  return {
-    format: 'tracker-backup-v1', exportedAt: Date.now(),
+  const key = dataKey()
+  const data = {
+    exportedAt: Date.now(),
     header: (await getMeta<VaultHeader>('header'))!, settings: await getMeta<Box>('settings'),
     records: await db.records.toArray(), files: await db.files.toArray(),
   }
+  if (key !== dataKey()) throw new Error('Vault session changed')
+  return { ...data, format: 'ember-backup-v2', auth: b64(backupTag(data, key)) }
 }
 
 /**
@@ -74,14 +85,39 @@ export async function keepConflictCopies(losers: EncRow[]) {
 }
 
 /** Merge a whole backup bundle (manual export / Windows backup / restore). */
-export async function mergeBundle(b: Bundle, opts: { takeHeader?: boolean } = {}) {
-  if (b.format !== 'tracker-backup-v1') throw new Error('Not an Ember backup file')
+export async function mergeBundle(b: Bundle) {
+  if (!b || (b.format !== 'tracker-backup-v1' && b.format !== 'ember-backup-v2')
+    || !Array.isArray(b.records) || !Array.isArray(b.files)) throw new Error('Not an Ember backup file')
   const local = await getMeta<VaultHeader>('header')
-  if (!b.header?.recovery?.c || (local && local.recovery.c !== b.header.recovery.c)) {
+  if (!local || local.recovery.c !== b.header?.recovery?.c) {
     throw new Error('This backup belongs to a different Ember vault. Restore it in a fresh Ember profile.')
   }
+  const key = dataKey()
+  if (b.format === 'tracker-backup-v1') {
+    // Legacy containers authenticate each ciphertext, but their merge metadata can be edited.
+    // Only recover missing entries and take timestamps from the authenticated record itself.
+    const rows = b.records.map(({ id, box }) => {
+      const record = openJSON<{ id: string; updatedAt: number; purged?: boolean }>(key, box, 'rec/' + id)
+      if (record.id !== id || !Number.isFinite(record.updatedAt)) throw new Error('Invalid encrypted backup record')
+      return { id, box, updatedAt: record.updatedAt }
+    })
+    const files = b.files.map(({ id, box }) => {
+      S().memzero(open(key, box, 'file/' + id))
+      return { id, box, updatedAt: Date.now() }
+    })
+    return db.transaction('rw', db.records, db.files, async () => {
+      let added = 0
+      for (const row of rows) if (!(await db.records.get(row.id))) { await db.records.add(row); added++ }
+      for (const file of files) if (!(await db.files.get(file.id))) { await db.files.add(file); added++ }
+      if (key !== dataKey()) throw new Error('Vault session changed')
+      return added
+    })
+  }
+  try {
+    if (!S().memcmp(backupTag(b, key), unb64(b.auth))) throw new Error()
+  } catch { throw new Error('Backup integrity check failed. No vault data was changed.') }
   const { changed, losers } = await mergeRows(b.records, b.files)
-  await mergeHeader(b.header, opts.takeHeader)
+  await mergeHeader(b.header)
   if (b.settings && !(await getMeta('settings'))) await setMeta('settings', b.settings)
   if (losers.length) { await reloadIfUnlocked(); await keepConflictCopies(losers) }
   return changed

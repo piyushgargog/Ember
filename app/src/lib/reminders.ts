@@ -1,6 +1,5 @@
 // Reminder engine. Computes alerts from records; nags every 15 min until Done/Snooze.
 // Web: in-page loop + Notification API. Android: pre-schedules exact local notifications.
-import { facts, summaryText } from '../ai/assistant'
 import { Capacitor } from '@capacitor/core'
 import type { AnyRecord, Bill, ImpDate, Med, Task } from '../types'
 import { dateOccurrence, dayKey, completeTask, payBill, ackDate, takeMed, snooze } from './actions'
@@ -75,6 +74,8 @@ export async function act(alert: Alert, action: 'done' | 'snooze15' | 'snooze60'
 }
 
 // ---------------- Web loop ----------------
+const REMINDER_TITLE = 'Ember reminder'
+const REMINDER_BODY = 'Open Ember to view.'
 const lastShown = new Map<string, number>()
 export function startWebReminderLoop(onDue: (alerts: Alert[]) => void) {
   const tick = () => {
@@ -88,7 +89,7 @@ export function startWebReminderLoop(onDue: (alerts: Alert[]) => void) {
       const last = lastShown.get(a.key)
       if (last && now - last < NAG_MIN * 60000) continue
       lastShown.set(a.key, now)
-      new Notification(a.title, { body: a.body, tag: a.key, requireInteraction: true })
+      new Notification(REMINDER_TITLE, { body: REMINDER_BODY, tag: String(hashId(a.key)), requireInteraction: true })
     }
   }
   tick()
@@ -99,14 +100,16 @@ export function startWebReminderLoop(onDue: (alerts: Alert[]) => void) {
 // ---------------- Android native scheduling ----------------
 function hashId(s: string) { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h) % 1_999_999_000 }
 const nagId = (key: string, k: number) => hashId(key + ':' + k)
+type AlertRef = Pick<Alert, 'key' | 'recId' | 'slot'>
+const alertRef = ({ key, recId, slot }: AlertRef): AlertRef => ({ key, recId, slot })
 
 /** Right away (even while locked): stop this alert's repeats; for snooze, ring once more later. */
-async function quietNow(a: Alert, action: string) {
+async function quietNow(a: AlertRef, action: string) {
   const { LocalNotifications } = await import('@capacitor/local-notifications')
   await LocalNotifications.cancel({ notifications: [...Array(NAG_COUNT).keys()].map((k) => ({ id: nagId(a.key, k) })).concat({ id: hashId(a.key + ':snooze') }) })
   if (action === 'snooze15' || action === 'snooze60') {
     const at = new Date(Date.now() + (action === 'snooze15' ? 15 : 60) * 60000)
-    await LocalNotifications.schedule({ notifications: [{ id: hashId(a.key + ':snooze'), title: a.title, body: a.body + ' (snoozed)', schedule: { at, allowWhileIdle: true }, channelId: 'reminders', actionTypeId: 'ALERT', extra: { alert: a } }] })
+    await LocalNotifications.schedule({ notifications: [{ id: hashId(a.key + ':snooze'), title: REMINDER_TITLE, body: REMINDER_BODY, schedule: { at, allowWhileIdle: true }, channelId: 'reminders', actionTypeId: 'ALERT', extra: { alert: alertRef(a) } }] })
   }
 }
 
@@ -132,9 +135,9 @@ export async function rescheduleNative(incoming?: ReadonlySet<string>) {
         const id = nagId(a.key, k)
         if (at <= now || protectedIds.has(id)) continue
         notifications.push({
-          id, title: a.title, body: a.body + (k ? ' (reminder again)' : ''),
+          id, title: REMINDER_TITLE, body: REMINDER_BODY,
           schedule: { at: new Date(at), allowWhileIdle: true }, channelId: 'reminders', actionTypeId: 'ALERT',
-          extra: { alert: a },
+          extra: { alert: alertRef(a) },
         })
       }
     }
@@ -142,21 +145,20 @@ export async function rescheduleNative(incoming?: ReadonlySet<string>) {
     notifications.splice(MAX_SCHEDULED)
     // Nudge before the pre-scheduled window runs out (reminders can't be planned while locked).
     notifications.push({ id: 1_999_999_999, title: 'Ember', body: 'Open Ember once so your reminders keep coming.', schedule: { at: new Date(now + (WINDOW_DAYS - 1) * DAY), allowWhileIdle: true }, channelId: 'reminders' })
-    // Morning/night brief for the next 3 days, built now from your data (works even if Ember stays closed/locked).
+    // Prompt for the brief without persisting a copy of it in Android notifications.
     const st = useVault.getState().settings
     for (let d = 0; d < 3; d++) for (const when of ['morning', 'night'] as const) {
       const [h, m] = (when === 'morning' ? st.morningTime : st.nightTime).split(':').map(Number)
       const at = new Date(now + d * DAY); at.setHours(h, m, 0, 0)
       if (at.getTime() <= now) continue
-      const body = summaryText(facts(Object.values(useVault.getState().records), at.getTime()), when)
-      notifications.push({ id: 1_999_999_900 + d * 2 + (when === 'morning' ? 0 : 1), title: when === 'morning' ? '☀️ Aaj ka plan' : '🌙 Aaj ka hisaab', body, schedule: { at, allowWhileIdle: true }, channelId: 'reminders' })
+      notifications.push({ id: 1_999_999_900 + d * 2 + (when === 'morning' ? 0 : 1), title: when === 'morning' ? '☀️ Aaj ka plan' : '🌙 Aaj ka hisaab', body: REMINDER_BODY, schedule: { at, allowWhileIdle: true }, channelId: 'reminders' })
     }
     if (notifications.length) await LocalNotifications.schedule({ notifications })
     if (incoming?.size) {
       const alreadyPushed = await recentlyPushedTasks(useVault.getState().records)
       const late = newlySyncedDueTasks(alerts, incoming, Date.now()).filter((alert) => !alreadyPushed.has(alert.recId))
       if (late.length) await LocalNotifications.schedule({ notifications: late.map((alert) => ({
-        id: nagId(alert.key, 0), title: alert.title, body: alert.body, channelId: 'reminders', actionTypeId: 'ALERT', extra: { alert },
+        id: nagId(alert.key, 0), title: REMINDER_TITLE, body: REMINDER_BODY, channelId: 'reminders', actionTypeId: 'ALERT', extra: { alert: alertRef(alert) },
       })) })
     }
   })
@@ -175,7 +177,7 @@ export async function setupNative() {
     ] }],
   })
   await LocalNotifications.addListener('localNotificationActionPerformed', async (ev) => {
-    const a = ev.notification.extra?.alert as Alert | undefined
+    const a = ev.notification.extra?.alert as AlertRef | undefined
     if (!a) return
     if (ev.actionId === 'done' || ev.actionId === 'snooze15' || ev.actionId === 'snooze60') {
       await quietNow(a, ev.actionId).catch(() => null)
@@ -189,8 +191,8 @@ export async function setupNative() {
 }
 
 type Stored = { key: string; recId: string; slot?: string; action: 'done' | 'snooze15' | 'snooze60' }
-const replies: { a: Alert; input: string }[] = []
-export let onReplyText: ((text: string, a: Alert) => void) | null = null
+const replies: { a: AlertRef; input: string }[] = []
+export let onReplyText: ((text: string, a: AlertRef) => void) | null = null
 export const setReplyHandler = (f: typeof onReplyText) => { onReplyText = f }
 export async function flushPending() {
   if (useVault.getState().status !== 'unlocked') return

@@ -42,7 +42,8 @@ function driveOAuth(input) {
       const count = properties.getKeys().filter((name) => name.startsWith(DRIVE_SESSION)).length
       if (!properties.getProperty(key) && count >= 12) return { ok: false, error: 'drive-session-limit' }
       properties.setProperty(key, JSON.stringify({ account: allowedEmail, refresh: response.refresh_token }))
-      return rememberDriveToken(cache, key, response, allowedEmail)
+      const access = rememberDriveToken(cache, key, response, allowedEmail)
+      return input.vaultBound === true ? { ok: true } : access
     })
   }
   if (input.action !== 'drive-token') return { ok: false, error: 'invalid-action' }
@@ -53,11 +54,15 @@ function driveOAuth(input) {
   const saved = JSON.parse(cache.get(key) || 'null')
   if (input.renew !== true && saved?.expiresAt > Date.now() + 90000) return saved
   // A rejected access token can bypass cache, but cannot cause repeated Google calls.
-  if (cache.get(key + '_refresh')) {
+  const reserved = withDriveLock(() => {
+    if (properties.getProperty(key) !== raw || cache.get(key + '_refresh')) return false
+    cache.put(key + '_refresh', '1', 10)
+    return true
+  })
+  if (reserved !== true) {
     if (saved?.expiresAt > Date.now() + 90000) return saved
     return { ok: false, error: 'busy' }
   }
-  cache.put(key + '_refresh', '1', 10)
   const response = exchange({ grant_type: 'refresh_token', refresh_token: session.refresh })
   return withDriveLock(() => {
     if (properties.getProperty(key) !== raw) return { ok: false, error: 'drive-consent-needed' }

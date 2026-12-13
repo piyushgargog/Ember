@@ -18,7 +18,7 @@ const FIELDS: Record<RecordType, Field[]> = {
     { k: 'title', l: 'Title', kind: 'text', ph: 'What needs doing?' }, { k: 'due', l: 'When', kind: 'datetime' },
     { k: 'remind', l: 'Remind me', kind: 'toggle' }, { k: 'repeat', l: 'Repeat', kind: 'select', opts: REPEAT },
     { k: 'priority', l: 'Priority', kind: 'select', opts: [{ v: 'low', l: 'Low' }, { v: 'normal', l: 'Normal' }, { v: 'high', l: 'High' }] },
-    { k: 'notes', l: 'Notes', kind: 'textarea' }, { k: 'calSync', l: 'Sync to Google Calendar', kind: 'toggle' },
+    { k: 'notes', l: 'Notes', kind: 'textarea' }, { k: 'shareWithCalendar', l: 'Share title and time with Google Calendar', kind: 'toggle' },
   ],
   note: [
     { k: 'title', l: 'Title', kind: 'text' }, { k: 'body', l: 'Note', kind: 'textarea' }, { k: 'checklist', l: 'Checklist', kind: 'checklist' },
@@ -29,13 +29,13 @@ const FIELDS: Record<RecordType, Field[]> = {
     { k: 'title', l: 'Bill', kind: 'text', ph: 'Bijli, Jio recharge, Rent…' }, { k: 'amount', l: 'Amount (₹)', kind: 'number' },
     { k: 'due', l: 'Next due', kind: 'datetime' }, { k: 'repeat', l: 'Repeat', kind: 'select', opts: REPEAT },
     { k: 'remindDaysBefore', l: 'Remind days before', kind: 'number' }, { k: 'notes', l: 'Notes (account no, how to pay)', kind: 'textarea' },
-    { k: 'calSync', l: 'Sync to Google Calendar', kind: 'toggle' },
+    { k: 'shareWithCalendar', l: 'Share title and time with Google Calendar', kind: 'toggle' },
   ],
   date: [
     { k: 'title', l: 'Title', kind: 'text', ph: "Maa's birthday, Bike insurance…" }, { k: 'date', l: 'Date', kind: 'date' },
     { k: 'kind', l: 'Type', kind: 'select', opts: [{ v: 'birthday', l: 'Birthday' }, { v: 'anniversary', l: 'Anniversary' }, { v: 'expiry', l: 'Expiry / renewal' }, { v: 'other', l: 'Other' }] },
     { k: 'yearly', l: 'Every year', kind: 'toggle' }, { k: 'remindDaysBefore', l: 'Remind days before', kind: 'number' },
-    { k: 'notes', l: 'Notes / gift ideas', kind: 'textarea' }, { k: 'calSync', l: 'Sync to Google Calendar', kind: 'toggle' },
+    { k: 'notes', l: 'Notes / gift ideas', kind: 'textarea' }, { k: 'shareWithCalendar', l: 'Share title and time with Google Calendar', kind: 'toggle' },
   ],
   vault: [
     { k: 'title', l: 'Name', kind: 'text', ph: 'Gmail, SBI netbanking, Aadhaar…' },
@@ -64,10 +64,10 @@ export function blank(type: RecordType, fields: Record<string, unknown> = {}): A
   const now = Date.now()
   const base = { id: newId(), createdAt: now, updatedAt: now }
   const d: Record<RecordType, object> = {
-    task: { title: '', remind: true, repeat: 'none', priority: 'normal', done: false, calSync: true },
+    task: { title: '', remind: true, repeat: 'none', priority: 'normal', done: false },
     note: { title: '', body: '', checklist: [], tags: [], attachments: [] },
-    bill: { title: '', due: now + 864e5, repeat: 'monthly', remindDaysBefore: 1, history: [], calSync: true },
-    date: { title: '', date: now, kind: 'birthday', yearly: true, remindDaysBefore: 1, calSync: true },
+    bill: { title: '', due: now + 864e5, repeat: 'monthly', remindDaysBefore: 1, history: [] },
+    date: { title: '', date: now, kind: 'birthday', yearly: true, remindDaysBefore: 1 },
     vault: { title: '', kind: 'login', attachments: [], secret: true },
     item: { title: '', place: '', attachments: [] },
     expense: { title: '', amount: undefined, kind: 'spent', category: 'Other', at: now, source: 'manual' },
@@ -111,7 +111,7 @@ function FieldView({ f, value, set }: { f: Field; value: unknown; set: (v: unkno
     case 'datetime': return <><Label>{f.l}</Label><Input type="datetime-local" value={toLocalInput(value as number)} onChange={(e) => set(e.target.value ? new Date(e.target.value).getTime() : undefined)} /></>
     case 'date': return <><Label>{f.l}</Label><Input type="date" value={toLocalDate(value as number)} onChange={(e) => set(e.target.value ? new Date(e.target.value + 'T00:00').getTime() : undefined)} /></>
     case 'select': return <><Label>{f.l}</Label><select value={(value as string) ?? ''} onChange={(e) => set(e.target.value)} className="w-full rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2.5">{f.opts!.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</select></>
-    case 'toggle': return <div className="mt-2"><Toggle on={f.k === 'calSync' ? value !== false : !!value} onChange={set} label={f.l} /></div>
+    case 'toggle': return <div className="mt-2"><Toggle on={!!value} onChange={set} label={f.l} /></div>
     case 'times': return <><Label hint="24h, comma separated">{f.l}</Label><Input defaultValue={((value as string[]) ?? []).join(', ')} placeholder={f.ph}
       onBlur={(e) => set(e.target.value.split(/[,\s]+/).map((t) => t.trim()).filter((t) => /^\d{1,2}:\d{2}$/.test(t)).map((t) => t.padStart(5, '0')).sort())} /></>
     case 'password': return <><Label>{f.l}</Label><div className="flex gap-2"><Input type={show ? 'text' : 'password'} value={(value as string) ?? ''} onChange={(e) => set(e.target.value)} autoComplete="new-password" />

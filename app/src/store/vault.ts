@@ -4,7 +4,6 @@ import { S, b64, rand, sealJSON, openJSON, type Box } from '../crypto/core'
 import type { AnyRecord } from '../types'
 
 export interface Settings {
-  anthropicKey?: string
   googleEmail?: string
   morningTime: string
   nightTime: string

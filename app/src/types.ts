@@ -7,7 +7,7 @@ interface Base {
   deletedAt?: number
   secret?: boolean
   calEventId?: string
-  calSync?: boolean
+  shareWithCalendar?: boolean
   snoozedUntil?: number
 }
 
