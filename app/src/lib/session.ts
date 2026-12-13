@@ -1,0 +1,198 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { db, getMeta, setMeta, delMeta } from '../db/db'
+import {
+  ready, createVault, unlockWithFactors, unlockWithRecovery, rewrap, formatSecretKey, parseSecretKey,
+  formatRecovery, rand, b64, unb64, seal, open, pinKey, S, type VaultHeader, type Box,
+} from '../crypto/core'
+import { createPasskey, assertAny } from '../crypto/passkey'
+import { useVault } from '../store/vault'
+import { browserUnlockAvailable, enrollBrowserUnlock, openBrowserUnlock, removeBrowserUnlock } from './browserUnlock'
+
+const FULL_UNLOCK_EVERY = 14 * 864e5
+const MAX_PIN_TRIES = 5
+const LOCAL_WEB_PASSKEY = 'localWebPasskey'
+
+type ProtectedFactor = { iv: string; box: string }
+type PinMeta = { salt: string; wrapped: Box; tries: number } & ({ protectedFactor: ProtectedFactor } | { deviceSecret: string })
+const PinProtection = registerPlugin<{
+  protect(o: { salt: string; factor: string }): Promise<ProtectedFactor>
+  unprotect(o: ProtectedFactor & { salt: string }): Promise<{ factor: string }>
+}>('PinProtection')
+
+async function readPin(): Promise<(PinMeta & { protectedFactor: ProtectedFactor }) | undefined> {
+  const saved = await getMeta<PinMeta>('pin')
+  if (!saved) return
+  if (!Capacitor.isNativePlatform()) {
+    await delMeta('pin')
+    return
+  }
+  if ('protectedFactor' in saved) return saved
+  const protectedFactor = await PinProtection.protect({ salt: saved.salt, factor: saved.deviceSecret })
+  return db.transaction('rw', db.meta, async () => {
+    const latest = await getMeta<PinMeta>('pin')
+    if (!latest || 'protectedFactor' in latest) return latest
+    if (saved.salt !== latest.salt || saved.wrapped.c !== latest.wrapped.c) return
+    const migrated = { salt: saved.salt, wrapped: saved.wrapped, tries: latest.tries, protectedFactor }
+    await setMeta('pin', migrated)
+    return migrated
+  })
+}
+
+async function derivePinKey(pin: string, meta: { salt: string; protectedFactor: ProtectedFactor }) {
+  const { factor } = await PinProtection.unprotect({ salt: meta.salt, ...meta.protectedFactor })
+  const bytes = unb64(factor)
+  try { return pinKey(pin, unb64(meta.salt), bytes) } finally { S().memzero(bytes) }
+}
+
+export async function setupVault(password: string, label: string) {
+  await ready()
+  const pk = await createPasskey(label)
+  const v = createVault({ password, prf: pk.prf, credId: pk.credId, prfSalt: pk.prfSalt, label })
+  await setMeta('header', v.header)
+  await setMeta('secretKey', formatSecretKey(v.secretKey))
+  await setMeta('lastFullUnlock', Date.now())
+  return { dk: v.dk, secretKey: formatSecretKey(v.secretKey), recovery: formatRecovery(v.recovery) }
+}
+
+/** Import a header (e.g. from Google Drive / a backup) on a new device. */
+export async function importHeader(h: VaultHeader) { await setMeta('header', h) }
+
+export async function setPin(dk: Uint8Array, pin: string) {
+  await ready()
+  if (!Capacitor.isNativePlatform()) throw new Error('Use the browser device passphrase for local unlock.')
+  if (!/^\d{6,12}$/.test(pin)) throw new Error('Use a PIN with 6 to 12 digits.')
+  const salt = rand(16), deviceSecret = rand(32)
+  const k = pinKey(pin, salt, deviceSecret)
+  try {
+    const wrapped = seal(k, dk, 'dk/pin')
+    const protectedFactor = await PinProtection.protect({ salt: b64(salt), factor: b64(deviceSecret) })
+    await setMeta('pin', { salt: b64(salt), protectedFactor, wrapped, tries: 0 } satisfies PinMeta)
+  } finally { S().memzero(k); S().memzero(deviceSecret) }
+}
+
+export async function quickUnlockAvailable() {
+  const pin = await readPin().catch(() => undefined)
+  const last = (await getMeta<number>('lastFullUnlock')) ?? 0
+  return { pin: !!pin, needFull: !pin || Date.now() - last > FULL_UNLOCK_EVERY }
+}
+
+export async function unlockWithPin(pin: string) {
+  await ready()
+  const m = await readPin()
+  if (!m) throw new Error('PIN not set')
+  const k = await derivePinKey(pin, m)
+  try {
+    const dk = open(k, m.wrapped, 'dk/pin')
+    await setMeta('pin', { ...m, tries: 0 })
+    await useVault.getState().openWith(dk)
+  } catch {
+    const tries = m.tries + 1
+    if (tries >= MAX_PIN_TRIES) { await delMeta('pin'); throw new Error('Too many wrong PINs. PIN removed — unlock with password + passkey.') }
+    await setMeta('pin', { ...m, tries })
+    throw new Error(`Wrong PIN (${MAX_PIN_TRIES - tries} tries left)`)
+  } finally { S().memzero(k) }
+}
+
+/** Check a PIN against the stored one without counting a failed try against the limit twice. */
+export async function verifyPin(pin: string) {
+  await ready()
+  const m = await readPin()
+  if (!m) throw new Error('Set a PIN first')
+  const k = await derivePinKey(pin, m)
+  try { S().memzero(open(k, m.wrapped, 'dk/pin')) } catch { throw new Error('That is not your current PIN') } finally { S().memzero(k) }
+}
+
+export async function unlockFull(password: string, secretKeyInput?: string, onThisDevice = false, devicePassphrase?: string) {
+  await ready()
+  const h = await getMeta<VaultHeader>('header')
+  if (!h) throw new Error('No vault on this device')
+  const skStr = secretKeyInput || (await getMeta<string>('secretKey'))
+  if (!skStr) throw new Error('Secret Key needed')
+  const sk = parseSecretKey(skStr)
+  const preferred = onThisDevice ? await getMeta<string>(LOCAL_WEB_PASSKEY) : undefined
+  const allowed = onThisDevice ? h.passkeys.filter((key) => key.credId === preferred) : h.passkeys
+  if (!allowed.length) throw new Error('No passkey is registered for this computer. Use another passkey.')
+  const { credId, prf } = await assertAny(allowed, onThisDevice)
+  const dk = unlockWithFactors(h, password, sk, credId, prf)
+  if (devicePassphrase !== undefined) await enrollBrowserUnlock(h, dk, password, devicePassphrase, sk)
+  if (secretKeyInput) await setMeta('secretKey', formatSecretKey(sk))
+  await setMeta('lastFullUnlock', Date.now())
+  await useVault.getState().openWith(dk)
+  return dk
+}
+
+export async function hasBrowserUnlock() {
+  const header = await getMeta<VaultHeader>('header')
+  return !!header && !!(await getMeta<string>('secretKey')) && browserUnlockAvailable(header)
+}
+
+export async function unlockInThisBrowser(password: string, devicePassphrase: string) {
+  await ready()
+  const header = await getMeta<VaultHeader>('header')
+  const sk = await getMeta<string>('secretKey')
+  if (!header || !sk) throw new Error('Local unlock is unavailable. Use your passkey to unlock.')
+  const secretKey = parseSecretKey(sk)
+  try {
+    const dk = await openBrowserUnlock(header, password, devicePassphrase, secretKey)
+    await setMeta('lastFullUnlock', Date.now())
+    await useVault.getState().openWith(dk)
+  } finally { S().memzero(secretKey) }
+}
+
+export async function hasLocalSecretKey() { return !!(await getMeta<string>('secretKey')) }
+
+export async function hasLocalWebPasskey() {
+  const preferred = await getMeta<string>(LOCAL_WEB_PASSKEY)
+  return !!preferred && !!(await getMeta<VaultHeader>('header'))?.passkeys.some((key) => key.credId === preferred)
+}
+
+/** Recovery: recovery code -> data key, then set fresh password + new passkey. */
+export async function recover(code: string, newPassword: string, label: string) {
+  await ready()
+  const h = await getMeta<VaultHeader>('header')
+  if (!h) throw new Error('No vault header on this device — restore from Drive/backup first')
+  const dk = unlockWithRecovery(h, code)
+  const skStr = await getMeta<string>('secretKey')
+  const sk = skStr ? parseSecretKey(skStr) : rand(20)
+  const pk = await createPasskey(label)
+  const nh = rewrap(h, dk, newPassword, sk, pk.prf, pk.credId, pk.prfSalt, label)
+  await db.transaction('rw', db.meta, async () => {
+    const current = await getMeta<VaultHeader>('header')
+    if (current?.salt !== h.salt || current.recovery.c !== h.recovery.c) throw new Error('The vault changed during recovery. Start recovery again.')
+    await setMeta('header', nh)
+    await removeBrowserUnlock()
+    await delMeta('pin')
+    await delMeta('bioEnrolled')
+    await delMeta(LOCAL_WEB_PASSKEY)
+    await setMeta('secretKey', formatSecretKey(sk))
+    await setMeta('lastFullUnlock', Date.now())
+  })
+  if (skStr) await useVault.getState().openWith(dk) // otherwise the caller shows the new Secret Key first
+  return { dk, secretKey: formatSecretKey(sk), secretKeyChanged: !skStr }
+}
+
+/** Register another passkey (new phone, backup security key). Needs the password again. */
+export async function addPasskey(password: string, label: string, onThisDevice = false, onCreate?: () => void) {
+  await ready()
+  const h = (await getMeta<VaultHeader>('header'))!
+  const sk = parseSecretKey((await getMeta<string>('secretKey'))!)
+  const { credId, prf } = await assertAny(h.passkeys)
+  const dk = unlockWithFactors(h, password, sk, credId, prf) // proves all factors
+  try {
+    onCreate?.()
+    const pk = await createPasskey(label, onThisDevice)
+    const nh = rewrap(h, dk, password, sk, pk.prf, pk.credId, pk.prfSalt, label, true)
+    await db.transaction('rw', db.meta, async () => {
+      const current = await getMeta<VaultHeader>('header')
+      if (!current || current.recovery.c !== h.recovery.c || current.salt !== h.salt) throw new Error('The vault changed during registration. Unlock again and retry.')
+      await setMeta('header', {
+        ...current,
+        passkeys: [...current.passkeys.filter((key) => key.credId !== pk.credId), nh.passkeys.find((key) => key.credId === pk.credId)!],
+      })
+      if (onThisDevice) await setMeta(LOCAL_WEB_PASSKEY, pk.credId)
+    })
+  } finally { S().memzero(dk) }
+}
+
+export const getHeader = () => getMeta<VaultHeader>('header')
+export const setHeader = (h: VaultHeader) => setMeta('header', h)

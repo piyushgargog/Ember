@@ -1,0 +1,136 @@
+import { useEffect, useState } from 'react'
+import { Lock, Fingerprint, Delete } from 'lucide-react'
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Btn, Input, Label, Card, toast, toastErr } from '../components/ui'
+import { unlockWithPin, unlockFull, quickUnlockAvailable, hasLocalSecretKey, hasLocalWebPasskey, hasBrowserUnlock, unlockInThisBrowser, recover } from '../lib/session'
+import { getMeta } from '../db/db'
+import { useVault } from '../store/vault'
+
+// Android biometric unlock: data key wrapped by a Keystore key that needs fingerprint (BiometricPlugin.kt).
+interface BiometricPlugin { available(): Promise<{ available: boolean; enrolled: boolean }>; unlock(o: { reason: string }): Promise<{ secret: string }>; enroll(o: { secret: string }): Promise<void> }
+export const Biometric = registerPlugin<BiometricPlugin>('Biometric')
+
+export default function Unlock() {
+  const [mode, setMode] = useState<'pin' | 'full' | 'recovery' | 'local' | null>(null)
+  const [needSk, setNeedSk] = useState(false)
+  const [bio, setBio] = useState(false)
+  const [localPasskey, setLocalPasskey] = useState(false)
+  const [localUnlock, setLocalUnlock] = useState(false)
+  useEffect(() => {
+    (async () => {
+      const q = await quickUnlockAvailable()
+      setNeedSk(!(await hasLocalSecretKey()))
+      const browserUnlock = !Capacitor.isNativePlatform() && await hasBrowserUnlock()
+      setLocalUnlock(browserUnlock)
+      if (!Capacitor.isNativePlatform()) setLocalPasskey(await hasLocalWebPasskey())
+      setMode(browserUnlock ? 'local' : q.pin && !q.needFull ? 'pin' : 'full')
+      if (q.needFull && q.pin) toast('It has been 14 days — unlock with your password so you don’t forget it')
+      if (Capacitor.isNativePlatform() && q.pin && !q.needFull && (await getMeta('bioEnrolled'))) setBio(true)
+    })()
+  }, [])
+  if (!mode) return null
+  return <div className="mx-auto flex min-h-full max-w-sm flex-col justify-center px-6 py-10">
+    <div className="mb-8 flex flex-col items-center"><div className="mb-3 rounded-full bg-neutral-900 p-4 text-orange-400"><Lock /></div><h1 className="text-xl font-semibold">Ember is locked</h1></div>
+    {mode === 'pin' && <PinPad bio={bio} />}
+    {mode === 'full' && <Full needSk={needSk} localPasskey={localPasskey} localUnlock={localUnlock} />}
+    {mode === 'local' && <LocalUnlock />}
+    {mode === 'recovery' && <Recovery />}
+    <div className="mt-6 flex flex-col gap-1">
+      {mode !== 'full' && <Btn variant="ghost" onClick={() => setMode('full')}>Use password + passkey</Btn>}
+      {mode !== 'local' && localUnlock && <Btn variant="ghost" onClick={() => setMode('local')}>Use this browser's device passphrase</Btn>}
+      {mode !== 'recovery' && <Btn variant="ghost" onClick={() => setMode('recovery')}>Use recovery code</Btn>}
+    </div>
+  </div>
+}
+
+function PinPad({ bio }: { bio: boolean }) {
+  const [pin, setPin] = useState('')
+  const [busy, setBusy] = useState(false)
+  const go = async (p = pin) => { setBusy(true); try { await unlockWithPin(p) } catch (e) { toastErr(e); setPin('') } finally { setBusy(false) } }
+  const tryBio = async () => {
+    try { const r = await Biometric.unlock({ reason: 'Unlock Ember' }); await unlockWithPin(r.secret) } catch (e) { if (!/cancel|use pin|negative/i.test(String((e as Error)?.message ?? e))) toastErr(e) }
+  }
+  useEffect(() => { if (bio) tryBio() }, [bio]) // eslint-disable-line
+  const press = (d: string) => { const n = (pin + d).slice(0, 12); setPin(n) }
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (/^\d$/.test(e.key)) setPin((p) => (p + e.key).slice(0, 12)); else if (e.key === 'Backspace') setPin((p) => p.slice(0, -1)); else if (e.key === 'Enter') document.getElementById('pin-go')?.click() }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [])
+  return <>
+    <div className="mb-6 flex justify-center gap-2">{Array.from({ length: Math.max(6, pin.length) }).map((_, i) => <div key={i} className={`h-3 w-3 rounded-full ${i < pin.length ? 'bg-orange-400' : 'bg-neutral-800'}`} />)}</div>
+    <div className="grid grid-cols-3 gap-3">
+      {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => <button key={d} onClick={() => press(d)} className="rounded-2xl bg-neutral-900 py-4 text-xl active:bg-neutral-800">{d}</button>)}
+      <button onClick={tryBio} disabled={!bio} className="rounded-2xl py-4 text-neutral-400 disabled:opacity-0"><Fingerprint className="mx-auto" /></button>
+      <button onClick={() => press('0')} className="rounded-2xl bg-neutral-900 py-4 text-xl active:bg-neutral-800">0</button>
+      <button onClick={() => setPin(pin.slice(0, -1))} className="rounded-2xl py-4 text-neutral-400"><Delete className="mx-auto" /></button>
+    </div>
+    <Btn id="pin-go" className="mt-4 w-full" disabled={pin.length < 6 || busy} onClick={() => go()}>{busy ? 'Unlocking…' : 'Unlock'}</Btn>
+  </>
+}
+
+function LocalUnlock() {
+  const [master, setMaster] = useState('')
+  const [device, setDevice] = useState('')
+  const [busy, setBusy] = useState(false)
+  return <form onSubmit={async (event) => {
+    event.preventDefault()
+    if (busy || !master || !device) return
+    setBusy(true)
+    try { await unlockInThisBrowser(master, device) } catch (error) { toastErr(error) }
+    finally { setBusy(false); setDevice('') }
+  }}>
+    <Label>Master password</Label><Input type="password" autoComplete="current-password" value={master} onChange={(e) => setMaster(e.target.value)} autoFocus />
+    <Label>Ember device passphrase</Label><Input type="password" autoComplete="off" value={device} onChange={(e) => setDevice(e.target.value)} />
+    <Btn className="mt-4 w-full" type="submit" disabled={busy || !master || !device}>Unlock in this browser</Btn>
+  </form>
+}
+
+function Full({ needSk, localPasskey, localUnlock }: { needSk: boolean; localPasskey: boolean; localUnlock: boolean }) {
+  const [pw, setPw] = useState(''), [sk, setSk] = useState('')
+  const [enableLocal, setEnableLocal] = useState(false)
+  const [device, setDevice] = useState('')
+  const [confirmDevice, setConfirmDevice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const disabled = !pw || busy || (enableLocal && (device.trim().length < 12 || device !== confirmDevice))
+  const go = async (onThisDevice = localPasskey) => {
+    if (disabled) return
+    setBusy(true)
+    try { await unlockFull(pw, needSk ? sk : undefined, onThisDevice, enableLocal ? device : undefined) }
+    catch (e) { toastErr(e) } finally { setBusy(false) }
+  }
+  return <>
+    <Label>Master password</Label><Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} autoFocus />
+    {needSk && <><Label>Secret Key (from Recovery Kit)</Label><Input value={sk} onChange={(e) => setSk(e.target.value)} placeholder="SK-XXXXX-…" className="font-mono" /></>}
+    {!Capacitor.isNativePlatform() && !localUnlock && <>
+      <label className="mt-4 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={enableLocal} onChange={(e) => setEnableLocal(e.target.checked)} />Enable local unlock in this browser
+      </label>
+      {enableLocal && <>
+        <p className="mt-2 text-sm text-neutral-400">Choose a separate Ember passphrase for this browser. Use at least 12 characters. This replaces its quick PIN if one was set.</p>
+        <Label>New Ember device passphrase</Label><Input type="password" autoComplete="new-password" value={device} onChange={(e) => setDevice(e.target.value)} />
+        <Label>Confirm device passphrase</Label><Input type="password" autoComplete="new-password" value={confirmDevice} onChange={(e) => setConfirmDevice(e.target.value)} />
+      </>}
+    </>}
+    <Btn className="mt-4 w-full" disabled={disabled} onClick={() => go()}><Fingerprint size={16} className="mr-2 inline" />{busy ? 'Checking passkey…' : localPasskey ? 'Unlock with this computer’s passkey' : 'Unlock with passkey'}</Btn>
+    {localPasskey && <Btn className="mt-2 w-full" variant="ghost" disabled={disabled} onClick={() => go(false)}>Use phone or another passkey</Btn>}
+  </>
+}
+
+function Recovery() {
+  const [code, setCode] = useState(''), [pw, setPw] = useState(''), [pw2, setPw2] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [newSk, setNewSk] = useState<{ sk: string; dk: Uint8Array } | null>(null)
+  const go = async () => {
+    if (pw.length < 12 || pw !== pw2) return toast('New password must be 12+ characters and match', true)
+    setBusy(true)
+    try { const r = await recover(code, pw, Capacitor.isNativePlatform() ? 'Phone' : 'Web'); if (r.secretKeyChanged) setNewSk({ sk: r.secretKey, dk: r.dk }); else toast('Recovered — new password and passkey are set') } catch (e) { toastErr(e) } finally { setBusy(false) }
+  }
+  if (newSk) return <Card><b>New Secret Key</b> — write it in your Recovery Kit now. You need it on every new device.<div className="mt-2 break-all font-mono text-orange-300">{newSk.sk}</div><Btn className="mt-3 w-full" onClick={() => useVault.getState().openWith(newSk.dk)}>I wrote it down — open Ember</Btn></Card>
+  return <>
+    <p className="text-sm text-neutral-400">Open your vault with the recovery code. You will then set a new password and passkey; old passkeys are removed.</p>
+    <Label>Recovery code</Label><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="RC-XXXXX-…" className="font-mono" />
+    <Label>New master password</Label><Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} />
+    <Label>Confirm</Label><Input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+    <Btn className="mt-4 w-full" disabled={!code || busy} onClick={go}>{busy ? 'Recovering…' : 'Recover'}</Btn>
+  </>
+}

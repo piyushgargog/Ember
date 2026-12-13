@@ -1,0 +1,261 @@
+import { useEffect, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import { Lock, Cloud, CalendarDays, Download, Upload, FolderDown, Cpu, Fingerprint, KeyRound, MessageSquare, Clock } from 'lucide-react'
+import { Btn, Card, Header, Input, Label, Section, Toggle, toast, toastErr, useBusy } from '../components/ui'
+import { setPin, addPasskey, verifyPin, hasBrowserUnlock } from '../lib/session'
+import { removeBrowserUnlock } from '../lib/browserUnlock'
+import { rescheduleNative } from '../lib/reminders'
+import { delMeta } from '../db/db'
+import { dataKey } from '../store/vault'
+import { downloadBackup, importBackupFile, folderBackupSupported, backupNowToFolder } from '../sync/backup'
+import { DriveVaultMismatchError, syncDrive } from '../sync/drive'
+import { syncCalendar } from '../sync/calendar'
+import { DEFAULT_REMINDER_RELAY, pairReminderPush, refreshBrowserReminderBinding, reminderPushPaired, removeReminderPush } from '../sync/reminderPush'
+import { getClientId, signedIn } from '../sync/google'
+import { getMeta, setMeta } from '../db/db'
+import { Gemma, MODELS, isNative, type ModelStatus } from '../ai/engine'
+import { WEB_MODELS, useWebDownload, webDelete, webDownload, webStatus, type WebModelStatus } from '../ai/webllm'
+import { Biometric } from './Unlock'
+import { useVault } from '../store/vault'
+import { importSms, askGemmaAboutSms, saveSmsExpense, dismissUnreadSms } from '../lib/smsImport'
+import type { SmsExpense, SmsMsg } from '../lib/sms'
+
+
+const NO_SMS: never[] = []
+export default function Settings() {
+  const { settings, updateSettings, lock } = useVault()
+  const [busy, run] = useBusy()
+  const [cid, setCid] = useState(''), [rpId, setRpId] = useState('')
+  const [driveMismatch, setDriveMismatch] = useState(false)
+  const [drivePhoneStatus, setDrivePhoneStatus] = useState<string>()
+  const [model, setModel] = useState<ModelStatus | null>(null)
+  const [localHelper, setLocalHelper] = useState(false)
+  const [localUnlock, setLocalUnlock] = useState(false)
+  const [wm, setWm] = useState<WebModelStatus | null>(null)
+  const webDl = useWebDownload()
+  const smsUnread = useVault((st) => st.settings.smsUnread) ?? NO_SMS
+  const [smsAi, setSmsAi] = useState<{ msg: SmsMsg; e: SmsExpense | null }[] | null>(null)
+  const [dl, setDl] = useState<{ received: number; total: number } | null>(null)
+  const [smsOn, setSmsOn] = useState(false)
+  useEffect(() => {
+    getClientId().then((v) => setCid(v ?? ''))
+    getMeta<string>('rpId').then((v) => setRpId(v ?? ''))
+    getMeta<boolean>('smsAuto').then((v) => setSmsOn(!!v))
+    if (!isNative()) getMeta<boolean>('localAiHelper').then((v) => setLocalHelper(!!v)).catch(() => null)
+    if (!isNative()) hasBrowserUnlock().then(setLocalUnlock).catch(() => null)
+    if (isNative()) {
+      Gemma.status().then(setModel).catch(() => null)
+      const h = Gemma.addListener('downloadProgress', setDl)
+      return () => { h.then((x) => x.remove()) }
+    }
+  }, [])
+  useEffect(() => {
+    if (!isNative() && webDl.status !== 'downloading') webStatus().then(setWm).catch(() => null)
+  }, [webDl.status])
+
+  return <>
+    <Header title="Settings" right={<Btn variant="soft" onClick={lock}><Lock size={16} className="mr-1 inline" />Lock</Btn>} />
+
+    <Section title="AI (offline Gemma)">
+      <Card>
+        <div className="mb-1 flex items-center gap-2 font-medium"><Cpu size={16} />Offline AI model</div>
+        {!isNative() ? (wm && !wm.gpu ? <p className="text-sm text-neutral-400">WebGPU is unavailable in this browser. Ember uses offline rules until a GPU is available.</p> : <>
+          {webDl.status === 'downloading' ? <div className="text-sm text-neutral-300">
+            <p>Downloading {webDl.fileName}</p>
+            <progress className="mt-2 h-2 w-full overflow-hidden rounded accent-orange-400" aria-label="Model download" max={webDl.total} value={webDl.received} />
+            <p className="mt-1">{Math.round(webDl.received / webDl.total * 100)}% · {(webDl.received / 1e6).toFixed(0)} MB / {(webDl.total / 1e6).toFixed(0)} MB</p>
+          </div> : <p className="text-sm text-neutral-400">{wm ? wm.available ? `Ready: ${wm.fileName} (${((wm.sizeBytes ?? 0) / 1e9).toFixed(2)} GB) · runs on this computer's GPU` : 'No model yet. Download once (stays in this browser).' : 'Checking model storage…'}</p>}
+          {webDl.status === 'error' && <p className="mt-1 text-sm text-red-300" role="alert">{webDl.message}</p>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {WEB_MODELS.map((m) => <Btn key={m.id} variant="soft" disabled={busy || !wm?.gpu || webDl.status === 'downloading'} onClick={() => run(async () => { await webDownload(m); toast('Model ready') })}><Download size={14} className="mr-1 inline" />{m.label}</Btn>)}
+            {wm?.available && <Btn variant="soft" disabled={busy || webDl.status === 'downloading'} onClick={() => run(async () => { await webDelete(); setWm(await webStatus()); toast('Model removed') })}>Remove model</Btn>}
+          </div></>) : <>
+          <p className="text-sm text-neutral-400">{model?.available ? `Ready: ${model.modelPath?.split('/').pop()} (${((model.sizeBytes ?? 0) / 1e9).toFixed(2)} GB)${model.loaded ? ` · loaded on ${model.backend}` : ''}` : 'No model yet. Download it once over Wi-Fi.'}</p>
+          {dl && dl.total > 0 && dl.received < dl.total && <div className="mt-2 h-2 rounded bg-neutral-800"><div className="h-2 rounded bg-orange-400" style={{ width: `${(dl.received / dl.total) * 100}%` }} /></div>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {MODELS.map((m) => <Btn key={m.id} variant="soft" disabled={busy} onClick={() => run(async () => { await Gemma.download({ url: m.url, fileName: m.fileName }); setModel(await Gemma.status()); toast('Model ready') })}><Download size={14} className="mr-1 inline" />{m.label}</Btn>)}
+            <Btn variant="soft" disabled={busy} onClick={() => run(async () => { await Gemma.pickModel(); setModel(await Gemma.status()); toast('Model imported') })}>Pick .litertlm file</Btn>
+          </div></>}
+      </Card>
+      {!isNative() && <Card>
+        <Toggle on={localHelper} label="Use the laptop AI helper" onChange={(on) => run(async () => { await setMeta('localAiHelper', on); setLocalHelper(on) })} />
+        <p className="text-sm text-neutral-400">Qwen 7B can split multi-item requests through Ollama on this laptop. It receives only the message you enter.</p>
+      </Card>}
+    </Section>
+
+    <Section title="Reminders & summary">
+      <Card>
+        <div className="flex items-center gap-2"><Clock size={16} /><span className="flex-1 text-sm">Morning brief</span><input type="time" value={settings.morningTime} onChange={(e) => e.target.value && updateSettings({ morningTime: e.target.value }).then(() => rescheduleNative())} className="rounded-lg bg-neutral-800 px-2 py-1" /></div>
+        <div className="mt-2 flex items-center gap-2"><Clock size={16} /><span className="flex-1 text-sm">Night review</span><input type="time" value={settings.nightTime} onChange={(e) => e.target.value && updateSettings({ nightTime: e.target.value }).then(() => rescheduleNative())} className="rounded-lg bg-neutral-800 px-2 py-1" /></div>
+        {!Capacitor.isNativePlatform() && typeof Notification !== 'undefined' && Notification.permission !== 'granted' &&
+          <Btn variant="soft" className="mt-3" onClick={() => Notification.requestPermission().then((p) => toast(p === 'granted' ? 'Notifications on' : 'Permission denied', p !== 'granted'))}>Enable browser notifications</Btn>}
+      </Card>
+    </Section>
+
+    {Capacitor.isNativePlatform() && <Section title="Bank SMS">
+      <Card>
+        <div className="flex items-center gap-2 font-medium"><MessageSquare size={16} />Auto-add expenses from bank/UPI SMS</div>
+        <p className="text-sm text-neutral-400">SMS are read only on this phone and saved encrypted. OTPs and promotional messages are ignored.</p>
+        <Toggle on={smsOn} label="Auto-read SMS" onChange={(v) => run(async () => { await setMeta('smsAuto', v); setSmsOn(v); if (v) { const n = await importSms(); toast(`${n} expenses added from SMS`) } })} />
+        {smsOn && <Btn variant="soft" disabled={busy} onClick={() => run(async () => toast(`${await importSms()} new expenses`))}>Scan now</Btn>}
+        {smsUnread.length > 0 && !smsAi && <div className="mt-3 rounded-lg border border-neutral-800 p-3 text-sm">
+          <div className="text-neutral-300">{smsUnread.length} bank SMS couldn't be read automatically.</div>
+          <div className="mt-2 flex gap-2">
+            <Btn variant="soft" disabled={busy} onClick={() => run(async () => setSmsAi(await askGemmaAboutSms()))}>Ask offline AI</Btn>
+            <Btn variant="ghost" disabled={busy} onClick={() => run(async () => { await dismissUnreadSms(smsUnread.map((m) => m.id)); toast('Dismissed') })}>Dismiss</Btn>
+          </div></div>}
+        {smsAi && <div className="mt-3 space-y-2">
+          {smsAi.map(({ msg, e }) => <div key={msg.id} className="rounded-lg border border-neutral-800 p-3 text-sm">
+            <div className="line-clamp-2 text-neutral-500">{msg.body}</div>
+            {e ? <div className="mt-1 font-medium">{e.kind === 'income' ? 'Income' : 'Spent'} ₹{e.amount} — {e.title}</div> : <div className="mt-1 text-neutral-400">Not a payment</div>}
+            <div className="mt-2 flex gap-2">
+              {e && <Btn variant="soft" onClick={() => run(async () => { await saveSmsExpense(e); await dismissUnreadSms([msg.id]); setSmsAi((l) => l!.filter((x) => x.msg.id !== msg.id)); toast('Saved') })}>Save</Btn>}
+              <Btn variant="ghost" onClick={() => run(async () => { await dismissUnreadSms([msg.id]); setSmsAi((l) => l!.filter((x) => x.msg.id !== msg.id)) })}>Skip</Btn>
+            </div></div>)}
+          {smsAi.length === 0 && <Btn variant="ghost" onClick={() => setSmsAi(null)}>Done</Btn>}
+        </div>}
+      </Card>
+    </Section>}
+
+    <Section title="Security">
+      <Card>
+        {localUnlock ? <Btn variant="soft" disabled={busy} onClick={() => run(async () => {
+          await removeBrowserUnlock()
+          setLocalUnlock(false)
+          toast('Local browser unlock removed')
+        })}>Remove local browser unlock</Btn> : isNative() ? <ChangePin /> : <p className="text-sm text-neutral-400">Lock Ember and unlock with your passkey to set a device passphrase for this browser.</p>}
+        {Capacitor.isNativePlatform() && <Btn variant="soft" className="mt-2" onClick={() => run(async () => {
+          const pin = prompt('Enter your PIN to enable fingerprint unlock'); if (!pin) return
+          await verifyPin(pin)
+          const a = await Biometric.available(); if (!a.available || !a.enrolled) throw new Error('No fingerprint is set up on this phone')
+          await Biometric.enroll({ secret: pin }); await setMeta('bioEnrolled', true); toast('Fingerprint unlock on')
+        })}><Fingerprint size={14} className="mr-1 inline" />Enable fingerprint unlock</Btn>}
+        <AddPasskey />
+        <p className="mt-2 text-xs text-neutral-500">Auto-lock: 1 minute of inactivity. Vault screens are hidden from screenshots on Android.</p>
+      </Card>
+    </Section>
+
+    <Section title="Sync & calendar">
+      <Card>
+        <p className="text-sm text-neutral-400">Signed in as: {settings.googleEmail ?? '—'}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Btn disabled={busy} onClick={() => run(async () => {
+            try {
+              const r = await syncDrive()
+              setDriveMismatch(false)
+              toast(`Drive synced: ${r.pulled} in, ${r.pushed} out${r.conflicts ? `, ${r.conflicts} conflict copies` : ''}${r.unreadable ? `, ${r.unreadable} unreadable files skipped` : ''}`)
+              if (!isNative()) {
+                void refreshBrowserReminderBinding().then((paired) => {
+                  setDrivePhoneStatus(paired ? 'Phone reminders paired' : 'No phone paired for background reminders')
+                }).catch(() => setDrivePhoneStatus('Could not load the paired phone from Drive'))
+              }
+            } catch (error) {
+              setDriveMismatch(error instanceof DriveVaultMismatchError)
+              throw error
+            }
+          })}><Cloud size={14} className="mr-1 inline" />Sync Drive</Btn>
+          <Btn variant="soft" disabled={busy} onClick={() => run(async () => { const r = await syncCalendar(); toast(`Calendar: ${r.pushed} sent, ${r.pulled} received`) })}><CalendarDays size={14} className="mr-1 inline" />Sync Calendar</Btn>
+        </div>
+        <div className="mt-2 space-y-1 text-xs text-neutral-400" aria-live="polite">
+          {!isNative() && settings.googleEmail && !signedIn() && <p>Reconnect Google to resume Drive sync.</p>}
+          {settings.lastDriveSync && <p>Last successful sync <time dateTime={new Date(settings.lastDriveSync).toISOString()}>{new Date(settings.lastDriveSync).toLocaleString()}</time></p>}
+          {drivePhoneStatus && <p>{drivePhoneStatus}</p>}
+        </div>
+        {driveMismatch && <div className="mt-3 rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200">
+          <p>Drive and this device have different Ember vaults.</p>
+          {Capacitor.isNativePlatform()
+            ? <><p className="mt-1">If this phone has the vault you want on the web, publish it to Drive. Ember will retain the previous vault’s encrypted files.</p>
+              <Btn variant="soft" className="mt-2" disabled={busy} onClick={() => run(async () => {
+                if (!confirm('Publish this phone’s vault as the active Ember vault in Google Drive? The previous encrypted vault will be kept.')) return
+                const r = await syncDrive({ publishPhoneVault: true })
+                setDriveMismatch(false)
+                toast(`Phone vault published. ${r.pushed} uploaded. Restore from Drive on the web.`)
+              })}>Publish this phone’s vault</Btn></>
+            : <p className="mt-1">Open Ember in a fresh browser profile. Choose “I already have a vault” and restore from Drive. This browser profile keeps its local vault.</p>}
+        </div>}
+        <details className="mt-3 border-t border-neutral-800 pt-2">
+          <summary className="cursor-pointer py-1 text-sm text-neutral-400">Advanced connection settings</summary>
+          {!isNative() ? <><Label>Web OAuth Client ID</Label>
+            <div className="flex gap-2"><Input aria-label="Web OAuth Client ID" value={cid} onChange={(e) => setCid(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" /><Btn variant="soft" onClick={() => setMeta('googleClientId', cid.trim()).then(() => toast('Saved'))}>Save</Btn></div></> : <>
+            <Label>Passkey domain</Label><div className="flex gap-2"><Input aria-label="Passkey domain" value={rpId} onChange={(e) => setRpId(e.target.value)} placeholder="yourname.github.io" /><Btn variant="soft" onClick={() => setMeta('rpId', rpId.trim()).then(() => toast('Saved'))}>Save</Btn></div></>}
+        </details>
+      </Card>
+    </Section>
+
+    {isNative() && <BackgroundReminders />}
+
+    <Section title="Backup">
+      <Card>
+        <div className="flex flex-wrap gap-2">
+          <Btn variant="soft" onClick={() => run(downloadBackup)}><Download size={14} className="mr-1 inline" />Export encrypted backup</Btn>
+          <label className="cursor-pointer rounded-xl bg-neutral-800 px-4 py-2.5 text-sm"><Upload size={14} className="mr-1 inline" />Import<input type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && run(async () => toast(`${await importBackupFile(e.target.files![0])} items merged`))} /></label>
+          {folderBackupSupported() && <Btn variant="soft" onClick={() => run(async () => toast(`Backed up to ${await backupNowToFolder()}`))}><FolderDown size={14} className="mr-1 inline" />Weekly backup folder (Windows PC)</Btn>}
+        </div>
+        <p className="mt-2 text-xs text-neutral-500">Last folder backup: {settings.lastBackup ? new Date(settings.lastBackup).toLocaleDateString('en-IN') : 'never'}. Backups are encrypted — useless without your keys.</p>
+      </Card>
+    </Section>
+  </>
+}
+
+function BackgroundReminders() {
+  const [paired, setPaired] = useState(false)
+  const [show, setShow] = useState(false)
+  const [relay, setRelay] = useState(DEFAULT_REMINDER_RELAY ?? '')
+  const [activation, setActivation] = useState('')
+  const [busy, run] = useBusy()
+  useEffect(() => { reminderPushPaired().then(setPaired).catch(() => null) }, [])
+
+  return <Section title="Background reminders">
+    <Card>
+      <p className="mb-2 text-sm text-neutral-400">Receive encrypted web reminders on this phone while Ember is closed. Notifications show a private, generic reminder.</p>
+      {paired ? <Btn variant="soft" disabled={busy} onClick={() => run(async () => {
+        await removeReminderPush(); setPaired(false); toast('Background reminders disabled')
+      })}>Disable background reminders</Btn> : !show ? <Btn variant="soft" onClick={() => setShow(true)}>Pair this phone</Btn> : <>
+        {!DEFAULT_REMINDER_RELAY && <><Label>Ember relay URL</Label><Input value={relay} onChange={(event) => setRelay(event.target.value)} /></>}
+        <Label>Relay pairing code</Label><Input type="password" autoComplete="off" value={activation} onChange={(event) => setActivation(event.target.value)} />
+        <Btn className="mt-2" disabled={busy || !relay || !activation} onClick={() => run(async () => {
+          try { await pairReminderPush(relay.trim(), activation.trim()); setPaired(true); setShow(false); toast('Background reminders paired') }
+          finally { setActivation('') }
+        })}>Enable background reminders</Btn>
+      </>}
+    </Card>
+  </Section>
+}
+
+function ChangePin() {
+  const [pin, setP] = useState('')
+  return <div className="flex gap-2"><Input aria-label="New quick unlock PIN" type="password" inputMode="numeric" maxLength={12} placeholder="New PIN (6–12 digits)" value={pin} onChange={(e) => setP(e.target.value.replace(/\D/g, ''))} />
+    <Btn variant="soft" disabled={pin.length < 6} onClick={async () => { try { await setPin(dataKey(), pin); setP(''); const bio = await getMeta('bioEnrolled'); await delMeta('bioEnrolled'); toast(bio ? 'PIN changed — turn fingerprint unlock on again' : 'PIN changed') } catch (e) { toastErr(e) } }}>Set</Btn></div>
+}
+
+function AddPasskey() {
+  const [mode, setMode] = useState<'computer' | 'other' | null>(null)
+  const [password, setPassword] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [busy, run] = useBusy()
+  const native = Capacitor.isNativePlatform()
+  return <div className="mt-2">
+    {!mode ? <div className="flex flex-wrap gap-2">
+      {!native && <Btn variant="soft" onClick={() => setMode('computer')}><KeyRound size={14} className="mr-1 inline" />Add a passkey on this computer</Btn>}
+      <Btn variant="soft" onClick={() => setMode('other')}>Add another passkey</Btn>
+    </div> : <form onSubmit={(event) => {
+      event.preventDefault()
+      void run(async () => {
+        const onThisDevice = mode === 'computer'
+        try {
+          await addPasskey(password, onThisDevice ? 'This computer' : native ? 'Phone' : 'Backup passkey', onThisDevice, () => setCreating(true))
+          setMode(null)
+          toast(onThisDevice ? 'Computer passkey added' : 'Passkey added')
+        } finally { setPassword(''); setCreating(false) }
+      })
+    }}>
+      <p className="text-sm text-neutral-400" role="status">{creating ? 'Step 2 of 2. Save the new passkey in Windows Hello or another PRF-capable provider.' : 'Step 1 of 2. Verify with the passkey you already use to open Ember.'}</p>
+      <Label>Master password</Label>
+      <Input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+      <div className="mt-2 flex gap-2">
+        <Btn type="submit" disabled={busy || !password}>Continue</Btn>
+        <Btn type="button" variant="ghost" disabled={busy} onClick={() => { setMode(null); setPassword('') }}>Cancel</Btn>
+      </div>
+    </form>}
+  </div>
+}

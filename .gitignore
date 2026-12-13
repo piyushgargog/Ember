@@ -1,0 +1,16 @@
+release-key/
+env.ps1
+build.ps1
+AGENTS.md
+CLAUDE.md
+cdp.js
+cdp.ps1
+install.ps1
+reset.ps1
+.clasprc.json
+.clasp.json
+phone-pairing-code.txt
+**/google-services.json
+**/*.jks
+**/*.keystore
+**/keystore.properties

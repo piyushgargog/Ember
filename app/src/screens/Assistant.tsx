@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from 'react'
+import { Mic, Square, Send, Check, Sparkles, Cpu } from 'lucide-react'
+import { useVault } from '../store/vault'
+import { ask } from '../ai/assistant'
+import { applyTaskChange, type TaskPlan } from '../ai/taskCommands'
+import { listen } from '../ai/voice'
+import { fmtWhen, type Proposal } from '../lib/parse'
+import { blank, Editor } from '../components/Editor'
+import { Btn, Card, cx, toast, toastErr } from '../components/ui'
+import type { AnyRecord } from '../types'
+import { TYPE_LABEL } from '../types'
+
+interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; usedModel?: boolean; usedHelper?: boolean; savedIdx?: number[] }
+
+export default function Assistant({ initial, onClose }: { initial?: string; onClose?: () => void }) {
+  const [msgs, setMsgs] = useState<Msg[]>([])
+  const [text, setText] = useState('')
+  const [thinking, setThinking] = useState(false)
+  const sending = useRef(false)
+  const saves = useRef(new Set<string>())
+  const [voiceStage, setVoiceStage] = useState<'starting' | 'recording' | 'transcribing' | null>(null)
+  const voiceAbort = useRef<AbortController | null>(null)
+  const stopRecording = useRef<(() => void) | null>(null)
+  useEffect(() => () => voiceAbort.current?.abort(), [])
+  const [edit, setEdit] = useState<AnyRecord | null>(null)
+  const records = useVault((s) => s.records)
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs, thinking])
+  const sent = useRef(false)
+  useEffect(() => { if (initial && !sent.current) { sent.current = true; send(initial) } }, [initial]) // eslint-disable-line
+
+  const send = async (t = text) => {
+    if (!t.trim() || sending.current) return
+    sending.current = true
+    setText('')
+    const history = msgs.map((m) => ({ role: m.role, text: m.text }))
+    setMsgs((m) => [...m, { role: 'user', text: t }])
+    setThinking(true)
+    try {
+      const r = await ask(t, Object.values(records), history)
+      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, usedModel: r.usedModel, usedHelper: r.usedHelper, savedIdx: [] }])
+    } catch (e) { toastErr(e) } finally { sending.current = false; setThinking(false) }
+  }
+  const confirm = async (mi: number, pi: number, p: Proposal) => {
+    const key = `${mi}/${pi}`
+    if (saves.current.has(key)) return
+    saves.current.add(key)
+    try {
+      await useVault.getState().save(blank(p.type, p.fields))
+      setMsgs((m) => m.map((x, i) => i === mi ? { ...x, savedIdx: [...(x.savedIdx ?? []), pi] } : x))
+      toast(`${TYPE_LABEL[p.type]} saved`)
+    } catch (e) { saves.current.delete(key); toastErr(e) }
+  }
+  const voice = async () => {
+    if (voiceAbort.current) { stopRecording.current?.(); return }
+    const controller = new AbortController()
+    voiceAbort.current = controller
+    setVoiceStage('starting')
+    try {
+      const transcript = await listen({
+        signal: controller.signal,
+        onRecording: (stop) => { stopRecording.current = stop; setVoiceStage('recording') },
+        onTranscribing: () => { stopRecording.current = null; setVoiceStage('transcribing') },
+      })
+      if (transcript && useVault.getState().status === 'unlocked') setText(transcript)
+    } catch (error) {
+      if (!controller.signal.aborted) toastErr(error)
+    } finally {
+      voiceAbort.current = null
+      stopRecording.current = null
+      if (!controller.signal.aborted) setVoiceStage(null)
+    }
+  }
+
+  return <div className="flex h-full flex-col">
+    <div className="flex-1 space-y-3 overflow-y-auto pb-3">
+      {!msgs.length && <div className="mx-auto grid max-w-sm gap-3 py-8">
+        <div className="text-lg font-semibold">Aaj kya karna hai?</div>
+        <div className="flex flex-wrap gap-2">
+          {['Naya note', 'Kharcha add karo', 'Task reschedule', 'Aaj ka plan'].map((label, index) => <Btn key={label} variant="soft" onClick={() => setText(['Note: ', '₹', 'Move ', 'Aaj kya karna hai?'][index])}>{label}</Btn>)}
+        </div>
+      </div>}
+      {msgs.map((m, mi) => <div key={mi} className={cx('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
+        <div className={cx('max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm', m.role === 'user' ? 'bg-orange-400 text-neutral-950' : 'bg-neutral-900')}>
+          {m.text}
+          {m.role === 'assistant' && <div className="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m.usedModel || m.usedHelper ? <><Cpu size={10} />{m.usedHelper ? 'Laptop helper · local' : 'Gemma · offline'}</> : <><Sparkles size={10} />offline rules</>}</div>}
+          {m.taskPlan && <TaskChangeCard plan={m.taskPlan} />}
+          {m.proposals?.map((p, pi) => <Card key={pi} className="mt-2 bg-neutral-950">
+            <div className="text-xs text-neutral-500">{TYPE_LABEL[p.type]}</div>
+            <div className="font-medium">{String(p.fields.title ?? p.fields.name ?? '')}</div>
+            {p.type === 'task'
+              ? typeof p.fields.due === 'number'
+                ? <div className="mt-1 text-sm font-medium text-orange-300">
+                  Reminder at <time dateTime={new Date(p.fields.due).toISOString()}>{fmtWhen(p.fields.due)}</time>
+                  {p.fields.repeat !== 'none' && ` (${p.fields.repeat})`}
+                </div>
+                : <div className="text-xs text-red-400">No time found. No reminder will be set.</div>
+              : <div className="mt-1 text-xs text-neutral-400">{proposalDetails(p)}</div>}
+            {m.savedIdx?.includes(pi) ? <div className="mt-2 text-xs text-orange-400">✓ Saved</div> :
+              <div className="mt-2 flex gap-2"><Btn className="px-3 py-1.5" onClick={() => confirm(mi, pi, p)}><Check size={14} className="mr-1 inline" />Save</Btn>
+                <Btn variant="soft" className="px-3 py-1.5" onClick={() => setEdit(blank(p.type, p.fields))}>Edit</Btn></div>}
+          </Card>)}
+        </div></div>)}
+      {thinking && <div className="text-sm text-neutral-500">Thinking…</div>}
+      {voiceStage && <div className="text-sm text-neutral-300" role="status">
+        {voiceStage === 'transcribing' ? 'Offline speech samajh raha hai…' : 'Hindi ya English mix mein bolo…'}
+      </div>}
+      <div ref={end} />
+    </div>
+    <div className="safe-b flex gap-2 border-t border-neutral-900 pt-2">
+      <input aria-label="Message Ember" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && send()} placeholder="Type ya bolo…" className="min-w-0 flex-1 rounded-xl border border-neutral-800 bg-neutral-900 px-3 outline-none focus:border-orange-500" />
+      <Btn variant="soft" disabled={thinking || voiceStage === 'starting' || voiceStage === 'transcribing'} onClick={voice} aria-label={voiceStage === 'recording' ? 'Stop recording' : 'Voice'}>{voiceStage === 'recording' ? <Square size={16} /> : <Mic size={18} />}</Btn>
+      <Btn onClick={() => send()} disabled={thinking || !text.trim()} aria-label="Send"><Send size={18} /></Btn>
+    </div>
+    {onClose && null}
+    <Editor rec={edit} onClose={() => setEdit(null)} />
+  </div>
+}
+
+function proposalDetails(p: Proposal) {
+  if (p.type === 'note') return String(p.fields.body ?? '')
+  if (p.type === 'item') return String(p.fields.place || 'Add the place before saving')
+  return p.summary
+}
+
+function TaskChangeCard({ plan }: { plan: TaskPlan }) {
+  const [chosen, setChosen] = useState(plan.choices.length === 1 ? plan.choices[0] : undefined)
+  const [applied, setApplied] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  if (!chosen) return <Card className="mt-2 space-y-2 bg-neutral-950">
+    {plan.choices.map((task) => <Btn key={task.id} variant="soft" className="block w-full text-left" onClick={() => setChosen(task)}>
+      {task.title} · {task.due ? fmtWhen(task.due) : 'No date'}
+    </Btn>)}
+  </Card>
+  return <Card className="mt-2 bg-neutral-950">
+    <div className="font-medium">{chosen.title}</div>
+    <div className="mt-1 text-sm text-neutral-400">{plan.change.kind === 'reschedule'
+      ? `${chosen.due ? fmtWhen(chosen.due) : 'No date'} → ${fmtWhen(plan.change.due)}`
+      : chosen.repeat !== 'none' && chosen.due ? 'Complete this occurrence and keep the repeat' : 'Mark as done'}</div>
+    {applied ? <div className="mt-2 text-xs text-orange-300" role="status">✓ Change saved</div> : <div className="mt-3 flex flex-wrap gap-2">
+      <Btn disabled={busy} onClick={async () => {
+        if (pending.current) return
+        pending.current = true
+        setBusy(true)
+        try { await applyTaskChange(chosen, plan.change); setApplied(true) }
+        catch (error) { toastErr(error) }
+        finally { pending.current = false; setBusy(false) }
+      }}>Confirm change</Btn>
+      {plan.choices.length > 1 && <Btn variant="ghost" disabled={busy} onClick={() => setChosen(undefined)}>Choose another</Btn>}
+    </div>}
+  </Card>
+}

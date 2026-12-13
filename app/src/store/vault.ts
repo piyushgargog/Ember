@@ -1,0 +1,161 @@
+import { create } from 'zustand'
+import { db, getMeta, setMeta, deviceId, type VV } from '../db/db'
+import { S, b64, rand, sealJSON, openJSON, type Box } from '../crypto/core'
+import type { AnyRecord } from '../types'
+
+export interface Settings {
+  anthropicKey?: string
+  googleEmail?: string
+  morningTime: string
+  nightTime: string
+  calendarId?: string
+  calSyncToken?: string
+  calLastPush?: number
+  lastDriveSync?: number
+  lastBackup?: number
+  lastSummary?: Record<string, string> // 'morning'|'night' -> date
+  smsLastRead?: number
+  smsUnread?: { id: string; address: string; body: string; date: number }[] // bank SMS our parsers couldn't read
+}
+const DEFAULT_SETTINGS: Settings = { morningTime: '08:00', nightTime: '21:30' }
+
+// The data key only ever lives in this module variable, never in React state or storage.
+let DK: Uint8Array | null = null
+let openAttempt = 0
+export const dataKey = () => { if (!DK) throw new Error('Locked'); return DK }
+
+export const newId = () => S().to_hex(rand(12))
+const TRASH_DAYS = 30
+
+interface VaultState {
+  status: 'loading' | 'new' | 'locked' | 'unlocked'
+  records: Record<string, AnyRecord>
+  settings: Settings
+  init: () => Promise<void>
+  openWith: (dk: Uint8Array) => Promise<void>
+  lock: () => void
+  save: (r: AnyRecord, opts?: { silent?: boolean; expectedUpdatedAt?: number }) => Promise<void>
+  trash: (id: string) => Promise<void>
+  restore: (id: string) => Promise<void>
+  purge: (id: string) => Promise<void>
+  updateSettings: (p: Partial<Settings>) => Promise<void>
+}
+
+type Listener = (r: AnyRecord) => void
+const listeners = new Set<Listener>()
+export function onRecordSaved(listener: Listener) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+export const useVault = create<VaultState>((set, get) => ({
+  status: 'loading',
+  records: {},
+  settings: DEFAULT_SETTINGS,
+
+  init: async () => {
+    const header = await getMeta('header')
+    set({ status: header ? 'locked' : 'new' })
+  },
+
+  openWith: async (dk) => {
+    const attempt = ++openAttempt
+    if (DK && DK !== dk) S().memzero(DK)
+    DK = dk
+    const rows = await db.records.toArray()
+    if (attempt !== openAttempt) return
+    const records: Record<string, AnyRecord> = {}
+    const now = Date.now()
+    for (const row of rows) {
+      if (attempt !== openAttempt) return
+      try {
+        const r = openJSON<AnyRecord & { purged?: boolean }>(dk, row.box, 'rec/' + row.id)
+        if (r.purged) continue
+        if (r.deletedAt && now - r.deletedAt > TRASH_DAYS * 864e5) {
+          await writeTombstone(row.id, dk, 'attachments' in r ? r.attachments.map((a) => a.id) : [])
+          continue
+        }
+        records[r.id] = r
+      } catch { console.warn('Could not decrypt record', row.id) }
+    }
+    const sbox = await getMeta<Box>('settings')
+    if (attempt !== openAttempt) return
+    const settings = sbox ? { ...DEFAULT_SETTINGS, ...openJSON<Settings>(dk, sbox, 'settings') } : DEFAULT_SETTINGS
+    set({ records, settings, status: 'unlocked' })
+  },
+
+  lock: () => {
+    openAttempt++
+    if (DK) S().memzero(DK)
+    DK = null
+    set({ records: {}, settings: DEFAULT_SETTINGS, status: 'locked' })
+  },
+
+  save: async (r, opts) => {
+    const key = dataKey()
+    const rec = { ...r, updatedAt: opts?.silent ? r.updatedAt : Math.max(Date.now(), r.updatedAt + 1) } as AnyRecord
+    await writeRow(rec, key, [], opts?.expectedUpdatedAt)
+    if (key !== DK) return
+    set({ records: { ...get().records, [rec.id]: rec } })
+    if (!opts?.silent) listeners.forEach((l) => l(rec))
+  },
+  trash: async (id) => { const r = get().records[id]; if (r) await get().save({ ...r, deletedAt: Date.now() }) },
+  restore: async (id) => { const r = get().records[id]; if (r) await get().save({ ...r, deletedAt: undefined }) },
+  purge: async (id) => {
+    const key = dataKey()
+    const r = get().records[id]
+    await writeTombstone(id, key, r && 'attachments' in r ? r.attachments.map((a) => a.id) : [])
+    if (key !== DK) return
+    const { [id]: _gone, ...rest } = get().records
+    void _gone
+    set({ records: rest })
+    if (r) listeners.forEach((listener) => listener(r))
+  },
+  updateSettings: async (p) => {
+    const key = dataKey()
+    const settings = { ...get().settings, ...p }
+    await setMeta('settings', sealJSON(key, settings, 'settings'))
+    if (key === DK) set({ settings })
+  },
+}))
+
+/** Every local write bumps this device's counter in the record's version vector. */
+async function writeRow(rec: AnyRecord | { id: string; purged: true; updatedAt: number }, key: Uint8Array, attachments: string[] = [], expectedUpdatedAt?: number) {
+  const me = await deviceId()
+  await db.transaction('rw', db.records, db.files, async () => {
+    const cur = await db.records.get(rec.id)
+    if (key !== DK) throw new Error('Vault locked before saving')
+    if (expectedUpdatedAt !== undefined && cur?.updatedAt !== expectedUpdatedAt) throw new Error('Task change ho gaya. Current version ke liye dobara pucho.')
+    const vv: VV = { ...(cur?.vv ?? {}) }
+    vv[me] = (vv[me] ?? 0) + 1
+    await db.records.put({ id: rec.id, box: sealJSON(key, rec, 'rec/' + rec.id), updatedAt: rec.updatedAt, vv })
+    if (attachments.length) await db.files.bulkDelete(attachments)
+  })
+}
+/** Permanent delete leaves an encrypted tombstone so other devices delete it too (instead of bringing it back). */
+async function writeTombstone(id: string, key: Uint8Array, attachments: string[]) {
+  await writeRow({ id, purged: true, updatedAt: Date.now() }, key, attachments)
+}
+
+/** Live (non-trashed) records of a type. */
+export function live<T extends AnyRecord['type']>(records: Record<string, AnyRecord>, type: T) {
+  return Object.values(records).filter((r) => r.type === type && !r.deletedAt) as Extract<AnyRecord, { type: T }>[]
+}
+
+// ---------- Encrypted attachments ----------
+export async function saveFile(blob: Blob): Promise<{ id: string; name: string; mime: string; size: number }> {
+  const id = newId()
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  const n = rand(24)
+  const c = S().crypto_aead_xchacha20poly1305_ietf_encrypt(bytes, S().from_string('file/' + id), null, n, dataKey())
+  await db.files.put({ id, box: { n: b64(n), c: b64(c) }, updatedAt: Date.now() })
+  return { id, name: (blob as File).name || 'file', mime: blob.type || 'application/octet-stream', size: blob.size }
+}
+export async function loadFile(id: string, mime: string): Promise<Blob | null> {
+  const row = await db.files.get(id)
+  if (!row) return null
+  const s = S()
+  const p = s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, s.from_base64(row.box.c, s.base64_variants.ORIGINAL),
+    s.from_string('file/' + id), s.from_base64(row.box.n, s.base64_variants.ORIGINAL), dataKey())
+  return new Blob([p.slice().buffer as ArrayBuffer], { type: mime })
+}

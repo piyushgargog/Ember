@@ -1,0 +1,52 @@
+// Bridge to the on-device LLM (Gemma via LiteRT-LM) implemented natively in
+// android/app/src/main/java/.../GemmaPlugin.kt. On the web, Gemma runs in the browser (webllm.ts).
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+import { webEnsureLoaded, webGenerate } from './webllm'
+
+export interface ModelStatus { available: boolean; loaded: boolean; modelPath?: string; sizeBytes?: number; backend?: string }
+interface GemmaPlugin {
+  status(): Promise<ModelStatus>
+  download(o: { url: string; fileName: string; token?: string }): Promise<{ path: string }>
+  pickModel(): Promise<{ path: string }>
+  deleteModel(): Promise<void>
+  load(o: { path: string; backend: 'cpu' | 'gpu' }): Promise<{ backend: string }>
+  generate(o: { system: string; prompt: string; maxTokens?: number }): Promise<{ text: string }>
+  cancel(): Promise<void>
+  addListener(event: 'downloadProgress', cb: (p: { received: number; total: number }) => void): Promise<PluginListenerHandle>
+  addListener(event: 'token', cb: (p: { text: string }) => void): Promise<PluginListenerHandle>
+}
+
+export const Gemma = registerPlugin<GemmaPlugin>('Gemma')
+export const isNative = () => Capacitor.isNativePlatform()
+
+export const MODELS = [
+  { id: 'gemma-4-e2b', label: 'Gemma 4 E2B (recommended, ~2.6 GB)', fileName: 'gemma-4-E2B-it.litertlm',
+    url: 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm' },
+  { id: 'gemma-4-e4b', label: 'Gemma 4 E4B (smarter, slower, ~3.7 GB)', fileName: 'gemma-4-E4B-it.litertlm',
+    url: 'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm' },
+]
+
+let loading: Promise<boolean> | null = null
+export async function ensureLoaded(): Promise<boolean> {
+  if (!isNative()) return webEnsureLoaded()
+  if (loading) return loading
+  loading = (async () => {
+    try {
+      const s = await Gemma.status()
+      if (s.loaded) return true
+      if (!s.available || !s.modelPath) return false
+      try { await Gemma.load({ path: s.modelPath, backend: 'gpu' }) }
+      catch { await Gemma.load({ path: s.modelPath, backend: 'cpu' }) }
+      return true
+    } catch (e) { console.warn('LLM load failed', e); return false }
+    finally { loading = null }
+  })()
+  return loading
+}
+
+export async function llm(system: string, prompt: string, maxTokens = 512): Promise<string | null> {
+  if (!(await ensureLoaded())) return null
+  if (!isNative()) return webGenerate(system, prompt)
+  const r = await Gemma.generate({ system, prompt, maxTokens })
+  return r.text
+}

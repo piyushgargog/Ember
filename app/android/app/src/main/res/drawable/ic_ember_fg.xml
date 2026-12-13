@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- soft glow -->
+    <path android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="62" android:gradientRadius="26"
+                android:startColor="#55FF6A1A" android:endColor="#00FF6A1A"/>
+        </aapt:attr>
+    </path>
+    <!-- outer flame -->
+    <path android:pathData="M54,28C59.5,37 71,44.5 71,60.5C71,72 63.5,80.5 54,80.5C44.5,80.5 37,72 37,60.5C37,53 40.5,48 44.5,44.5C44.5,51 47.5,55 51.5,56C48.5,46.5 50.5,36 54,28Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="80" android:endX="54" android:endY="28"
+                android:startColor="#FFE5390B" android:centerColor="#FFFF7A1A" android:endColor="#FFFFC24B"/>
+        </aapt:attr>
+    </path>
+    <!-- inner core -->
+    <path android:pathData="M54,51C57.8,56.5 62.5,60.5 62.5,67C62.5,72.8 58.6,76.5 54,76.5C49.4,76.5 45.5,72.8 45.5,67C45.5,62 49.5,57 54,51Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="76" android:endX="54" android:endY="51"
+                android:startColor="#FFFFD27A" android:endColor="#FFFFF4D6"/>
+        </aapt:attr>
+    </path>
+</vector>

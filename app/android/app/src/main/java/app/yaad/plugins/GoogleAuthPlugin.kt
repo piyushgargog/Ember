@@ -1,0 +1,84 @@
+package app.yaad.plugins
+
+import android.app.Activity
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
+
+/** Google OAuth access token for Drive appData + Calendar via Play Services AuthorizationClient. */
+@CapacitorPlugin(name = "GoogleAuth")
+class GoogleAuthPlugin : Plugin() {
+    private var pending: PluginCall? = null
+    private lateinit var launcher: ActivityResultLauncher<IntentSenderRequest>
+
+    override fun load() {
+        launcher = activity.activityResultRegistry.register("yaad_google_auth", ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            val call = pending ?: return@register
+            pending = null
+            onAuth(call, result)
+        }
+    }
+    @PluginMethod
+    fun authorize(call: PluginCall) {
+        val scopes = call.getArray("scopes").toList<String>().map { Scope(it) }
+        val req = AuthorizationRequest.builder().setRequestedScopes(scopes).build()
+        Identity.getAuthorizationClient(activity).authorize(req)
+            .addOnSuccessListener { r: AuthorizationResult ->
+                if (r.hasResolution()) {
+                    if (call.getBoolean("interactive", true) == false) {
+                        call.reject("Google sign-in needed")
+                        return@addOnSuccessListener
+                    }
+                    val sender = IntentSenderRequest.Builder(r.pendingIntent!!.intentSender).build()
+                    pending = call
+                    launcher.launch(sender)
+                } else call.resolve(JSObject().put("accessToken", r.accessToken))
+            }
+            .addOnFailureListener { e -> call.reject("Google sign-in failed: ${e.message}") }
+    }
+
+    private fun onAuth(call: PluginCall, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) return call.reject("Google sign-in cancelled")
+        try {
+            val r = Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(result.data)
+            call.resolve(JSObject().put("accessToken", r.accessToken))
+        } catch (e: Exception) { call.reject("Google sign-in failed: ${e.message}") }
+    }
+
+    @PluginMethod
+    fun enableBackgroundDrive(call: PluginCall) {
+        val account = call.getString("account")
+        if (account.isNullOrBlank() || account.length > 254 || !account.contains('@')) {
+            call.reject("Connect a Google account first")
+            return
+        }
+        try {
+            DriveBackground.configure(context, account)
+            call.resolve()
+        } catch (_: Exception) { call.reject("Could not schedule background Drive sync") }
+    }
+
+    @PluginMethod
+    fun readBackgroundDriveFile(call: PluginCall) {
+        val account = call.getString("account")
+        val id = call.getString("id")
+        val modified = call.getString("modified")
+        if (account == null || account != DriveBackground.account(context) || id == null || modified == null || !DriveBackground.valid(id, modified)) {
+            call.resolve()
+            return
+        }
+        val file = DriveBackground.cacheFile(context, account, id, modified)
+        val body = runCatching { file.readText() }.getOrNull()
+        call.resolve(if (body == null) JSObject() else JSObject().put("body", body))
+    }
+}

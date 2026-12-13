@@ -1,0 +1,223 @@
+// The assistant: the app finds the right data first, the small on-device model
+// only understands the request and phrases the answer. Everything stays on the phone.
+import type { AnyRecord, Bill, Expense, ImpDate, Item, Med, Note, Task } from '../types'
+import { explicitNote, parseQuick, fmtWhen, type Proposal } from '../lib/parse'
+import { dateOccurrence, dayKey } from '../lib/actions'
+import { llm } from './engine'
+import { planTaskChange, type TaskPlan } from './taskCommands'
+import { splitCapture } from './localHelper'
+
+export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; usedHelper?: boolean; taskPlan?: TaskPlan }
+
+const QUESTION = /\?|^\s*(kya|kab|kaha|kahan|kitna|kitne|kitni|kaun|kaunsa|konsa|kaise|kyu|kyun|batao|bata|dikhao|show|list|what|when|where|how|which|who|summary)\b/i
+const REMINDER_REQUEST = /\b(?:remind me|set (?:a )?reminder|yaad (?:dilana|dilao|dila dena|dila do))\b/i
+
+// ---------- retrieval ----------
+const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2)
+const STOP = new Set(['kya', 'hai', 'kab', 'kaha', 'kahan', 'mera', 'meri', 'mere', 'the', 'tha', 'thi', 'and', 'kitna', 'batao', 'what', 'where', 'when'])
+
+function recordText(r: AnyRecord): string {
+  switch (r.type) {
+    case 'task': return `${r.title} ${r.notes ?? ''}`
+    case 'note': return `${r.title} ${r.body} ${r.tags.join(' ')} ${r.checklist.map((c) => c.text).join(' ')}`
+    case 'bill': return `${r.title} bill ${r.notes ?? ''}`
+    case 'date': return `${r.title} ${r.kind} ${r.notes ?? ''}`
+    case 'item': return `${r.title} ${r.place} ${r.notes ?? ''}`
+    case 'expense': return `${r.title} ${r.category} ${r.person ?? ''} ${r.kind}`
+    case 'med': return `${r.name} medicine dawai ${r.notes ?? ''}`
+    case 'vault': return `${r.title} ${r.kind}` // never password/number
+  }
+}
+
+export function describe(r: AnyRecord): string {
+  switch (r.type) {
+    case 'task': return `Task: ${r.title}${r.due ? `, due ${fmtWhen(r.due)}` : ''}${r.done ? ' (done)' : ''}${r.repeat !== 'none' ? `, repeats ${r.repeat}` : ''}`
+    case 'note': return `Note: ${r.title} — ${r.body.slice(0, 200)}${r.checklist.length ? ` [checklist: ${r.checklist.map((c) => (c.done ? '✓' : '○') + c.text).join(', ')}]` : ''}`
+    case 'bill': return `Bill: ${r.title}${r.amount ? ` ₹${r.amount}` : ''}, due ${fmtWhen(r.due)}, ${r.repeat}`
+    case 'date': return `${r.kind}: ${r.title} on ${new Date(dateOccurrence(r)).toDateString()}`
+    case 'item': return `Item "${r.title}" is kept at: ${r.place}${r.notes ? ` (${r.notes})` : ''}`
+    case 'expense': return `${r.kind} ₹${r.amount} ${r.title} on ${new Date(r.at).toDateString()}${r.person ? ` (${r.person}${r.settled ? ', settled' : ''})` : ''}`
+    case 'med': return `Medicine ${r.name}${r.dose ? ' ' + r.dose : ''} at ${r.times.join(', ')}${r.active ? '' : ' (stopped)'}`
+    case 'vault': return `Vault entry "${r.title}" (${r.kind}) exists — open the Vault to see details`
+  }
+}
+
+export function search(records: AnyRecord[], q: string, limit = 12): AnyRecord[] {
+  const qw = words(q).filter((w) => !STOP.has(w))
+  if (!qw.length) return []
+  const scored = records.filter((r) => !r.deletedAt && !r.secret).map((r) => { // secret items never reach the AI
+    const t = recordText(r).toLowerCase()
+    let s = 0
+    for (const w of qw) if (t.includes(w)) s += w.length > 4 ? 2 : 1
+    return { r, s }
+  }).filter((x) => x.s > 0)
+  return scored.sort((a, b) => b.s - a.s || b.r.updatedAt - a.r.updatedAt).slice(0, limit).map((x) => x.r)
+}
+
+/** Search box in the app (not the AI): includes your secret items, and matches short words like "gm". */
+export function searchForUser(records: AnyRecord[], q: string, limit = 30): AnyRecord[] {
+  const parts = q.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!parts.length) return []
+  return records.filter((r) => !r.deletedAt && parts.every((p) => recordText(r).toLowerCase().includes(p)))
+    .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
+}
+
+// ---------- facts (deterministic, used for summaries and money questions) ----------
+export function facts(records: AnyRecord[], now = Date.now()) {
+  const live = records.filter((r) => !r.deletedAt && !r.secret)
+  const sod = new Date(now); sod.setHours(0, 0, 0, 0)
+  const eod = sod.getTime() + 864e5
+  const tasks = live.filter((r): r is Task => r.type === 'task' && !r.done)
+  const overdue = tasks.filter((t) => t.due && t.due < sod.getTime())
+  const today = tasks.filter((t) => t.due && t.due >= sod.getTime() && t.due < eod)
+  const tomorrow = tasks.filter((t) => t.due && t.due >= eod && t.due < eod + 864e5)
+  const bills = live.filter((r): r is Bill => r.type === 'bill' && r.remindDaysBefore >= 0 && r.due < now + 7 * 864e5).sort((a, b) => a.due - b.due)
+  const dates = live.filter((r): r is ImpDate => r.type === 'date').filter((d) => dateOccurrence(d) < now + 7 * 864e5)
+  const meds = live.filter((r): r is Med => r.type === 'med' && r.active)
+  const k = dayKey(new Date(now))
+  const medsMissed = meds.flatMap((m) => m.times.filter((t) => `${k} ${t}` <= `${k} ${new Date(now).toTimeString().slice(0, 5)}` && !m.taken[`${k} ${t}`]).map((t) => `${m.name} ${t}`))
+  const monthStart = new Date(sod.getFullYear(), sod.getMonth(), 1).getTime()
+  const exps = live.filter((r): r is Expense => r.type === 'expense')
+  const monthSpent = exps.filter((e) => e.kind === 'spent' && e.at >= monthStart).reduce((s, e) => s + e.amount, 0)
+  const todaySpent = exps.filter((e) => e.kind === 'spent' && e.at >= sod.getTime()).reduce((s, e) => s + e.amount, 0)
+  const byCat: Record<string, number> = {}
+  for (const e of exps) if (e.kind === 'spent' && e.at >= monthStart) byCat[e.category] = (byCat[e.category] ?? 0) + e.amount
+  const lentOpen = exps.filter((e) => e.kind === 'lent' && !e.settled)
+  const borrowedOpen = exps.filter((e) => e.kind === 'borrowed' && !e.settled)
+  return { overdue, today, tomorrow, bills, dates, meds, medsMissed, monthSpent, todaySpent, byCat, lentOpen, borrowedOpen }
+}
+
+export function factsText(f: ReturnType<typeof facts>) {
+  const L: string[] = []
+  if (f.overdue.length) L.push(`Overdue tasks: ${f.overdue.map((t) => t.title).join('; ')}`)
+  L.push(f.today.length ? `Today's tasks: ${f.today.map((t) => `${t.title} (${new Date(t.due!).toTimeString().slice(0, 5)})`).join('; ')}` : 'No tasks today')
+  if (f.tomorrow.length) L.push(`Tomorrow: ${f.tomorrow.map((t) => t.title).join('; ')}`)
+  if (f.bills.length) L.push(`Bills due this week: ${f.bills.map((b) => `${b.title}${b.amount ? ' ₹' + b.amount : ''} on ${new Date(b.due).toDateString()}`).join('; ')}`)
+  if (f.dates.length) L.push(`Coming up: ${f.dates.map((d) => `${d.title} (${d.kind}) ${new Date(dateOccurrence(d)).toDateString()}`).join('; ')}`)
+  if (f.medsMissed.length) L.push(`Medicines not marked taken today: ${f.medsMissed.join('; ')}`)
+  L.push(`Spent today ₹${f.todaySpent}, this month ₹${f.monthSpent}${Object.keys(f.byCat).length ? ' (' + Object.entries(f.byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${c} ₹${v}`).join(', ') + ')' : ''}`)
+  if (f.lentOpen.length) L.push(`Money others owe you: ${f.lentOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
+  if (f.borrowedOpen.length) L.push(`You owe: ${f.borrowedOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
+  return L.join('\n')
+}
+
+// ---------- prompts ----------
+const SYSTEM = `You are "Ember", a personal assistant inside the user's private life-tracker app.
+The user forgets things easily. Reply in short, friendly Hinglish (Hindi in Latin script mixed with English).
+Use ONLY the DATA given. If the answer is not in DATA, say you couldn't find it. Never invent dates, amounts or places.
+When the user wants to add/remember/remind something, reply with JSON only, no other text:
+{"reply":"<short Hinglish confirmation>","add":[{"type":"task|bill|note|item|expense|med|date","text":"<the item in the user's words incl. time/amount>"}]}
+Otherwise reply with JSON only: {"reply":"<answer>","add":[]}`
+
+function extractJson(s: string): { reply?: string; add?: { type?: string; text?: string }[] } | null {
+  const a = s.indexOf('{'), b = s.lastIndexOf('}')
+  if (a < 0 || b <= a) return null
+  try { return JSON.parse(s.slice(a, b + 1)) } catch { return null }
+}
+
+export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = []): Promise<AssistantReply> {
+  const now = new Date()
+  const isQ = QUESTION.test(input)
+  if (!isQ && !explicitNote(input)) {
+    const batch = await splitCapture(input)
+    if (batch && batch.parts.every((part) => !QUESTION.test(part) && !planTaskChange(part, records, now))) {
+      return { text: 'Items check karke save karo.', proposals: batch.parts.map((part) => parseQuick(part, now)), usedModel: false, usedHelper: batch.usedModel }
+    }
+  }
+  const plan = isQ ? undefined : planTaskChange(input, records, now)
+  if (typeof plan === 'string') return { text: plan, proposals: [], usedModel: false }
+  if (plan) return { text: plan.choices.length > 1 ? 'Ek se zyada tasks mile. Sahi task choose karo.' : 'Change check karke confirm karo.', proposals: [], usedModel: false, taskPlan: plan }
+  const note = explicitNote(input)
+  if (note) return { text: 'Note ka preview ready hai.', proposals: [note], usedModel: false }
+  // Preserve the user's amounts, dates and wording for structured non-task captures.
+  const original = isQ ? undefined : parseQuick(input, now)
+  if (original && original.type !== 'task') return { text: 'Details check karke save karo.', proposals: [original], usedModel: false }
+  const hits = search(records, input)
+  const f = facts(records)
+  const data = [factsText(f), ...hits.map(describe)].join('\n')
+  const convo = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Ember'}: ${m.text}`).join('\n')
+  const prompt = `Today is ${now.toString().slice(0, 21)}.\nDATA:\n${data}\n\n${convo ? 'Recent chat:\n' + convo + '\n\n' : ''}User: ${input}`
+
+  try {
+    const out = await llm(SYSTEM, prompt)
+    if (out) {
+      const j = extractJson(out)
+      if (j) {
+        // The model decides WHAT to add; our deterministic parser turns it into exact fields.
+        const proposals = (isQ || !Array.isArray(j.add) ? [] : j.add).filter((entry) => typeof entry?.text === 'string' && entry.text.trim()).slice(0, 8).map((entry) => parseQuick(entry.text!, now))
+        if (!proposals.length && !isQ && REMINDER_REQUEST.test(input)) {
+          const original = parseQuick(input, now)
+          if (original.type === 'task' && typeof original.fields.due === 'number') {
+            return { text: `Samjha: ${original.summary}. Save karu?`, proposals: [original], usedModel: false }
+          }
+        }
+        // A single missing time can be recovered from the original request.
+        // With several proposals we can't tell which task the time belongs to.
+        const task = proposals.length === 1 ? proposals[0] : undefined
+        if (task?.type === 'task' && !task.fields.due) {
+          const original = parseQuick(input, now)
+          if (original.type === 'task' && typeof original.fields.due === 'number') {
+            task.fields.due = original.fields.due
+            task.fields.remind = true
+            const repeat = task.fields.repeat
+            task.summary = `Task — remind ${fmtWhen(original.fields.due)}${repeat !== 'none' ? ` (${repeat})` : ''}`
+          }
+        }
+        return { text: typeof j.reply === 'string' ? j.reply : '', proposals, usedModel: true }
+      }
+      return { text: out.trim(), proposals: isQ ? [] : [parseQuick(input, now)], usedModel: true }
+    }
+  } catch (e) { console.warn('LLM failed, using rules', e) }
+
+  // ---- Offline rules fallback (web, or model not downloaded) ----
+  if (!isQ) {
+    const p = parseQuick(input, now)
+    return { text: `Samjha: ${p.summary}. Save karu?`, proposals: [p], usedModel: false }
+  }
+  return { text: ruleAnswer(input, hits, f), proposals: [], usedModel: false }
+}
+
+function ruleAnswer(q: string, hits: AnyRecord[], f: ReturnType<typeof facts>): string {
+  const s = q.toLowerCase()
+  if (/kaha|kahan|where|rakha|rakhi/.test(s)) {
+    const items = hits.filter((r): r is Item => r.type === 'item')
+    if (items.length) return items.map((i) => `📍 ${i.title}: ${i.place}`).join('\n')
+  }
+  if (/kharch|spent|spend|paisa|paise|money|kitna/.test(s)) {
+    return `Aaj ₹${f.todaySpent}, is mahine ₹${f.monthSpent} kharch hue.` + (Object.keys(f.byCat).length ? '\n' + Object.entries(f.byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `• ${c}: ₹${v}`).join('\n') : '')
+  }
+  if (/udhaar|udhar|owe|lena|dena/.test(s)) {
+    const a = f.lentOpen.map((e) => `• ${e.person} se lene hai ₹${e.amount}`), b = f.borrowedOpen.map((e) => `• ${e.person} ko dene hai ₹${e.amount}`)
+    return [...a, ...b].join('\n') || 'Koi udhaar pending nahi hai.'
+  }
+  if (/bill|due|bharna/.test(s)) return f.bills.length ? f.bills.map((b) => `• ${b.title}${b.amount ? ' ₹' + b.amount : ''} — ${fmtWhen(b.due)}`).join('\n') : 'Is hafte koi bill due nahi.'
+  if (/aaj|today|summary|kya karna/.test(s)) return summaryText(f, 'morning')
+  if (hits.length) return hits.slice(0, 6).map((r) => '• ' + describe(r)).join('\n')
+  return 'Kuch nahi mila. Thoda alag shabdon me pucho, ya Search use karo.'
+}
+
+export function summaryText(f: ReturnType<typeof facts>, when: 'morning' | 'night'): string {
+  const L: string[] = [when === 'morning' ? '☀️ Good morning! Aaj ka plan:' : '🌙 Aaj ka hisaab:']
+  if (f.overdue.length) L.push(`⚠️ Pending: ${f.overdue.map((t) => t.title).join(', ')}`)
+  if (when === 'morning') L.push(f.today.length ? `📝 Aaj: ${f.today.map((t) => t.title).join(', ')}` : '📝 Aaj koi task nahi')
+  else L.push(f.tomorrow.length ? `📅 Kal: ${f.tomorrow.map((t) => t.title).join(', ')}` : '📅 Kal ke liye kuch nahi')
+  if (f.bills.length) L.push(`💸 Bills: ${f.bills.slice(0, 3).map((b) => `${b.title} (${new Date(b.due).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})`).join(', ')}`)
+  if (f.dates.length) L.push(`🎂 ${f.dates.map((d) => d.title).join(', ')}`)
+  if (f.medsMissed.length) L.push(`💊 Dawai baaki: ${f.medsMissed.join(', ')}`)
+  L.push(`💰 Aaj ₹${f.todaySpent} · Mahina ₹${f.monthSpent}`)
+  return L.join('\n')
+}
+
+export async function smartSummary(records: AnyRecord[], when: 'morning' | 'night'): Promise<string> {
+  const f = facts(records)
+  const base = summaryText(f, when)
+  try {
+    const out = await llm(
+      'You write a very short, warm Hinglish daily brief (max 6 lines, with emojis) from the DATA. Do not invent anything.',
+      `${when === 'morning' ? 'Morning plan' : 'Night review: what happened today, what is pending, what is tomorrow'}.\nDATA:\n${factsText(f)}`, 300)
+    if (out) return out.trim()
+  } catch { /* fall back */ }
+  return base
+}
+
+export type { Note }
