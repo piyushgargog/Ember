@@ -14,7 +14,7 @@ cargo check --locked -p ember-app --target wasm32-unknown-unknown
 
 For the compatibility client in `app/`, install the WebAssembly binding generator with `cargo install --locked wasm-bindgen-cli --version 0.2.130`. Then use `npm ci`, `npm test` and `npm run build` as usual. For an existing Android checkout with an Android SDK and locally managed signing file, run `npm run android` and Gradle `assembleRelease -PemberKeystoreProperties=<absolute-path>`. The candidate retains the existing app ID and on-device cache paths.
 
-For the browser preview, install [Dioxus CLI 0.7](https://github.com/DioxusLabs/dioxus/releases) and run `dx serve --platform web` in `rust/app`. The current screen opens an Ember backup locally using its Recovery Code. It displays authenticated records and leaves the source file intact.
+For the browser preview, install [Dioxus CLI 0.7](https://github.com/DioxusLabs/dioxus/releases) and run `dx serve --platform web` in `rust/app`. Open a synthetic vault in the existing client and serve the preview at the same test origin to exercise IndexedDB and the vault's registered passkey. The preview reads the original encrypted records in a read-only transaction and opens them locally after the master password and passkey check. It also opens backups using the Recovery Code.
 
 The shared UI targets Android through [Dioxus Mobile](https://dioxuslabs.com/learn/0.7/guides/platforms/mobile/). It requires a JDK, the Android SDK and NDK, and the `aarch64-linux-android` Rust target. Run `dx build --platform android --target aarch64-linux-android --no-default-features --features mobile` from `rust/app` for an ARM64 phone. Use a separate test app ID until upgrade and read access to existing local vaults have been verified.
 

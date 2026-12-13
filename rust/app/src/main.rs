@@ -4,12 +4,54 @@ use dioxus::prelude::*;
 use ember_vault::backup::{BackupRecord, read_backup};
 use zeroize::Zeroizing;
 
+#[cfg(target_arch = "wasm32")]
+mod existing;
+
 fn main() {
     dioxus::launch(App);
 }
 
 #[component]
 fn App() -> Element {
+    rsx! {
+        document::Title { "Ember" }
+        document::Link { rel: "stylesheet", href: asset!("/assets/ember.css") }
+        main {
+            p { class: "wordmark", "Ember" }
+            VaultChooser {}
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[component]
+fn VaultChooser() -> Element {
+    let mut existing_vault = use_signal(|| true);
+    rsx! {
+        nav { aria_label: "Vault source",
+            button {
+                aria_pressed: *existing_vault.read(),
+                onclick: move |_| existing_vault.set(true),
+                "This browser"
+            }
+            button {
+                aria_pressed: !*existing_vault.read(),
+                onclick: move |_| existing_vault.set(false),
+                "Encrypted backup"
+            }
+        }
+        if *existing_vault.read() { existing::ExistingVault {} } else { BackupViewer {} }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[component]
+fn VaultChooser() -> Element {
+    rsx! { BackupViewer {} }
+}
+
+#[component]
+fn BackupViewer() -> Element {
     let mut backup = use_signal(|| None::<Vec<u8>>);
     let mut filename = use_signal(String::new);
     let mut recovery = use_signal(|| Zeroizing::new(String::new()));
@@ -18,11 +60,8 @@ fn App() -> Element {
     let mut reading = use_signal(|| false);
 
     rsx! {
-        document::Title { "Ember" }
-        document::Link { rel: "stylesheet", href: asset!("/assets/ember.css") }
-        main {
+        div {
             header {
-                p { class: "wordmark", "Ember" }
                 h1 { "Open an encrypted backup" }
                 p { "View the records on this device using your Recovery Code." }
             }
@@ -33,17 +72,7 @@ fn App() -> Element {
                     "Lock backup"
                 }
                 section { aria_label: "Backup records",
-                    if let Some(items) = records.read().as_ref() {
-                        if items.is_empty() { p { "This backup has no active records." } }
-                        for item in items {
-                            article { key: "{item.id}",
-                                p { class: "kind", "{item.kind}" }
-                                h2 { if !item.title.is_empty() { "{item.title}" } else if !item.name.is_empty() { "{item.name}" } else { "Untitled" } }
-                                if !item.body.is_empty() { p { class: "record-content", "{item.body}" } }
-                                if !item.notes.is_empty() { p { class: "record-content", "{item.notes}" } }
-                            }
-                        }
-                    }
+                    RecordList { records }
                 }
             } else {
                 form {
@@ -91,6 +120,23 @@ fn App() -> Element {
                         if *reading.read() { "Reading…" } else { "Unlock backup" }
                     }
                     if !error.read().is_empty() { p { role: "alert", "{error}" } }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn RecordList(records: Signal<Option<Vec<BackupRecord>>>) -> Element {
+    rsx! {
+        if let Some(items) = records.read().as_ref() {
+            if items.is_empty() { p { "There are no active records." } }
+            for item in items {
+                article { key: "{item.id}",
+                    p { class: "kind", "{item.kind}" }
+                    h2 { if !item.title.is_empty() { "{item.title}" } else if !item.name.is_empty() { "{item.name}" } else { "Untitled" } }
+                    if !item.body.is_empty() { p { class: "record-content", "{item.body}" } }
+                    if !item.notes.is_empty() { p { class: "record-content", "{item.notes}" } }
                 }
             }
         }

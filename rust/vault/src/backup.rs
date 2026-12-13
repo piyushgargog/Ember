@@ -35,14 +35,15 @@ struct Row {
     box_: Sealed,
 }
 
-fn decode_recovery(code: &str) -> Result<Zeroizing<[u8; 32]>, VaultError> {
+pub fn decode_secret_key(code: &str) -> Result<Zeroizing<[u8; 20]>, VaultError> {
+    decode_code(code, "SK")
+}
+
+fn decode_code<const N: usize>(code: &str, prefix: &str) -> Result<Zeroizing<[u8; N]>, VaultError> {
     const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let upper = Zeroizing::new(code.trim().to_ascii_uppercase());
-    let clean = upper
-        .strip_prefix("RC-")
-        .or_else(|| upper.strip_prefix("RC"))
-        .unwrap_or(&upper);
-    let mut bytes = Zeroizing::new([0; 32]);
+    let clean = upper.strip_prefix(prefix).unwrap_or(&upper);
+    let mut bytes = Zeroizing::new([0; N]);
     let mut bits = 0;
     let mut acc = 0u16;
     let mut index = 0;
@@ -72,7 +73,7 @@ fn decode_recovery(code: &str) -> Result<Zeroizing<[u8; 32]>, VaultError> {
             index += 1;
         }
     }
-    if index != bytes.len() || count != 52 || acc & ((1 << bits) - 1) != 0 {
+    if index != bytes.len() || count != (N * 8).div_ceil(5) || acc & ((1 << bits) - 1) != 0 {
         return Err(VaultError::InvalidEncoding);
     }
     Ok(bytes)
@@ -106,7 +107,7 @@ pub fn read_backup(bytes: &[u8], recovery_code: &str) -> Result<Vec<BackupRecord
     let data: Value = serde_json::from_slice(bytes).map_err(|_| VaultError::InvalidEncoding)?;
     let header: Header =
         serde_json::from_value(data["header"].clone()).map_err(|_| VaultError::InvalidHeader)?;
-    let code = decode_recovery(recovery_code)?;
+    let code = decode_code(recovery_code, "RC")?;
     let key = recover(&header, &code)?;
     match data["format"].as_str() {
         Some("ember-backup-v2") => authenticate(&data, &key)?,
@@ -116,10 +117,15 @@ pub fn read_backup(bytes: &[u8], recovery_code: &str) -> Result<Vec<BackupRecord
     let rows = data["records"]
         .as_array()
         .ok_or(VaultError::InvalidHeader)?;
+    read_records(rows, &key)
+}
+
+/// Read existing encrypted records using an already authenticated vault key.
+pub fn read_records(rows: &[Value], key: &DataKey) -> Result<Vec<BackupRecord>, VaultError> {
     let mut records = Vec::with_capacity(rows.len());
     for value in rows {
         let row = Row::deserialize(value).map_err(|_| VaultError::InvalidHeader)?;
-        let clear = open(&key, &row.box_, &format!("rec/{}", row.id))?;
+        let clear = open(key, &row.box_, &format!("rec/{}", row.id))?;
         let record: BackupRecord =
             serde_json::from_slice(&clear).map_err(|_| VaultError::InvalidEncoding)?;
         if record.id != row.id {
