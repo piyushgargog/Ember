@@ -1,4 +1,5 @@
-import { S, rand } from '../crypto/core'
+import { rand } from '../crypto/core'
+import { b64url, hash } from '../crypto/rust'
 import type { Task } from '../types'
 
 const encoder = new TextEncoder()
@@ -15,7 +16,7 @@ export interface PushBinding { relay: string; route: string; sender: string }
 export interface DriveWake { v: 2; updatedAt: number }
 
 export function reminderPushKey(dataKey: Uint8Array) {
-  return S().crypto_generichash(32, DOMAIN, dataKey)
+  return hash(32, DOMAIN, dataKey)
 }
 
 export function taskToPush(task: Task): PushReminder {
@@ -29,10 +30,7 @@ export function taskToPush(task: Task): PushReminder {
   }
 }
 
-export function pushBase64(bytes: Uint8Array) {
-  const sodium = S()
-  return sodium.to_base64(bytes, sodium.base64_variants.URLSAFE_NO_PADDING)
-}
+export const pushBase64 = b64url
 
 export async function encryptReminderPush(key: Uint8Array, reminder: PushReminder | DriveWake) {
   const nonce = new Uint8Array(rand(12))

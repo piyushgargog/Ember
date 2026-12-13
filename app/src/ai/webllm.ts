@@ -3,7 +3,8 @@
 // storage (OPFS). Prompts and answers never leave the computer.
 import type { LlmInference } from '@mediapipe/tasks-genai'
 import { create } from 'zustand'
-import { ready, S } from '../crypto/core'
+import { ready } from '../crypto/core'
+import { hex, Sha256Stream } from '../crypto/rust'
 import { saveOrShare } from '../lib/files'
 
 export const WEB_MODELS = [
@@ -85,13 +86,12 @@ async function installWebModel(model: typeof WEB_MODELS[number], source: () => P
       const handle = await dir.getFileHandle(model.fileName, { create: true })
       if (replace || (await handle.getFile()).size !== model.bytes) {
         await ready()
-        const sodium = S()
         const reader = (await source()).getReader()
         const out = await handle.createWritable().catch(async (error) => {
           await reader.cancel().catch(() => null)
           throw error
         })
-        let digest: ReturnType<typeof sodium.crypto_hash_sha256_init> | undefined = sodium.crypto_hash_sha256_init()
+        const digest = new Sha256Stream()
         let received = 0
         let lastUpdate = -Infinity
         try {
@@ -100,14 +100,13 @@ async function installWebModel(model: typeof WEB_MODELS[number], source: () => P
             if (done) break
             received += value.length
             if (received > model.bytes) throw new Error('Unexpected model download size.')
-            sodium.crypto_hash_sha256_update(digest!, value)
+            digest.update(value)
             await out.write(value.slice())
             const now = performance.now()
             if (now - lastUpdate >= 250) { progress(received); lastUpdate = now }
           }
           if (received !== model.bytes) throw new Error('Download incomplete. Try again.')
-          const checksum = sodium.to_hex(sodium.crypto_hash_sha256_final(digest!))
-          digest = undefined
+          const checksum = hex(digest.finish())
           if (checksum !== model.sha256) throw new Error('The file does not match the published Gemma model.')
           progress(received)
           await out.close()
@@ -116,7 +115,7 @@ async function installWebModel(model: typeof WEB_MODELS[number], source: () => P
           await out.abort().catch(() => null)
           throw error
         } finally {
-          if (digest !== undefined) sodium.crypto_hash_sha256_final(digest)
+          digest.free()
         }
       }
       await webUnload()

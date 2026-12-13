@@ -1,4 +1,5 @@
-import { b64, deriveKEK, open, pinKey, rand, S, seal, unb64, type Box, type VaultHeader } from '../crypto/core'
+import { b64, deriveKEK, open, pinKey, rand, seal, unb64, type Box, type VaultHeader } from '../crypto/core'
+import { equalBytes } from '../crypto/rust'
 import { db, delMeta, getMeta, setMeta } from '../db/db'
 
 const META = 'browserUnlock'
@@ -44,7 +45,7 @@ export async function enrollBrowserUnlock(header: VaultHeader, dk: Uint8Array, p
       await setMeta(META, { deviceKey, iv, body, vaultSalt: header.salt, recoveryBox: header.recovery.c, attempts: 0 } satisfies Enrollment)
       await delMeta('pin')
     })
-  } finally { S().memzero(kek); S().memzero(factor); S().memzero(deviceSecret) }
+  } finally { kek.fill(0); factor.fill(0); deviceSecret.fill(0) }
 }
 
 export async function openBrowserUnlock(header: VaultHeader, password: string, devicePassphrase: string, secretKey: Uint8Array) {
@@ -65,14 +66,14 @@ async function attemptBrowserUnlock(header: VaultHeader, password: string, devic
     const kek = deriveKEK(password, secretKey, deviceSecret, unb64(salt), header.kdf)
     try {
       dk = open(kek, wrapped, 'dk/browser')
-    } finally { S().memzero(kek); S().memzero(deviceFactor); S().memzero(deviceSecret) }
+    } finally { kek.fill(0); deviceFactor.fill(0); deviceSecret.fill(0) }
   } catch { /* Account for failure against the current enrollment below. */ }
   try {
     const attempts = await db.transaction('rw', db.meta, async () => {
       const local = await getMeta<VaultHeader>('header')
       const current = await enrollmentFor(header)
       if (!current || local?.salt !== header.salt || local.recovery.c !== header.recovery.c
-        || !S().memcmp(current.iv, enrollment.iv)) {
+        || !equalBytes(current.iv, enrollment.iv)) {
         throw new Error('Local unlock changed. Use your passkey to unlock.')
       }
       const attempts = dk ? 0 : current.attempts + 1
@@ -84,7 +85,7 @@ async function attemptBrowserUnlock(header: VaultHeader, password: string, devic
     if (attempts >= MAX_ATTEMPTS) throw new Error('Local unlock was removed after 5 failed attempts. Use your passkey to unlock.')
     throw new Error(`Local unlock failed. ${MAX_ATTEMPTS - attempts} attempts left.`)
   } catch (error) {
-    if (dk) S().memzero(dk)
+    dk?.fill(0)
     throw error
   }
 }

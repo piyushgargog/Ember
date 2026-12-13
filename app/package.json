@@ -4,12 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "predev": "npm run copy-wasm",
+    "predev": "npm run build-vault && npm run copy-wasm",
     "dev": "vite",
+    "pretest": "npm run build-vault",
     "test": "vitest run --configLoader runner",
-    "build": "npm run copy-wasm && tsc -b && vite build",
+    "build": "npm run build-vault && npm run copy-wasm && tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "build-vault": "node scripts/build-vault.mjs",
     "copy-wasm": "node scripts/copy-wasm.mjs",
     "android": "npm run build && node scripts/copy-wasm.mjs --android && npx cap sync android"
   },
@@ -27,7 +29,6 @@
     "@mediapipe/tasks-genai": "^0.10.30",
     "chrono-node": "^2.10.3",
     "dexie": "^4.4.7",
-    "libsodium-wrappers-sumo": "^0.8.4",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -37,7 +38,6 @@
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/libsodium-wrappers-sumo": "^0.7.8",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

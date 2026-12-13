@@ -23,6 +23,25 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: app/package-lock.json
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Install the pinned WebAssembly binding generator
+        shell: pwsh
+        run: |
+          $version = '0.2.130'
+          if ($IsWindows) {
+            $target = 'x86_64-pc-windows-msvc'
+            $sha256 = '844d23f1b56097549b936dd2e0d561fadebc1e8c9e985d5068b6b919654104ad'
+          } else {
+            $target = 'x86_64-unknown-linux-musl'
+            $sha256 = '9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f'
+          }
+          $name = "wasm-bindgen-$version-$target"
+          $archive = Join-Path $env:RUNNER_TEMP "$name.tar.gz"
+          Invoke-WebRequest "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$name.tar.gz" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $sha256) { throw 'wasm-bindgen archive checksum mismatch' }
+          tar -xf $archive -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP $name)
       - run: npm ci
       - run: npm test
       - run: npm run build

@@ -1,6 +1,7 @@
 // Reminder engine. Computes alerts from records; nags every 15 min until Done/Snooze.
 // Web: in-page loop + Notification API. Android: pre-schedules exact local notifications.
 import { Capacitor } from '@capacitor/core'
+import { planAlarms, reminderId } from '../crypto/rust'
 import type { AnyRecord, Bill, ImpDate, Med, Task } from '../types'
 import { dateOccurrence, dayKey, completeTask, payBill, ackDate, takeMed, snooze } from './actions'
 import { useVault, onRecordSaved } from '../store/vault'
@@ -8,9 +9,7 @@ import { protectPushedAlarms, recentlyPushedTasks } from '../sync/reminderPush'
 
 export const NAG_MIN = 15
 const NAG_COUNT = 8 // keep nagging ~2 hours on Android while app is closed
-const NAG_FAR = 2 // reminders more than 3 days out get fewer repeats, to stay under Android's alarm limit
 const WINDOW_DAYS = 10 // the vault is locked in the background, so we can only pre-schedule this far
-const MAX_SCHEDULED = 450
 const CATCH_UP_MS = 5 * 60_000
 const DAY = 864e5
 import { getMeta, setMeta } from '../db/db'
@@ -98,8 +97,8 @@ export function startWebReminderLoop(onDue: (alerts: Alert[]) => void) {
 }
 
 // ---------------- Android native scheduling ----------------
-function hashId(s: string) { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h) % 1_999_999_000 }
-const nagId = (key: string, k: number) => hashId(key + ':' + k)
+const hashId = reminderId
+const nagId = (key: string, k: number) => reminderId(key + ':' + k)
 type AlertRef = Pick<Alert, 'key' | 'recId' | 'slot'>
 const alertRef = ({ key, recId, slot }: AlertRef): AlertRef => ({ key, recId, slot })
 
@@ -123,26 +122,18 @@ export async function rescheduleNative(incoming?: ReadonlySet<string>) {
     const protectedIds = await protectPushedAlarms(useVault.getState().records)
     if (useVault.getState().status !== 'unlocked') return
     const toCancel = pending.notifications.filter((n) => !protectedIds.has(n.id)).map((n) => ({ id: n.id }))
-    if (toCancel.length) await LocalNotifications.cancel({ notifications: toCancel })
     const now = Date.now()
     const alerts = alertsFor(Object.values(useVault.getState().records), now - DAY, now + WINDOW_DAYS * DAY)
     type N = { id: number; title: string; body: string; schedule: { at: Date; allowWhileIdle: boolean }; channelId: string; actionTypeId?: string; extra?: unknown }
-    const notifications: N[] = []
-    for (const a of alerts) {
-      const count = a.at - now > 3 * DAY ? NAG_FAR : NAG_COUNT
-      for (let k = 0; k < count; k++) {
-        const at = a.at + k * NAG_MIN * 60000
-        const id = nagId(a.key, k)
-        if (at <= now || protectedIds.has(id)) continue
-        notifications.push({
-          id, title: REMINDER_TITLE, body: REMINDER_BODY,
-          schedule: { at: new Date(at), allowWhileIdle: true }, channelId: 'reminders', actionTypeId: 'ALERT',
-          extra: { alert: alertRef(a) },
-        })
-      }
-    }
-    notifications.sort((x, y) => x.schedule.at.getTime() - y.schedule.at.getTime())
-    notifications.splice(MAX_SCHEDULED)
+    const plan = JSON.parse(planAlarms(
+      JSON.stringify(alerts.map(({ key, at }) => ({ key, at }))), Uint32Array.from(protectedIds), now,
+    )) as { source: number; id: number; at: number }[]
+    const notifications: N[] = plan.map(({ source, id, at }) => ({
+      id, title: REMINDER_TITLE, body: REMINDER_BODY,
+      schedule: { at: new Date(at), allowWhileIdle: true }, channelId: 'reminders', actionTypeId: 'ALERT',
+      extra: { alert: alertRef(alerts[source]) },
+    }))
+    if (toCancel.length) await LocalNotifications.cancel({ notifications: toCancel })
     // Nudge before the pre-scheduled window runs out (reminders can't be planned while locked).
     notifications.push({ id: 1_999_999_999, title: 'Ember', body: 'Open Ember once so your reminders keep coming.', schedule: { at: new Date(now + (WINDOW_DAYS - 1) * DAY), allowWhileIdle: true }, channelId: 'reminders' })
     // Prompt for the brief without persisting a copy of it in Android notifications.

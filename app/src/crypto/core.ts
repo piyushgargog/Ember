@@ -1,20 +1,12 @@
-// Core E2E crypto. Everything is encrypted on-device with libsodium.
+// The Rust vault engine preserves the existing on-device encrypted wire format.
 // - Argon2id(password) + Secret Key + Passkey PRF  -> KEK  -> wraps random data key
 // - Records: XChaCha20-Poly1305 with the data key, record id as associated data
-import _sodium from 'libsodium-wrappers-sumo'
+import { b64, unb64, rand, utf8, decodeText, decryptBytes, encryptBytes, initVaultCrypto, passkeyKek, pinKek, randomUniform, recoveryKek } from './rust'
 
-let sodium: typeof _sodium
 export async function ready() {
-  await _sodium.ready
-  sodium = _sodium
-  return sodium
+  initVaultCrypto()
 }
-export const S = () => sodium
-
-export const b64 = (u: Uint8Array) => sodium.to_base64(u, sodium.base64_variants.ORIGINAL)
-export const unb64 = (s: string) => sodium.from_base64(s, sodium.base64_variants.ORIGINAL)
-export const rand = (n: number) => sodium.randombytes_buf(n)
-export const utf8 = (s: string) => sodium.from_string(s)
+export { b64, rand, unb64, utf8 }
 
 // ---------- Crockford base32 for human-readable keys ----------
 const ALPH = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -50,42 +42,37 @@ export const parseRecovery = (s: string) => fromB32(s.replace(/^RC-?/i, ''), 32)
 export interface Box { n: string; c: string }
 export function seal(key: Uint8Array, plain: Uint8Array, ad: string): Box {
   const n = rand(24)
-  const c = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, utf8(ad), null, n, key)
+  const c = encryptBytes(key, n, plain, ad)
   return { n: b64(n), c: b64(c) }
 }
 export function open(key: Uint8Array, box: Box, ad: string): Uint8Array {
-  return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, unb64(box.c), utf8(ad), unb64(box.n), key)
+  return decryptBytes(key, unb64(box.n), unb64(box.c), ad)
 }
-export const sealJSON = (key: Uint8Array, v: unknown, ad: string) => seal(key, utf8(JSON.stringify(v)), ad)
+export function sealJSON(key: Uint8Array, value: unknown, ad: string) {
+  const bytes = utf8(JSON.stringify(value))
+  try { return seal(key, bytes, ad) } finally { bytes.fill(0) }
+}
 export function openJSON<T>(key: Uint8Array, box: Box, ad: string): T {
   const bytes = open(key, box, ad)
-  try { return JSON.parse(sodium.to_string(bytes)) } finally { sodium.memzero(bytes) }
+  try { return JSON.parse(decodeText(bytes)) } finally { bytes.fill(0) }
 }
 
 // ---------- Key derivation ----------
 export interface KdfParams { ops: number; mem: number }
 export const DEFAULT_KDF: KdfParams = { ops: 3, mem: 256 * 1024 * 1024 }
 
-export function argon(secret: string, salt: Uint8Array, kdf: KdfParams): Uint8Array {
+function validateKdf(kdf: KdfParams) {
   if (!kdf || !Number.isSafeInteger(kdf.ops) || kdf.ops < 1 || kdf.ops > 6
     || !Number.isSafeInteger(kdf.mem) || kdf.mem < 1024 * 1024 || kdf.mem > DEFAULT_KDF.mem) {
     throw new Error('Unsupported vault key derivation parameters')
   }
-  return sodium.crypto_pwhash(32, secret, salt, kdf.ops, kdf.mem, sodium.crypto_pwhash_ALG_ARGON2ID13)
 }
-
-function ctxKey(label: string) { return sodium.crypto_generichash(32, utf8(label), null) }
 
 /** Combine all three factors into the key-encryption key. Any one wrong -> different key. */
 export function deriveKEK(password: string, secretKey: Uint8Array, prf: Uint8Array, salt: Uint8Array, kdf: KdfParams) {
-  const pw = argon(password, salt, kdf)
-  const mix = new Uint8Array(pw.length + secretKey.length + prf.length)
-  mix.set(pw); mix.set(secretKey, pw.length); mix.set(prf, pw.length + secretKey.length)
-  const kek = sodium.crypto_generichash(32, mix, ctxKey('tracker/kek/v1'))
-  sodium.memzero(pw); sodium.memzero(mix)
-  return kek
+  validateKdf(kdf)
+  return passkeyKek(password, secretKey, prf, salt, kdf.ops, kdf.mem)
 }
-export const recoveryKEK = (rc: Uint8Array) => sodium.crypto_generichash(32, rc, ctxKey('tracker/recovery/v1'))
 
 // ---------- Vault header (synced; contains only wrapped keys) ----------
 export interface PasskeyEntry { credId: string; prfSalt: string; label: string; wrapped: Box; addedAt: number }
@@ -101,18 +88,22 @@ export interface VaultHeader {
 export function wrapForPasskey(dk: Uint8Array, password: string, secretKey: Uint8Array, prf: Uint8Array,
   salt: Uint8Array, kdf: KdfParams, credId: string, prfSalt: string, label: string): PasskeyEntry {
   const kek = deriveKEK(password, secretKey, prf, salt, kdf)
-  const wrapped = seal(kek, dk, 'dk/' + credId)
-  sodium.memzero(kek)
-  return { credId, prfSalt, label, wrapped, addedAt: Date.now() }
+  try {
+    const wrapped = seal(kek, dk, 'dk/' + credId)
+    return { credId, prfSalt, label, wrapped, addedAt: Date.now() }
+  } finally { kek.fill(0) }
 }
 
 export function createVault(o: { password: string; prf: Uint8Array; credId: string; prfSalt: string; label: string; kdf?: KdfParams }) {
   const kdf = o.kdf ?? DEFAULT_KDF
   const dk = rand(32), secretKey = rand(20), recovery = rand(32), salt = rand(16)
   const entry = wrapForPasskey(dk, o.password, secretKey, o.prf, salt, kdf, o.credId, o.prfSalt, o.label)
+  const recoveryKey = recoveryKek(recovery)
+  let recoveryBox: Box
+  try { recoveryBox = seal(recoveryKey, dk, 'dk/recovery') } finally { recoveryKey.fill(0) }
   const header: VaultHeader = {
     v: 1, salt: b64(salt), kdf, passkeys: [entry],
-    recovery: seal(recoveryKEK(recovery), dk, 'dk/recovery'), createdAt: Date.now(),
+    recovery: recoveryBox, createdAt: Date.now(),
   }
   return { header, dk, secretKey, recovery }
 }
@@ -123,12 +114,19 @@ export function unlockWithFactors(h: VaultHeader, password: string, secretKey: U
   const kek = deriveKEK(password, secretKey, prf, unb64(h.salt), h.kdf)
   try { return open(kek, e.wrapped, 'dk/' + credId) }
   catch { throw new Error('Wrong password, Secret Key or passkey') }
-  finally { sodium.memzero(kek) }
+  finally { kek.fill(0) }
 }
 
 export function unlockWithRecovery(h: VaultHeader, code: string) {
-  try { return open(recoveryKEK(parseRecovery(code)), h.recovery, 'dk/recovery') }
+  let raw: Uint8Array | undefined
+  let key: Uint8Array | undefined
+  try {
+    raw = parseRecovery(code)
+    key = recoveryKek(raw)
+    return open(key, h.recovery, 'dk/recovery')
+  }
   catch { throw new Error('Wrong recovery code') }
+  finally { raw?.fill(0); key?.fill(0) }
 }
 
 /** Replace all passkey wraps (after recovery / password change). Same data key, new factors. */
@@ -142,17 +140,14 @@ export function rewrap(h: VaultHeader, dk: Uint8Array, password: string, secretK
 // ---------- Quick unlock (PIN, device-local only, never synced) ----------
 export const PIN_KDF: KdfParams = { ops: 3, mem: 64 * 1024 * 1024 }
 export function pinKey(pin: string, salt: Uint8Array, deviceSecret: Uint8Array, kdf = PIN_KDF) {
-  const p = argon(pin, salt, kdf)
-  const mix = new Uint8Array(64); mix.set(p); mix.set(deviceSecret, 32)
-  const k = sodium.crypto_generichash(32, mix, ctxKey('tracker/pin/v1'))
-  sodium.memzero(p); sodium.memzero(mix)
-  return k
+  validateKdf(kdf)
+  return pinKek(pin, deviceSecret, salt, kdf.ops, kdf.mem)
 }
 
 // ---------- Password generator ----------
 export function generatePassword(len = 20, symbols = true) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789' + (symbols ? '!@#$%^&*-_=+?' : '')
   let out = ''
-  for (let i = 0; i < len; i++) out += chars[sodium.randombytes_uniform(chars.length)]
+  for (let i = 0; i < len; i++) out += chars[randomUniform(chars.length)]
   return out
 }

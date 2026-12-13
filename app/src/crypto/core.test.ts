@@ -1,13 +1,21 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
   ready, rand, createVault, unlockWithFactors, unlockWithRecovery, rewrap, sealJSON, openJSON,
-  formatSecretKey, parseSecretKey, formatRecovery, parseRecovery, pinKey, type KdfParams,
+  formatSecretKey, parseSecretKey, formatRecovery, parseRecovery, pinKey, unb64, type KdfParams, type VaultHeader,
 } from './core'
+import legacy from '../../../rust/vault/tests/fixtures/libsodium-v1.json'
 
 const FAST: KdfParams = { ops: 1, mem: 8 * 1024 * 1024 }
 beforeAll(async () => { await ready() })
 
 describe('vault', () => {
+  it('opens a header and record produced by the previous client', () => {
+    const header = legacy.header as VaultHeader
+    const key = unlockWithFactors(header, legacy.password, unb64(legacy.secretKey), 'synthetic', unb64(legacy.prf))
+    expect(key).toEqual(unb64(legacy.dataKey))
+    expect(openJSON(key, legacy.record, 'rec/example')).toEqual(JSON.parse(legacy.recordText))
+    expect(unlockWithRecovery(header, formatRecovery(unb64(legacy.recoveryCode)))).toEqual(key)
+  })
   it('unlocks only with all three correct factors', () => {
     const prf = rand(32)
     const { header, dk, secretKey } = createVault({ password: 'correct horse battery', prf, credId: 'c1', prfSalt: 's', label: 'x', kdf: FAST })

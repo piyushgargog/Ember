@@ -1,0 +1,62 @@
+import wasm from '../generated/ember_vault_bytes.js'
+import {
+  initSync, auth_tag, blake2b, constant_time_equal, decode_base64, decrypt_bytes,
+  encode_base64, encrypt_bytes, random_bytes, random_uniform, Sha256Stream,
+  passkey_kek, pin_kek, recovery_kek, compare_sync_versions, merge_sync_versions,
+  plan_android_alarms, reminder_id, parse_model_reply,
+} from '../generated/ember_vault.js'
+
+const encoder = new TextEncoder()
+const decoder = new TextDecoder('utf-8', { fatal: true })
+let initialized = false
+
+export function initVaultCrypto() {
+  if (initialized) return
+  const binary = atob(wasm)
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
+  initSync({ module: bytes })
+  initialized = true
+}
+
+export const utf8 = (value: string) => encoder.encode(value)
+export const decodeText = (value: Uint8Array) => decoder.decode(value)
+export const b64 = (value: Uint8Array) => encode_base64(value, false)
+export const unb64 = (value: string) => decode_base64(value, false)
+export const b64url = (value: Uint8Array) => encode_base64(value, true)
+export const hex = (value: Uint8Array) => Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('')
+export const rand = random_bytes
+export const randomUniform = random_uniform
+export const equalBytes = constant_time_equal
+
+export const hash = (size: 12 | 16 | 32, bytes: Uint8Array | string, key: Uint8Array = new Uint8Array()) =>
+  blake2b(size, typeof bytes === 'string' ? utf8(bytes) : bytes, key)
+
+export const authTag = (key: Uint8Array, bytes: Uint8Array) => auth_tag(key, bytes)
+export const encryptBytes = (key: Uint8Array, nonce: Uint8Array, bytes: Uint8Array, ad: string) =>
+  encrypt_bytes(key, nonce, bytes, utf8(ad))
+export const decryptBytes = (key: Uint8Array, nonce: Uint8Array, bytes: Uint8Array, ad: string) =>
+  decrypt_bytes(key, nonce, bytes, utf8(ad))
+
+export function passkeyKek(password: string, secret: Uint8Array, prf: Uint8Array, salt: Uint8Array, ops: number, mem: number) {
+  const bytes = utf8(password)
+  try { return passkey_kek(bytes, secret, prf, salt, ops, mem) } finally { bytes.fill(0) }
+}
+
+export function pinKek(pin: string, factor: Uint8Array, salt: Uint8Array, ops: number, mem: number) {
+  const bytes = utf8(pin)
+  try { return pin_kek(bytes, factor, salt, ops, mem) } finally { bytes.fill(0) }
+}
+
+export const recoveryKek = recovery_kek
+export const compareVersions = compare_sync_versions
+export const mergeVersions = merge_sync_versions
+export const planAlarms = plan_android_alarms
+export const reminderId = reminder_id
+export function parseModelReply(output: string): { reply: string; proposals: string[] } | null {
+  const bytes = utf8(output)
+  try {
+    const result = parse_model_reply(bytes)
+    return result ? JSON.parse(result) : null
+  } finally { bytes.fill(0) }
+}
+export { Sha256Stream }

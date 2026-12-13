@@ -4,9 +4,11 @@ Ember is a private life organizer for web and Android. Capture tasks, notes, exp
 
 ## Start on the web
 
-Install a recent Node.js release, then run these commands from the repository root.
+Install recent Node.js and Rust releases. From the repository root, set up the WebAssembly toolchain and start Ember.
 
 ```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-bindgen-cli --version 0.2.130
 cd app
 npm ci
 npm run dev

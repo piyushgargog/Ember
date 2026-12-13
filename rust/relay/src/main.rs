@@ -532,6 +532,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Invalid HTTPS redirect URI".into());
     }
     let origin = HeaderValue::from_str(&parsed.origin().ascii_serialization())?;
+    let mut origins = vec![origin];
+    if let Ok(native) = env::var("EMBER_RELAY_ANDROID_ORIGIN") {
+        if native != "https://localhost" {
+            return Err(
+                "Android relay origin must be https://localhost for the installed client".into(),
+            );
+        }
+        origins.push(HeaderValue::from_static("https://localhost"));
+    }
     let firebase = required("EMBER_FIREBASE_PROJECT")?;
     let activation_hash = required("EMBER_ACTIVATION_SHA256")?;
     if !(5..=30).contains(&firebase.len())
@@ -580,7 +589,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(DefaultBodyLimit::max(5000))
         .layer(
             CorsLayer::new()
-                .allow_origin(origin)
+                .allow_origin(origins)
                 .allow_methods([Method::GET, Method::POST])
                 .allow_headers([header::CONTENT_TYPE]),
         )

@@ -1,11 +1,13 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { openJSON, rand, S, sealJSON, type Box } from '../crypto/core'
+import { openJSON, rand, sealJSON, type Box } from '../crypto/core'
+import { hex } from '../crypto/rust'
 import { delMeta, getMeta, setMeta } from '../db/db'
 import { dataKey } from '../store/vault'
 import type { AnyRecord } from '../types'
 import { readReminderPushBinding, writeReminderPushBinding } from './drive'
 import { signedIn } from './google'
 import { hasBackgroundDrive } from './driveOAuth'
+import { defaultRelay, isAppsScriptRelay, trustedRelay } from './relayEndpoint'
 import { encryptReminderPush, pushBase64, reminderPushKey, taskToPush, type DriveWake, type PushBinding, type PushReminder } from './pushCrypto'
 
 interface NativeReminderPush {
@@ -19,15 +21,16 @@ interface NativeReminderPush {
 const NativePush = registerPlugin<NativeReminderPush>('ReminderPush')
 const PAIRED = 'reminderPushPaired'
 const CACHED_ROUTE = 'browserReminderPushBinding'
-export const DEFAULT_REMINDER_RELAY = import.meta.env.VITE_EMBER_PUSH_RELAY as string | undefined
-const RELAY = /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/
+export const DEFAULT_REMINDER_RELAY = defaultRelay
 
 async function relayPost(relay: string, message: object) {
-  if (!RELAY.test(relay)) throw new Error('Enter the HTTPS deployment URL for the Ember reminder relay.')
-  const response = await fetch(relay, {
+  const endpoint = trustedRelay(relay)
+  if (!endpoint) throw new Error('Use the configured Ember relay or an Apps Script deployment URL.')
+  const response = await fetch(endpoint, {
     method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
     body: JSON.stringify(message), credentials: 'omit', referrerPolicy: 'no-referrer',
     signal: AbortSignal.timeout(12_000),
+    redirect: isAppsScriptRelay(endpoint) ? 'follow' : 'error',
   })
   if (!response.ok) throw new Error('The reminder relay is unreachable.')
   const result = await response.json() as { ok?: boolean; error?: string }
@@ -36,8 +39,8 @@ async function relayPost(relay: string, message: object) {
 
 export async function pairReminderPush(relay: string, activation: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(activation)) throw new Error('Enter the Ember relay pairing code.')
-  if (!RELAY.test(relay)) throw new Error('The relay URL must be the Ember Apps Script deployment URL.')
-  const route = S().to_hex(rand(16))
+  if (!trustedRelay(relay)) throw new Error('Use the configured Ember relay or an Apps Script deployment URL.')
+  const route = hex(rand(16))
   const sender = pushBase64(rand(32))
   const { token } = await NativePush.token()
   await relayPost(relay, { action: 'register', activation, route, sender, token })

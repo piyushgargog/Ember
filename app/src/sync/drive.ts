@@ -7,7 +7,8 @@
 // random name, so Google sees neither record ids, counts, dates nor which device wrote it.
 // Records carry version vectors; independent edits on two devices keep both versions.
 import { Capacitor } from '@capacitor/core'
-import { S, sealJSON, openJSON, type Box, type VaultHeader } from '../crypto/core'
+import { rand, sealJSON, openJSON, type Box, type VaultHeader } from '../crypto/core'
+import { hash, hex } from '../crypto/rust'
 import { db, delMeta, deviceId, getMeta, setMeta, type EncFile, type EncRow } from '../db/db'
 import { dataKey, useVault } from '../store/vault'
 import { androidDriveOutbox, cachedBackgroundDriveFile, enableBackgroundDrive, getToken, gfetch, signedInEmail } from './google'
@@ -62,7 +63,7 @@ async function upload(name: string, body: string, existingId?: string, createId?
 
 const pad = (s: string) => s + ' '.repeat(Math.ceil((s.length + 1) / PAD) * PAD - s.length)
 const seal = (p: Payload) => pad(JSON.stringify(sealJSON(dataKey(), p, AD)))
-const randomName = () => S().to_hex(S().randombytes_buf(16)) + '.bin'
+const randomName = () => hex(rand(16)) + '.bin'
 
 async function loadMine(): Promise<Mine> {
   return (await getMeta<Mine>('driveMine')) ?? { batchIds: [], seq: 0, pushed: {}, filesPushedAt: 0 }
@@ -176,8 +177,7 @@ async function finishBatch(batch: PendingBatch, publishing = false) {
 }
 
 async function pushFile() {
-  const sodium = S()
-  const name = 'ember-push-' + sodium.to_hex(sodium.crypto_generichash(16, sodium.from_string(PUSH_AD), dataKey())) + '.json'
+  const name = 'ember-push-' + hex(hash(16, PUSH_AD, dataKey())) + '.json'
   const files = await list()
   return { name, files, current: files.find((file) => file.name === name) }
 }
@@ -356,7 +356,7 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
 
   if (remote?.file.name !== HEADER || JSON.stringify(header) !== JSON.stringify(remote.header)) {
     if (replacing && remote.file.name === HEADER) {
-      const archiveId = S().to_hex(S().crypto_generichash(16, S().from_string(remote.header.recovery.c), null))
+      const archiveId = hex(hash(16, remote.header.recovery.c))
       const archiveName = `archived-header-${archiveId}.json`
       if (!files.some((f) => f.name === archiveName)) await upload(archiveName, JSON.stringify(remote.header))
     }

@@ -2,7 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { db, getMeta, setMeta, delMeta } from '../db/db'
 import {
   ready, createVault, unlockWithFactors, unlockWithRecovery, rewrap, formatSecretKey, parseSecretKey,
-  formatRecovery, rand, b64, unb64, seal, open, pinKey, S, type VaultHeader, type Box,
+  formatRecovery, rand, b64, unb64, seal, open, pinKey, type VaultHeader, type Box,
 } from '../crypto/core'
 import { createPasskey, assertAny, DEFAULT_PASSKEY_RP_ID } from '../crypto/passkey'
 import { useVault } from '../store/vault'
@@ -41,7 +41,7 @@ async function readPin(): Promise<(PinMeta & { protectedFactor: ProtectedFactor 
 async function derivePinKey(pin: string, meta: { salt: string; protectedFactor: ProtectedFactor }) {
   const { factor } = await PinProtection.unprotect({ salt: meta.salt, ...meta.protectedFactor })
   const bytes = unb64(factor)
-  try { return pinKey(pin, unb64(meta.salt), bytes) } finally { S().memzero(bytes) }
+  try { return pinKey(pin, unb64(meta.salt), bytes) } finally { bytes.fill(0) }
 }
 
 export async function setupVault(password: string, label: string) {
@@ -67,7 +67,7 @@ export async function setPin(dk: Uint8Array, pin: string) {
     const wrapped = seal(k, dk, 'dk/pin')
     const protectedFactor = await PinProtection.protect({ salt: b64(salt), factor: b64(deviceSecret) })
     await setMeta('pin', { salt: b64(salt), protectedFactor, wrapped, tries: 0 } satisfies PinMeta)
-  } finally { S().memzero(k); S().memzero(deviceSecret) }
+  } finally { k.fill(0); deviceSecret.fill(0) }
 }
 
 export async function quickUnlockAvailable() {
@@ -89,7 +89,7 @@ async function checkPin(pin: string) {
   const k = await derivePinKey(pin, m)
   let dk: Uint8Array | undefined
   try { dk = open(k, m.wrapped, 'dk/pin') } catch { /* registered below */ }
-  finally { S().memzero(k) }
+  finally { k.fill(0) }
   try {
     const tries = await db.transaction('rw', db.meta, async () => {
       const current = await getMeta<PinMeta>('pin')
@@ -107,7 +107,7 @@ async function checkPin(pin: string) {
     if (tries >= MAX_PIN_TRIES) throw new Error('Too many wrong PINs. PIN removed. Unlock with your password and passkey.')
     throw new Error(`Wrong PIN (${MAX_PIN_TRIES - tries} tries left)`)
   } catch (error) {
-    if (dk) S().memzero(dk)
+    dk?.fill(0)
     throw error
   }
 }
@@ -118,7 +118,8 @@ export async function unlockWithPin(pin: string) {
 
 /** Fingerprint enrollment and normal unlock share the same PIN attempt limit. */
 export async function verifyPin(pin: string) {
-  S().memzero(await checkPin(pin))
+  const key = await checkPin(pin)
+  key.fill(0)
 }
 
 export async function unlockFull(password: string, secretKeyInput?: string, onThisDevice = false, devicePassphrase?: string) {
@@ -155,7 +156,7 @@ export async function unlockInThisBrowser(password: string, devicePassphrase: st
     const dk = await openBrowserUnlock(header, password, devicePassphrase, secretKey)
     await setMeta('lastFullUnlock', Date.now())
     await useVault.getState().openWith(dk)
-  } finally { S().memzero(secretKey) }
+  } finally { secretKey.fill(0) }
 }
 
 export async function hasLocalSecretKey() { return !!(await getMeta<string>('secretKey')) }
@@ -220,9 +221,9 @@ export async function addSitePasskeyFromRecovery(code: string, secretKeyInput: s
     opened = true
     return await publishPasskeyRegistration(entry.credId)
   } finally {
-    S().memzero(secretKey)
-    if (prf) S().memzero(prf)
-    if (dk && !opened) S().memzero(dk)
+    secretKey.fill(0)
+    prf?.fill(0)
+    if (!opened) dk?.fill(0)
   }
 }
 
@@ -247,7 +248,7 @@ export async function addPasskey(password: string, label: string, onThisDevice =
       if (onThisDevice) await setMeta(LOCAL_WEB_PASSKEY, pk.credId)
     })
     return await publishPasskeyRegistration(pk.credId)
-  } finally { S().memzero(dk) }
+  } finally { dk.fill(0) }
 }
 
 async function publishPasskeyRegistration(credentialId: string) {

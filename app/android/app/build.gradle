@@ -25,7 +25,9 @@ android {
         }
     }
     // Release key lives outside the project (tracker/release-key). Keep that folder off this laptop.
-    def ksFile = rootProject.file('../../release-key/keystore.properties')
+    def externalKeystore = project.findProperty('emberKeystoreProperties')
+    def ksFile = rootProject.file(externalKeystore ?: '../../release-key/keystore.properties')
+    if (externalKeystore && !ksFile.isFile()) throw new GradleException('Ember signing configuration could not be read')
     signingConfigs {
         release {
             if (ksFile.exists()) {

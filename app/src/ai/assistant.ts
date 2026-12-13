@@ -5,6 +5,7 @@ import { explicitNote, parseQuick, fmtWhen, type Proposal } from '../lib/parse'
 import { dateOccurrence, dayKey } from '../lib/actions'
 import { llm } from './engine'
 import { planTaskChange, type TaskPlan } from './taskCommands'
+import { parseModelReply } from '../crypto/rust'
 
 export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan }
 
@@ -108,12 +109,6 @@ When the user wants to add/remember/remind something, reply with JSON only, no o
 {"reply":"<short Hinglish confirmation>","add":[{"type":"task|bill|note|item|expense|med|date","text":"<the item in the user's words incl. time/amount>"}]}
 Otherwise reply with JSON only: {"reply":"<answer>","add":[]}`
 
-function extractJson(s: string): { reply?: string; add?: { type?: string; text?: string }[] } | null {
-  const a = s.indexOf('{'), b = s.lastIndexOf('}')
-  if (a < 0 || b <= a) return null
-  try { return JSON.parse(s.slice(a, b + 1)) } catch { return null }
-}
-
 export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = []): Promise<AssistantReply> {
   const now = new Date()
   const isQ = QUESTION.test(input)
@@ -140,10 +135,10 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   try {
     const out = await llm(SYSTEM, prompt)
     if (out) {
-      const j = extractJson(out)
+      const j = parseModelReply(out)
       if (j) {
         // The model decides WHAT to add; our deterministic parser turns it into exact fields.
-        const proposals = (isQ || !Array.isArray(j.add) ? [] : j.add).filter((entry) => typeof entry?.text === 'string' && entry.text.trim()).slice(0, 8).map((entry) => parseQuick(entry.text!, now))
+        const proposals = isQ ? [] : j.proposals.map((entry) => parseQuick(entry, now))
         if (!proposals.length && !isQ && REMINDER_REQUEST.test(input)) {
           const original = parseQuick(input, now)
           if (original.type === 'task' && typeof original.fields.due === 'number') {
@@ -162,7 +157,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
             task.summary = `Task — remind ${fmtWhen(original.fields.due)}${repeat !== 'none' ? ` (${repeat})` : ''}`
           }
         }
-        return { text: typeof j.reply === 'string' ? j.reply : '', proposals, usedModel: true }
+        return { text: j.reply, proposals, usedModel: true }
       }
       return { text: out.trim(), proposals: isQ ? [] : [parseQuick(input, now)], usedModel: true }
     }

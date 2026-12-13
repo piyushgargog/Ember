@@ -1,7 +1,8 @@
 // Encrypted backup bundle: vault header + encrypted rows. Already ciphertext, so it can
 // be stored anywhere (Drive, pendrive, Windows PC) without leaking anything.
 import { db, deviceId, getMeta, setMeta, compareVV, mergeVV, type EncRow, type EncFile } from '../db/db'
-import { S, b64, unb64, open, openJSON, type Box, type VaultHeader } from '../crypto/core'
+import { b64, unb64, open, openJSON, utf8, type Box, type VaultHeader } from '../crypto/core'
+import { authTag, equalBytes, hash, hex } from '../crypto/rust'
 import type { AnyRecord } from '../types'
 import { dataKey, useVault } from '../store/vault'
 
@@ -16,10 +17,9 @@ export type Bundle = (BackupData & { format: 'tracker-backup-v1' }) | (BackupDat
 
 function backupTag(data: BackupData, key: Uint8Array) {
   const { exportedAt, header, settings, records, files } = data
-  const sodium = S()
-  const subkey = sodium.crypto_generichash(32, 'ember/backup/v2', key)
-  try { return sodium.crypto_auth(JSON.stringify({ exportedAt, header, settings, records, files }), subkey) }
-  finally { sodium.memzero(subkey) }
+  const subkey = hash(32, 'ember/backup/v2', key)
+  try { return authTag(subkey, utf8(JSON.stringify({ exportedAt, header, settings, records, files }))) }
+  finally { subkey.fill(0) }
 }
 
 export async function makeBundle(): Promise<Bundle> {
@@ -72,7 +72,7 @@ export async function keepConflictCopies(losers: EncRow[]) {
     try {
       const r = openJSON<AnyRecord & { title?: string; name?: string; purged?: boolean }>(dataKey(), row.box, 'rec/' + row.id)
       if (r.purged) continue
-      const id = S().to_hex(S().crypto_generichash(12, S().from_string('conflict/' + row.id + '/' + JSON.stringify(row.vv ?? {}) + '/' + row.updatedAt), null))
+      const id = hex(hash(12, 'conflict/' + row.id + '/' + JSON.stringify(row.vv ?? {}) + '/' + row.updatedAt))
       if (v.records[id]) continue
       const copy = { ...r, id, calEventId: undefined } as AnyRecord & { title?: string; name?: string }
       if (typeof copy.title === 'string') copy.title = 'Conflict copy — ' + copy.title
@@ -104,7 +104,7 @@ export async function mergeBundle(b: Bundle) {
       return { id, box, updatedAt: record.updatedAt, vv: { [me]: 1 } }
     })
     const files = b.files.map(({ id, box }) => {
-      S().memzero(open(key, box, 'file/' + id))
+      open(key, box, 'file/' + id).fill(0)
       return { id, box, updatedAt: Date.now() }
     })
     return db.transaction('rw', db.records, db.files, async () => {
@@ -116,7 +116,7 @@ export async function mergeBundle(b: Bundle) {
     })
   }
   try {
-    if (!S().memcmp(backupTag(b, key), unb64(b.auth))) throw new Error()
+    if (!equalBytes(backupTag(b, key), unb64(b.auth))) throw new Error()
   } catch { throw new Error('Backup integrity check failed. No vault data was changed.') }
   const { changed, losers } = await mergeRows(b.records, b.files)
   await mergeHeader(b.header)

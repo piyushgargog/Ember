@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { db, getMeta, setMeta, deviceId, type VV } from '../db/db'
-import { S, b64, rand, sealJSON, openJSON, type Box } from '../crypto/core'
+import { rand, seal, open, sealJSON, openJSON, type Box } from '../crypto/core'
+import { hex } from '../crypto/rust'
 import type { AnyRecord } from '../types'
 
 export interface Settings {
@@ -23,7 +24,7 @@ let DK: Uint8Array | null = null
 let openAttempt = 0
 export const dataKey = () => { if (!DK) throw new Error('Locked'); return DK }
 
-export const newId = () => S().to_hex(rand(12))
+export const newId = () => hex(rand(12))
 const TRASH_DAYS = 30
 
 interface VaultState {
@@ -63,7 +64,7 @@ export const useVault = create<VaultState>((set, get) => ({
 
   openWith: async (dk) => {
     const attempt = ++openAttempt
-    if (DK && DK !== dk) S().memzero(DK)
+    if (DK && DK !== dk) DK.fill(0)
     DK = dk
     const rows = await db.records.toArray()
     if (attempt !== openAttempt) return
@@ -89,7 +90,7 @@ export const useVault = create<VaultState>((set, get) => ({
 
   lock: () => {
     openAttempt++
-    if (DK) S().memzero(DK)
+    DK?.fill(0)
     DK = null
     set({ records: {}, settings: DEFAULT_SETTINGS, status: 'locked' })
   },
@@ -149,16 +150,14 @@ export function live<T extends AnyRecord['type']>(records: Record<string, AnyRec
 export async function saveFile(blob: Blob): Promise<{ id: string; name: string; mime: string; size: number }> {
   const id = newId()
   const bytes = new Uint8Array(await blob.arrayBuffer())
-  const n = rand(24)
-  const c = S().crypto_aead_xchacha20poly1305_ietf_encrypt(bytes, S().from_string('file/' + id), null, n, dataKey())
-  await db.files.put({ id, box: { n: b64(n), c: b64(c) }, updatedAt: Date.now() })
+  try {
+    await db.files.put({ id, box: seal(dataKey(), bytes, 'file/' + id), updatedAt: Date.now() })
+  } finally { bytes.fill(0) }
   return { id, name: (blob as File).name || 'file', mime: blob.type || 'application/octet-stream', size: blob.size }
 }
 export async function loadFile(id: string, mime: string): Promise<Blob | null> {
   const row = await db.files.get(id)
   if (!row) return null
-  const s = S()
-  const p = s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, s.from_base64(row.box.c, s.base64_variants.ORIGINAL),
-    s.from_string('file/' + id), s.from_base64(row.box.n, s.base64_variants.ORIGINAL), dataKey())
-  return new Blob([p.slice().buffer as ArrayBuffer], { type: mime })
+  const clear = open(dataKey(), row.box, 'file/' + id)
+  try { return new Blob([clear.slice().buffer], { type: mime }) } finally { clear.fill(0) }
 }

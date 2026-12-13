@@ -2,11 +2,11 @@ import { Capacitor } from '@capacitor/core'
 import { db, delMeta, getMeta, setMeta } from '../db/db'
 import { openJSON, sealJSON, type Box } from '../crypto/core'
 import { dataKey, useVault } from '../store/vault'
+import { defaultRelay as relay, isAppsScriptRelay } from './relayEndpoint'
 
-const relay = import.meta.env.VITE_EMBER_PUSH_RELAY as string | undefined
-const relayPattern = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/
-const META = 'browserDriveSession'
-const FLOW = 'browserDriveAuthorization'
+const suffix = relay && !isAppsScriptRelay(relay) ? ':' + relay : ''
+const META = 'browserDriveSession' + suffix
+const FLOW = 'browserDriveAuthorization' + suffix
 const scope = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email'
 const context = new TextEncoder().encode('ember/browser-drive-session/v1')
 const sessionContext = 'ember/browser-drive-session/v2'
@@ -20,7 +20,7 @@ export class DriveReconnectError extends Error {
   constructor() { super('Reconnect background Drive in Settings.') }
 }
 
-export const backgroundDriveAvailable = () => !Capacitor.isNativePlatform() && relayPattern.test(relay ?? '')
+export const backgroundDriveAvailable = () => !Capacitor.isNativePlatform() && !!relay
 export const hasBackgroundDrive = async () => backgroundDriveAvailable() && !!(await getMeta<Envelope>(META))
 
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -31,6 +31,7 @@ async function request<T>(action: string, params: object = {}) {
   const response = await fetch(relay, {
     method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, referrerPolicy: 'no-referrer',
     credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(20_000), body: JSON.stringify({ action, ...params }),
+    redirect: isAppsScriptRelay(relay) ? 'follow' : 'error',
   })
   if (!response.ok) throw new Error('Could not contact background Drive.')
   const result = await response.json() as T & { ok?: boolean; error?: string }

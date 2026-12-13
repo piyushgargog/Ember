@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import type { Box } from '../crypto/core'
+import { compareVersions, mergeVersions } from '../crypto/rust'
 
 /** Version vector: device id -> number of edits that device made to this record. */
 export type VV = Record<string, number>
@@ -37,16 +38,6 @@ export async function deviceId() {
 
 /** Compare version vectors: 'same' | 'newer' (a has seen everything in b, plus more) | 'older' | 'concurrent'. */
 export function compareVV(a: VV = {}, b: VV = {}): 'same' | 'newer' | 'older' | 'concurrent' {
-  let aMore = false, bMore = false
-  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const x = a[k] ?? 0, y = b[k] ?? 0
-    if (x > y) aMore = true
-    else if (y > x) bMore = true
-  }
-  return aMore && bMore ? 'concurrent' : aMore ? 'newer' : bMore ? 'older' : 'same'
+  return compareVersions(JSON.stringify(a), JSON.stringify(b)) as ReturnType<typeof compareVV>
 }
-export const mergeVV = (a: VV = {}, b: VV = {}): VV => {
-  const out: VV = { ...a }
-  for (const [k, v] of Object.entries(b)) out[k] = Math.max(out[k] ?? 0, v)
-  return out
-}
+export const mergeVV = (a: VV = {}, b: VV = {}): VV => JSON.parse(mergeVersions(JSON.stringify(a), JSON.stringify(b)))
