@@ -84,6 +84,6 @@ test('a legacy backup recovers missing authenticated records without replacing l
   await expect(mergeBundle(backup)).resolves.toBe(1)
   const restored = await db.records.get(missing.id)
   expect(restored?.updatedAt).toBe(missing.updatedAt)
-  expect(restored?.vv).toBeUndefined()
+  expect(restored?.vv).toEqual({ [await deviceId()]: 1 })
   expect(await db.records.get('t3')).toEqual(before)
 })

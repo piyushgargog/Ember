@@ -1,6 +1,6 @@
 // Encrypted backup bundle: vault header + encrypted rows. Already ciphertext, so it can
 // be stored anywhere (Drive, pendrive, Windows PC) without leaking anything.
-import { db, getMeta, setMeta, compareVV, mergeVV, type EncRow, type EncFile } from '../db/db'
+import { db, deviceId, getMeta, setMeta, compareVV, mergeVV, type EncRow, type EncFile } from '../db/db'
 import { S, b64, unb64, open, openJSON, type Box, type VaultHeader } from '../crypto/core'
 import type { AnyRecord } from '../types'
 import { dataKey, useVault } from '../store/vault'
@@ -96,10 +96,12 @@ export async function mergeBundle(b: Bundle) {
   if (b.format === 'tracker-backup-v1') {
     // Legacy containers authenticate each ciphertext, but their merge metadata can be edited.
     // Only recover missing entries and take timestamps from the authenticated record itself.
+    const me = await deviceId()
+    if (key !== dataKey()) throw new Error('Vault session changed')
     const rows = b.records.map(({ id, box }) => {
       const record = openJSON<{ id: string; updatedAt: number; purged?: boolean }>(key, box, 'rec/' + id)
       if (record.id !== id || !Number.isFinite(record.updatedAt)) throw new Error('Invalid encrypted backup record')
-      return { id, box, updatedAt: record.updatedAt }
+      return { id, box, updatedAt: record.updatedAt, vv: { [me]: 1 } }
     })
     const files = b.files.map(({ id, box }) => {
       S().memzero(open(key, box, 'file/' + id))
