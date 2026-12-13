@@ -14,7 +14,6 @@ fn main() {
 #[component]
 fn App() -> Element {
     rsx! {
-        document::Title { "Ember" }
         document::Link { rel: "stylesheet", href: asset!("/assets/ember.css") }
         main {
             p { class: "wordmark", "Ember" }

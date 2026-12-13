@@ -11,12 +11,16 @@ nav button[aria-pressed=false] { background: #1b1815; color: inherit; }
 form, article { border: 1px solid #46362c; background: #1b1815; border-radius: 1rem; padding: 1.2rem; }
 form { display: grid; gap: .7rem; }
 label { font-weight: 600; }
-input, button { font: inherit; border-radius: .6rem; padding: .7rem .85rem; }
-input { border: 1px solid #645142; background: #11100f; color: inherit; min-width: 0; }
+input, textarea, button { font: inherit; border-radius: .6rem; padding: .7rem .85rem; }
+input, textarea { border: 1px solid #645142; background: #11100f; color: inherit; min-width: 0; }
+textarea { resize: vertical; }
 .selected-file, .kind { font-size: .875rem; overflow-wrap: anywhere; }
 button { width: fit-content; border: 0; font-weight: 650; color: #17100a; background: #ffad5c; cursor: pointer; }
+button.secondary { border: 1px solid #645142; color: inherit; background: #1b1815; }
 button:disabled { opacity: .45; cursor: default; }
-input:focus-visible, button:focus-visible { outline: 2px solid #ffad5c; outline-offset: 3px; }
+input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid #ffad5c; outline-offset: 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.note-editor { margin-top: 1rem; }
 section { display: grid; gap: .75rem; margin-top: 1rem; }
 .record-content { white-space: pre-wrap; overflow-wrap: anywhere; }
 [role=alert] { color: #ffaaa2; }
