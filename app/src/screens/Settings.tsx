@@ -14,7 +14,7 @@ import { DEFAULT_REMINDER_RELAY, pairReminderPush, refreshBrowserReminderBinding
 import { getClientId, signedIn } from '../sync/google'
 import { getMeta, setMeta } from '../db/db'
 import { Gemma, MODELS, isNative, type ModelStatus } from '../ai/engine'
-import { WEB_MODELS, useWebDownload, webDelete, webDownload, webStatus, type WebModelStatus } from '../ai/webllm'
+import { WEB_MODELS, useWebDownload, webDelete, webDownload, webExport, webImport, webStatus, type WebModelStatus } from '../ai/webllm'
 import { Biometric } from './Unlock'
 import { useVault } from '../store/vault'
 import { importSms, askGemmaAboutSms, saveSmsExpense, dismissUnreadSms } from '../lib/smsImport'
@@ -66,6 +66,15 @@ export default function Settings() {
           {webDl.status === 'error' && <p className="mt-1 text-sm text-red-300" role="alert">{webDl.message}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             {WEB_MODELS.map((m) => <Btn key={m.id} variant="soft" disabled={busy || !wm?.gpu || webDl.status === 'downloading'} onClick={() => run(async () => { await webDownload(m); toast('Model ready') })}><Download size={14} className="mr-1 inline" />{m.label}</Btn>)}
+            <label className="cursor-pointer rounded-xl bg-neutral-800 px-4 py-2.5 text-sm">
+              <Upload size={14} className="mr-1 inline" />Import Gemma model
+              <input type="file" accept=".task" className="sr-only" disabled={busy || webDl.status === 'downloading'} onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) void run(async () => { await webImport(file); setWm(await webStatus()); toast('Gemma model ready') })
+              }} />
+            </label>
+            {wm?.available && <Btn variant="soft" disabled={busy || webDl.status === 'downloading'} onClick={() => run(webExport)}>Export Gemma model</Btn>}
             {wm?.available && <Btn variant="soft" disabled={busy || webDl.status === 'downloading'} onClick={() => run(async () => { await webDelete(); setWm(await webStatus()); toast('Model removed') })}>Remove model</Btn>}
           </div></>) : <>
           <p className="text-sm text-neutral-400">{model?.available ? `Ready: ${model.modelPath?.split('/').pop()} (${((model.sizeBytes ?? 0) / 1e9).toFixed(2)} GB)${model.loaded ? ` · loaded on ${model.backend}` : ''}` : 'No model yet. Download it once over Wi-Fi.'}</p>

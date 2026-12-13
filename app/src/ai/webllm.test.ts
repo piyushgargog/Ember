@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import { useWebDownload, webDownload, WEB_MODELS } from './webllm'
 
-const model = { ...WEB_MODELS[1], bytes: 4 }
+const model = { ...WEB_MODELS[1], bytes: 4, sha256: createHash('sha256').update(Uint8Array.of(1, 2, 3, 4)).digest('hex') }
 
 function setUpDownload() {
   let storedSize = 0
