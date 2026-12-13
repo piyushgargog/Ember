@@ -61,7 +61,8 @@ export function search(records: AnyRecord[], q: string, limit = 12): AnyRecord[]
 export function searchForUser(records: AnyRecord[], q: string, limit = 30): AnyRecord[] {
   const parts = q.toLowerCase().split(/\s+/).filter(Boolean)
   if (!parts.length) return []
-  return records.filter((r) => !r.deletedAt && parts.every((p) => recordText(r).toLowerCase().includes(p)))
+  return records.filter((r) => !r.deletedAt && (r.type !== 'vault' || !r.secureSpace)
+    && parts.every((p) => recordText(r).toLowerCase().includes(p)))
     .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
 }
 

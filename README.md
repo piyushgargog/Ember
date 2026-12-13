@@ -23,6 +23,10 @@ npm run build
 
 The release site is generated in `app/dist`. Serve a deployed vault from HTTPS on a dedicated origin. Keep a Recovery Kit before moving a vault to another origin because browser storage and passkeys depend on the origin or relying party.
 
+## Secure Space
+
+Open **Vault → Secure Space** to store passwords, environment variables, and private key-value pairs. Each entry's name and value are encrypted inside the vault using a separate passphrase. Use the same passphrase on devices that share the vault. Ember's Recovery Kit restores the vault and the encrypted entries. Keep the Secure Space passphrase separately to reopen those entries.
+
 ## Build for Android
 
 With Android Studio, Android SDK 37 and a JDK compatible with the Gradle wrapper installed, run `npm run android` from `app`. Then open `app/android` in Android Studio and run the debug app. To create a debug APK from the terminal, run `./gradlew assembleDebug` in `app/android`. On Windows use `gradlew.bat assembleDebug`.

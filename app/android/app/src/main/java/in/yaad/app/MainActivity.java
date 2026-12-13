@@ -14,6 +14,7 @@ import app.yaad.plugins.GoogleAuthPlugin;
 import app.yaad.plugins.PasskeyPlugin;
 import app.yaad.plugins.PinProtectionPlugin;
 import app.yaad.plugins.ReminderPushPlugin;
+import app.yaad.plugins.SecureClipboardPlugin;
 import app.yaad.plugins.SmsPlugin;
 import app.yaad.plugins.SpeechPlugin;
 
@@ -44,6 +45,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SpeechPlugin.class);
         registerPlugin(GoogleAuthPlugin.class);
         registerPlugin(ReminderPushPlugin.class);
+        registerPlugin(SecureClipboardPlugin.class);
         super.onCreate(savedInstanceState);
         // No screenshots, screen recording or Recents thumbnail anywhere in the app.
         if (!BuildConfig.EMBER_TEST) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

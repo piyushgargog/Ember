@@ -8,6 +8,7 @@ import { Btn, Card, Chips, Empty, Header, Section, money, cx, toast } from '../c
 import { fmtWhen } from '../lib/parse'
 import { completeTask, payBill, dateOccurrence, dayKey, takeMed } from '../lib/actions'
 import { TYPE_LABEL } from '../types'
+import { SecureSpace } from './SecureSpace'
 
 function useEditor() {
   const [edit, setEdit] = useState<AnyRecord | null>(null)
@@ -92,13 +93,16 @@ function BillRow({ b, onOpen }: { b: Bill; onOpen: () => void }) {
 export function Vault() {
   const records = useVault((s) => s.records)
   const [q, setQ] = useState('')
+  const [secureSpace, setSecureSpace] = useState(false)
   const e = useEditor()
-  const items = live(records, 'vault').filter((v) => !q || `${v.title} ${v.username ?? ''} ${v.url ?? ''}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.title.localeCompare(b.title))
+  const items = live(records, 'vault').filter((v) => !v.secureSpace && (!q || `${v.title} ${v.username ?? ''} ${v.url ?? ''}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.title.localeCompare(b.title))
   return <>
     <Header title="Vault" sub="Passwords, IDs, documents — never sent to AI" right={<AddBtn type="vault" open={e.open} />} />
+    <Btn variant="soft" className="mb-3" onClick={() => setSecureSpace(true)}>Secure Space</Btn>
     <input value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Search vault" className="mb-3 w-full rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2.5 outline-none" />
     <div className="space-y-2">{items.length ? items.map((v) => <VaultRow key={v.id} v={v} onOpen={() => e.open(v)} />) : <Empty>Your vault is empty</Empty>}</div>
     {e.view}
+    {secureSpace && <SecureSpace onClose={() => setSecureSpace(false)} />}
   </>
 }
 function VaultRow({ v, onOpen }: { v: VaultItem; onOpen: () => void }) {

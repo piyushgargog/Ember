@@ -18,6 +18,35 @@ fn fixed<const N: usize>(value: &[u8]) -> Result<[u8; N], JsError> {
 }
 
 #[wasm_bindgen]
+pub fn unlock_secure_space(vault: Vec<u8>, passphrase: Vec<u8>) -> Result<Vec<u8>, JsError> {
+    let vault = Zeroizing::new(vault);
+    let passphrase = Zeroizing::new(passphrase);
+    let text =
+        std::str::from_utf8(&passphrase).map_err(|_| js_error(VaultError::InvalidEncoding))?;
+    space::unlock(&Zeroizing::new(fixed(&vault)?), text)
+        .map(|key| key.to_vec())
+        .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn seal_secure_entry(key: Vec<u8>, id: &str, entry: Vec<u8>) -> Result<String, JsError> {
+    let key = Zeroizing::new(key);
+    let entry = Zeroizing::new(entry);
+    let entry =
+        serde_json::from_slice(&entry).map_err(|_| js_error(VaultError::InvalidEncoding))?;
+    let sealed = space::seal_entry(&Zeroizing::new(fixed(&key)?), id, &entry).map_err(js_error)?;
+    serde_json::to_string(&sealed).map_err(|_| js_error(VaultError::InvalidEncoding))
+}
+
+#[wasm_bindgen]
+pub fn open_secure_entry(key: Vec<u8>, id: &str, sealed: &str) -> Result<Vec<u8>, JsError> {
+    let key = Zeroizing::new(key);
+    let sealed = serde_json::from_str(sealed).map_err(|_| js_error(VaultError::InvalidEncoding))?;
+    let entry = space::open_entry(&Zeroizing::new(fixed(&key)?), id, &sealed).map_err(js_error)?;
+    serde_json::to_vec(&entry).map_err(|_| js_error(VaultError::InvalidEncoding))
+}
+
+#[wasm_bindgen]
 pub fn passkey_kek(
     password: Vec<u8>,
     secret: Vec<u8>,

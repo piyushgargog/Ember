@@ -1,3 +1,5 @@
+import type { Box } from './crypto/core'
+
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'
 
 interface Base {
@@ -34,6 +36,7 @@ export interface ImpDate extends Base {
 export interface VaultItem extends Base {
   type: 'vault'; title: string; kind: 'login' | 'id' | 'document' | 'other'; username?: string
   password?: string; url?: string; number?: string; notes?: string; attachments: Attachment[]
+  secureSpace?: { v: 1; entryId: string; box: Box }
 }
 export interface Item extends Base { type: 'item'; title: string; place: string; notes?: string; attachments: Attachment[] }
 export interface Expense extends Base {

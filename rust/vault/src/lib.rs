@@ -3,6 +3,7 @@
 
 pub mod backup;
 pub mod rules;
+pub mod space;
 #[cfg(all(feature = "client-wasm", target_arch = "wasm32"))]
 mod wasm;
 
