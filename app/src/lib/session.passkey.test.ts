@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import { b64, createVault, formatSecretKey, rand, ready } from '../crypto/core'
+import { b64, createVault, formatRecovery, formatSecretKey, rand, ready, unlockWithFactors, type VaultHeader } from '../crypto/core'
 import { db, getMeta, setMeta } from '../db/db'
 import { assertAny, createPasskey } from '../crypto/passkey'
-import { addPasskey, hasLocalWebPasskey, unlockFull } from './session'
+import { addPasskey, addSitePasskeyFromRecovery, hasLocalWebPasskey, unlockFull } from './session'
 import { useVault } from '../store/vault'
 
 vi.mock('../crypto/passkey', () => ({ assertAny: vi.fn(), createPasskey: vi.fn() }))
@@ -67,4 +67,18 @@ test('keeps the existing vault unchanged when the computer cannot provide PRF', 
   await expect(addPasskey(password, 'This computer', true)).rejects.toThrow('does not support PRF')
   expect(await getMeta('header')).toEqual(previousHeader)
   expect(await hasLocalWebPasskey()).toBe(false)
+})
+
+test('adds a replacement-origin passkey without invalidating the original passkey or vault identity', async () => {
+  const existing = createVault({
+    password, prf: phone.prf, credId: phone.credId, prfSalt: b64(rand(32)), label: 'Phone', kdf: { ops: 1, mem: 1024 * 1024 },
+  })
+  await setMeta('header', existing.header)
+  vi.mocked(createPasskey).mockResolvedValue({ ...computer, prf: computer.prf.slice(), prfSalt: b64(rand(32)) })
+  await addSitePasskeyFromRecovery(formatRecovery(existing.recovery), formatSecretKey(existing.secretKey), password)
+  const header = (await getMeta<VaultHeader>('header'))!
+  expect(header.recovery).toEqual(existing.header.recovery)
+  expect(header.passkeys[0]).toEqual(existing.header.passkeys[0])
+  expect(unlockWithFactors(header, password, existing.secretKey, computer.credId, computer.prf)).toEqual(existing.dk)
+  expect(useVault.getState().status).toBe('unlocked')
 })

@@ -171,6 +171,38 @@ export async function recover(code: string, newPassword: string, label: string) 
   return { dk, secretKey: formatSecretKey(sk), secretKeyChanged: !skStr }
 }
 
+/** Authorize another site with the Recovery Kit while keeping the existing credentials. */
+export async function addSitePasskeyFromRecovery(code: string, secretKeyInput: string, password: string) {
+  await ready()
+  const header = await getMeta<VaultHeader>('header')
+  if (!header) throw new Error('Fetch the vault from Drive first.')
+  if (!password.trim()) throw new Error('Enter the master password for this passkey.')
+  const secretKey = parseSecretKey(secretKeyInput)
+  let dk: Uint8Array | undefined
+  let prf: Uint8Array | undefined
+  let opened = false
+  try {
+    dk = unlockWithRecovery(header, code)
+    const passkey = await createPasskey('This site')
+    prf = passkey.prf
+    const next = rewrap(header, dk, password, secretKey, prf, passkey.credId, passkey.prfSalt, 'This site', true)
+    const entry = next.passkeys.find((candidate) => candidate.credId === passkey.credId)!
+    await db.transaction('rw', db.meta, async () => {
+      const current = await getMeta<VaultHeader>('header')
+      if (!current || current.salt !== header.salt || current.recovery.c !== header.recovery.c) throw new Error('The vault changed. Fetch it from Drive and retry.')
+      await setMeta('header', { ...current, passkeys: [...current.passkeys.filter((candidate) => candidate.credId !== entry.credId), entry] })
+      await setMeta('secretKey', formatSecretKey(secretKey))
+      await setMeta('lastFullUnlock', Date.now())
+    })
+    await useVault.getState().openWith(dk)
+    opened = true
+  } finally {
+    S().memzero(secretKey)
+    if (prf) S().memzero(prf)
+    if (dk && !opened) S().memzero(dk)
+  }
+}
+
 /** Register another passkey (new phone, backup security key). Needs the password again. */
 export async function addPasskey(password: string, label: string, onThisDevice = false, onCreate?: () => void) {
   await ready()

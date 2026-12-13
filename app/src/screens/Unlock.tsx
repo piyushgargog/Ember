@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Lock, Fingerprint, Delete } from 'lucide-react'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Btn, Input, Label, Card, toast, toastErr } from '../components/ui'
-import { unlockWithPin, unlockFull, quickUnlockAvailable, hasLocalSecretKey, hasLocalWebPasskey, hasBrowserUnlock, unlockInThisBrowser, recover } from '../lib/session'
+import { unlockWithPin, unlockFull, quickUnlockAvailable, hasLocalSecretKey, hasLocalWebPasskey, hasBrowserUnlock, unlockInThisBrowser, recover, addSitePasskeyFromRecovery } from '../lib/session'
 import { getMeta } from '../db/db'
 import { useVault } from '../store/vault'
 
@@ -11,7 +11,7 @@ interface BiometricPlugin { available(): Promise<{ available: boolean; enrolled:
 export const Biometric = registerPlugin<BiometricPlugin>('Biometric')
 
 export default function Unlock() {
-  const [mode, setMode] = useState<'pin' | 'full' | 'recovery' | 'local' | null>(null)
+  const [mode, setMode] = useState<'pin' | 'full' | 'recovery' | 'local' | 'new-site' | null>(null)
   const [needSk, setNeedSk] = useState(false)
   const [bio, setBio] = useState(false)
   const [localPasskey, setLocalPasskey] = useState(false)
@@ -35,12 +35,38 @@ export default function Unlock() {
     {mode === 'full' && <Full needSk={needSk} localPasskey={localPasskey} localUnlock={localUnlock} />}
     {mode === 'local' && <LocalUnlock />}
     {mode === 'recovery' && <Recovery />}
+    {mode === 'new-site' && <SitePasskey />}
     <div className="mt-6 flex flex-col gap-1">
+      {!Capacitor.isNativePlatform() && import.meta.env.VITE_EMBER_ENABLE_SITE_MIGRATION === '1' && mode !== 'new-site' &&
+        <Btn variant="soft" onClick={() => setMode('new-site')}>Add a passkey for this new site</Btn>}
       {mode !== 'full' && <Btn variant="ghost" onClick={() => setMode('full')}>Use password + passkey</Btn>}
       {mode !== 'local' && localUnlock && <Btn variant="ghost" onClick={() => setMode('local')}>Use this browser's device passphrase</Btn>}
       {mode !== 'recovery' && <Btn variant="ghost" onClick={() => setMode('recovery')}>Use recovery code</Btn>}
     </div>
   </div>
+}
+
+function SitePasskey() {
+  const [code, setCode] = useState('')
+  const [secret, setSecret] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  return <form onSubmit={async (event) => {
+    event.preventDefault()
+    if (busy || !code.trim() || !secret.trim() || !password) return
+    setBusy(true)
+    try {
+      await addSitePasskeyFromRecovery(code, secret, password)
+      toast('New site passkey added. Open Settings → Sync Drive to save it across devices.')
+    } catch (error) { toastErr(error) }
+    finally { setBusy(false); setCode(''); setSecret(''); setPassword('') }
+  }}>
+    <p className="text-sm text-neutral-400">Use your Recovery Kit and your current master password. Ember will add a passkey on this site and keep your existing passkeys.</p>
+    <Label>Recovery Code</Label><Input aria-label="Recovery Code" type="password" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+    <Label>Secret Key</Label><Input aria-label="Secret Key" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
+    <Label>Master password</Label><Input aria-label="Master password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+    <Btn className="mt-4 w-full" disabled={busy || !code.trim() || !secret.trim() || !password}>Add new site passkey</Btn>
+  </form>
 }
 
 function PinPad({ bio }: { bio: boolean }) {
