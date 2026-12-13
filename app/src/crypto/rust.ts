@@ -52,7 +52,19 @@ export const compareVersions = compare_sync_versions
 export const mergeVersions = merge_sync_versions
 export const planAlarms = plan_android_alarms
 export const reminderId = reminder_id
-export function parseModelReply(output: string): { reply: string; proposals: string[] } | null {
+export interface ModelAction {
+  operation: 'find' | 'edit' | 'rename' | 'append_note' | 'trash'
+  query: string
+  kind?: 'task' | 'note' | 'bill' | 'date' | 'item' | 'expense' | 'med' | null
+  value?: string | null
+}
+
+export function parseModelReply(output: string): {
+  reply: string
+  proposals: string[]
+  action: ModelAction | null
+  reminder: { title: string; afterSeconds: number } | null
+} | null {
   const bytes = utf8(output)
   try {
     const result = parse_model_reply(bytes)

@@ -76,7 +76,7 @@ export function blank(type: RecordType, fields: Record<string, unknown> = {}): A
   return { ...base, type, ...d[type], ...fields } as AnyRecord
 }
 
-export function Editor({ rec, onClose }: { rec: AnyRecord | null; onClose: () => void }) {
+export function Editor({ rec, onClose, expectedUpdatedAt }: { rec: AnyRecord | null; onClose: () => void; expectedUpdatedAt?: number }) {
   const [draft, setDraft] = useState<AnyRecord | null>(rec)
   useEffect(() => { setDraft(rec) }, [rec])
   const { save, trash } = useVault()
@@ -89,13 +89,19 @@ export function Editor({ rec, onClose }: { rec: AnyRecord | null; onClose: () =>
     if (!name?.trim()) return toast('Add a name or title', true)
     if ((draft.type === 'expense' || draft.type === 'bill') && r.amount !== undefined && !(Number(r.amount) > 0)) return toast('Amount must be more than 0', true)
     if (draft.type === 'expense' && !(Number(r.amount) > 0)) return toast('Add an amount', true)
-    try { await save(draft); toast('Saved'); onClose() } catch (e) { toastErr(e) }
+    try { await save(draft, { expectedUpdatedAt }); toast('Saved'); onClose() } catch (e) { toastErr(e) }
   }
   return <Sheet open onClose={onClose} title={`${isNew ? 'New' : 'Edit'} ${TYPE_LABEL[draft.type].toLowerCase()}`}>
     {FIELDS[draft.type].map((f) => <FieldView key={f.k} f={f} value={r[f.k]} set={(v) => set(f.k, v)} />)}
     <div className="mt-5 flex gap-2">
       <Btn className="flex-1" onClick={doSave}>Save</Btn>
-      {!isNew && <Btn variant="danger" onClick={async () => { await trash(draft.id); toast('Moved to Trash (30 days)'); onClose() }}><Trash2 size={16} /></Btn>}
+      {!isNew && <Btn variant="danger" aria-label="Move to Trash" onClick={async () => {
+        try {
+          if (expectedUpdatedAt === undefined) await trash(draft.id)
+          else await save({ ...draft, deletedAt: Date.now() }, { expectedUpdatedAt })
+          toast('Moved to Trash (30 days)'); onClose()
+        } catch (e) { toastErr(e) }
+      }}><Trash2 size={16} /></Btn>}
     </div>
   </Sheet>
 }

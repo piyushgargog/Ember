@@ -9,6 +9,8 @@ export interface Proposal {
   summary: string
 }
 
+export const REMINDER_REQUEST = /\b(?:remind me|set (?:a )?(?:reminder|timer)|yaad (?:dila(?:na|anaa|o|ao| dena| do))|(?:alarm|reminder|timer) (?:l(?:a)?ga\s*(?:do|de|dena|o)|set (?:karo|kar do)))\b/i
+
 export function explicitNote(input: string): Proposal | undefined {
   const match = input.trim().match(/^(?:(?:ek |naya |new |add |create )?note(?: bana(?:o| do| de)?| add (?:karo|kar(?: do| de))| likho)?\s*[:–—-]?\s+|note:\s*|(?:likh lo|likho|yaad rakh lo)\s*[:–—-]?\s+)([\s\S]+)$/i)
   const content = match?.[1].trim()
@@ -60,8 +62,9 @@ function parseInner(input: string, now: Date): Proposal {
   let rel: number | undefined
   let m: RegExpMatchArray | null
   s = s.replace(/\b(aadhe|aadha|adhe|adha|half an?|half) (ghante|ghanta|hour)\b/, '30 min').replace(/\b(dedh|der) (ghante|ghanta|hour)\b/, '90 min').replace(/\b(dhai|dhaai) (ghante|ghanta|hour)\b/, '150 min').replace(/\bek (ghante|ghanta)\b/, '1 ghante')
-  if ((m = s.match(/\b(?:in )?(\d{1,3}) ?(min|mins|minute|minutes|minat|mint|ghante|ghanta|ghante|hr|hrs|hour|hours) ?(baad|bad|me|mein|mai|later|after)?\b/)) && (m[3] || /^ in /.test(' ' + m[0]))) {
-    rel = now.getTime() + +m[1] * (/^(min|mins|minute|minutes|minat|mint)$/.test(m[2]) ? 60000 : 3600000); cut(new RegExp(escapeRe(m[0])))
+  if ((m = s.match(/\b(in )?(\d{1,3})\s*(min(?:ute|ut|at|it|t)?s?|ghante|ghanta|hrs?|hours?)\s*(baad|bad|mein|me|mai|men|later|after)?\b/)) && (m[1] || m[4] || REMINDER_REQUEST.test(s))) {
+    rel = now.getTime() + Number(m[2]) * (m[3].startsWith('min') ? 60000 : 3600000)
+    cut(new RegExp(escapeRe(m[0])))
   }
 
   // ---------- day ----------
@@ -194,7 +197,7 @@ function parseInner(input: string, now: Date): Proposal {
     const title = cap(clean(s.replace(/\b(ka|ki|ke|kharcha|kharch|spent|paid|diya|diye|mila|mile|mili|received|income|aaya|aaye|aayi|aai|credited|on|for)\b/g, ' '))) || 'Expense'
     return { type: 'expense', fields: { title, amount, kind: income ? 'income' : 'spent', at: due ?? now.getTime(), category: guessCategory(title), source: 'manual' }, summary: `${income ? 'Income' : 'Kharcha'} ₹${amount} — ${title}` }
   }
-  const title = cap(clean(s)) || cap(input.trim())
+  const title = cap(clean(s.replace(REMINDER_REQUEST, ' '))) || cap(input.trim())
   return {
     type: 'task',
     fields: { title, due, remind: !!due, repeat, priority: has(/\b(urgent|zaroori|jaruri|important|imp)\b/) ? 'high' : 'normal', done: false },

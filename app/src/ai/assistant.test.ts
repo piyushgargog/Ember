@@ -53,7 +53,13 @@ test('does not attach one time to several tasks when Gemma drops it', async () =
   expect(proposals.map((p) => p.fields.due)).toEqual([undefined, undefined])
 })
 
-test.each(['2 minute baad Rust alarm test yaad dilana', '2 minute baad Rust alarm test yaad dilana?'])('immediately previews %s', async (command) => {
+test.each([
+  '2 minute baad Rust alarm test yaad dilana',
+  '2 minute baad Rust alarm test yaad dilana?',
+  '2 minat baad Rust alarm test yaad dilana',
+  '2 minat Rust alarm test yaad dilana',
+  'दो मिनट बाद Rust alarm test याद दिलाना',
+])('immediately previews %s', async (command) => {
   const now = new Date(2026, 11, 13, 13, 50)
   vi.useFakeTimers()
   vi.setSystemTime(now)
@@ -69,6 +75,17 @@ test.each(['2 minute baad Rust alarm test yaad dilana', '2 minute baad Rust alar
 test('keeps a reminder lookup read-only', async () => {
   expect((await ask('kab 2:20 wala reminder hai?', [])).proposals).toEqual([])
   expect((await ask('kya tum 2 minute baad awaaz dekar yaad dila do?', [])).proposals).toEqual([])
+})
+
+test('uses a Gemma reminder tool when the local parser does not understand the timing', async () => {
+  vi.useFakeTimers()
+  const now = new Date(2026, 11, 13, 13, 50).getTime()
+  vi.setSystemTime(now)
+  vi.mocked(llm).mockResolvedValue(JSON.stringify({ reminder: { title: 'Walk', afterSeconds: 120 } }))
+  const reply = await ask('Walk ka alarm do pal nahi, do minnit baad lagao', [])
+  expect(reply.usedModel).toBe(true)
+  expect(reply.proposals).toMatchObject([{ type: 'task', fields: { title: 'Walk', due: now + 120000, remind: true } }])
+  expect((await ask('Kab walk ka alarm lagega?', [])).proposals).toEqual([])
 })
 
 test.each([
@@ -95,4 +112,29 @@ test('offers matching tasks for an explicit edit without asking the model', asyn
 test('previews several record types from one message', async () => {
   const reply = await ask('Coffee ₹150 kharch; 2 minute baad walk yaad dilana; Note: Project plan: Send the draft', [])
   expect(reply.proposals.map((p) => p.type)).toEqual(['expense', 'task', 'note'])
+})
+
+test('lists and opens eligible records locally across record types', async () => {
+  const notes = await ask('Notes dikhao', recs)
+  expect(notes.recordPlan?.matches.map(({ id }) => id)).toEqual(['2'])
+  expect((await ask('Find locker', recs)).recordPlan?.matches).toEqual([])
+  expect((await ask('Edit Bank timings', recs)).recordPlan?.action.operation).toBe('edit')
+  expect(llm).not.toHaveBeenCalled()
+})
+
+test('previews a typed Gemma action without changing the original note', async () => {
+  vi.mocked(llm).mockResolvedValue(JSON.stringify({
+    action: { operation: 'append_note', query: 'Bank timings', kind: 'note', value: 'Closed on Monday' },
+  }))
+  const reply = await ask('Bank timings me Closed on Monday jod do', recs)
+  expect(reply.recordPlan).toMatchObject({ matches: [{ id: '2', body: '10 to 4' }], action: { value: 'Closed on Monday' } })
+  expect(reply.proposals).toEqual([])
+})
+
+test('ignores an unsolicited trash action and invalid tool payloads', async () => {
+  const action = { operation: 'trash', query: 'Bank timings', kind: 'note' }
+  vi.mocked(llm).mockResolvedValue(JSON.stringify({ action }))
+  expect((await ask('Bank timings ke baare me batao', recs)).recordPlan).toBeUndefined()
+  vi.mocked(llm).mockResolvedValue(JSON.stringify({ action: { ...action, extra: 'purge' } }))
+  expect((await ask('Bank timings hata do', recs)).recordPlan).toBeUndefined()
 })

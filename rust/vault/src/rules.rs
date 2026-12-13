@@ -10,6 +10,73 @@ use crate::VaultError;
 pub struct ModelReply<'a> {
     pub reply: &'a str,
     pub proposals: Vec<&'a str>,
+    pub action: Option<ModelAction>,
+    pub reminder: Option<ModelReminder>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelReminder {
+    title: String,
+    after_seconds: u32,
+}
+
+impl ModelReminder {
+    fn valid(&self) -> bool {
+        !self.title.trim().is_empty()
+            && self.title.chars().count() <= 256
+            && (1..=31 * 86400).contains(&self.after_seconds)
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Operation {
+    Find,
+    Edit,
+    Rename,
+    AppendNote,
+    Trash,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RecordKind {
+    Task,
+    Note,
+    Bill,
+    Date,
+    Item,
+    Expense,
+    Med,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelAction {
+    operation: Operation,
+    query: String,
+    kind: Option<RecordKind>,
+    value: Option<String>,
+}
+
+impl ModelAction {
+    fn valid(&self) -> bool {
+        let query = self.query.trim();
+        if query.len() > 512
+            || (query.is_empty()
+                && (!matches!(self.operation, Operation::Find) || self.kind.is_none()))
+        {
+            return false;
+        }
+        match self.operation {
+            Operation::Rename | Operation::AppendNote => self
+                .value
+                .as_ref()
+                .is_some_and(|value| !value.trim().is_empty() && value.len() <= 4096),
+            _ => self.value.is_none(),
+        }
+    }
 }
 
 /// Read only supported output fields from the local model. Proposals still require confirmation.
@@ -28,7 +95,20 @@ pub fn model_reply(value: &Value) -> Option<ModelReply<'_>> {
         .filter(|entry| !entry.trim().is_empty())
         .take(8)
         .collect();
-    Some(ModelReply { reply, proposals })
+    let action = object
+        .get("action")
+        .and_then(|action| ModelAction::deserialize(action).ok())
+        .filter(ModelAction::valid);
+    let reminder = object
+        .get("reminder")
+        .and_then(|reminder| ModelReminder::deserialize(reminder).ok())
+        .filter(ModelReminder::valid);
+    Some(ModelReply {
+        reply,
+        proposals,
+        action,
+        reminder,
+    })
 }
 
 type Versions = Map<String, Value>;

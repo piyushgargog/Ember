@@ -3,6 +3,7 @@ import { Mic, Square, Send, Check, Sparkles, Cpu } from 'lucide-react'
 import { useVault } from '../store/vault'
 import { ask } from '../ai/assistant'
 import { applyTaskChange, type TaskPlan } from '../ai/taskCommands'
+import { applyRecordAction, currentActionRecord, recordName, type RecordActionPlan } from '../ai/recordActions'
 import { listen } from '../ai/voice'
 import { fmtWhen, type Proposal } from '../lib/parse'
 import { blank, Editor } from '../components/Editor'
@@ -10,7 +11,7 @@ import { Btn, Card, cx, toast, toastErr } from '../components/ui'
 import type { AnyRecord } from '../types'
 import { TYPE_LABEL } from '../types'
 
-interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; usedModel?: boolean; savedIdx?: number[] }
+interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; usedModel?: boolean; savedIdx?: number[] }
 
 export default function Assistant({ initial, onClose }: { initial?: string; onClose?: () => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
@@ -23,6 +24,7 @@ export default function Assistant({ initial, onClose }: { initial?: string; onCl
   const stopRecording = useRef<(() => void) | null>(null)
   useEffect(() => () => voiceAbort.current?.abort(), [])
   const [edit, setEdit] = useState<AnyRecord | null>(null)
+  const [editExisting, setEditExisting] = useState(false)
   const records = useVault((s) => s.records)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs, thinking])
@@ -38,7 +40,7 @@ export default function Assistant({ initial, onClose }: { initial?: string; onCl
     setThinking(true)
     try {
       const r = await ask(t, Object.values(records), history)
-      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, usedModel: r.usedModel, savedIdx: [] }])
+      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, recordPlan: r.recordPlan, usedModel: r.usedModel, savedIdx: [] }])
     } catch (e) { toastErr(e) } finally { sending.current = false; setThinking(false) }
   }
   const confirm = async (mi: number, pi: number, p: Proposal) => {
@@ -77,7 +79,7 @@ export default function Assistant({ initial, onClose }: { initial?: string; onCl
       {!msgs.length && <div className="mx-auto grid max-w-sm gap-3 py-8">
         <div className="text-lg font-semibold">Aaj kya karna hai?</div>
         <div className="flex flex-wrap gap-2">
-          {['Naya note', 'Kharcha add karo', 'Task reschedule', 'Aaj ka plan'].map((label, index) => <Btn key={label} variant="soft" onClick={() => setText(['Note: ', '₹', 'Move ', 'Aaj kya karna hai?'][index])}>{label}</Btn>)}
+          {['Naya note', 'Notes dhoondo', 'Record edit karo', 'Task reschedule'].map((label, index) => <Btn key={label} variant="soft" onClick={() => setText(['Note: ', 'Find ', 'Edit ', 'Move '][index])}>{label}</Btn>)}
         </div>
       </div>}
       {msgs.map((m, mi) => <div key={mi} className={cx('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
@@ -85,6 +87,7 @@ export default function Assistant({ initial, onClose }: { initial?: string; onCl
           {m.text}
           {m.role === 'assistant' && <div className="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m.usedModel ? <><Cpu size={10} />Gemma · offline</> : <><Sparkles size={10} />offline rules</>}</div>}
           {m.taskPlan && <TaskChangeCard plan={m.taskPlan} />}
+          {m.recordPlan && <RecordActionCard plan={m.recordPlan} onEdit={(record) => { setEditExisting(true); setEdit(record) }} />}
           {m.proposals?.map((p, pi) => <Card key={pi} className="mt-2 bg-neutral-950">
             <div className="text-xs text-neutral-500">{TYPE_LABEL[p.type]}</div>
             <div className="font-medium">{String(p.fields.title ?? p.fields.name ?? '')}</div>
@@ -98,7 +101,7 @@ export default function Assistant({ initial, onClose }: { initial?: string; onCl
               : <div className="mt-1 text-xs text-neutral-400">{proposalDetails(p)}</div>}
             {m.savedIdx?.includes(pi) ? <div className="mt-2 text-xs text-orange-400">✓ Saved</div> :
               <div className="mt-2 flex gap-2"><Btn className="px-3 py-1.5" onClick={() => confirm(mi, pi, p)}><Check size={14} className="mr-1 inline" />Save</Btn>
-                <Btn variant="soft" className="px-3 py-1.5" onClick={() => setEdit(blank(p.type, p.fields))}>Edit</Btn></div>}
+                <Btn variant="soft" className="px-3 py-1.5" onClick={() => { setEditExisting(false); setEdit(blank(p.type, p.fields)) }}>Edit</Btn></div>}
           </Card>)}
         </div></div>)}
       {thinking && <div className="text-sm text-neutral-500">Thinking…</div>}
@@ -113,8 +116,42 @@ export default function Assistant({ initial, onClose }: { initial?: string; onCl
       <Btn onClick={() => send()} disabled={thinking || !text.trim()} aria-label="Send"><Send size={18} /></Btn>
     </div>
     {onClose && null}
-    <Editor rec={edit} onClose={() => setEdit(null)} />
+    <Editor rec={edit} expectedUpdatedAt={editExisting ? edit?.updatedAt : undefined} onClose={() => setEdit(null)} />
   </div>
+}
+
+function RecordActionCard({ plan, onEdit }: { plan: RecordActionPlan; onEdit: (record: AnyRecord) => void }) {
+  const { matches, action, total } = plan
+  const isEditor = action.operation === 'find' || action.operation === 'edit'
+  const [chosen, setChosen] = useState(matches.length === 1 ? matches[0] : undefined)
+  const [applied, setApplied] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  if (!matches.length) return null
+
+  if (isEditor || !chosen) return <Card className="mt-2 space-y-2 bg-neutral-950">
+    {matches.map((record) => <Btn key={record.id} variant="soft" className="block w-full text-left" onClick={() => {
+      if (!isEditor) { setChosen(record); return }
+      try { onEdit(currentActionRecord(record)) } catch (error) { toastErr(error) }
+    }}>{recordName(record)} · {TYPE_LABEL[record.type]}</Btn>)}
+    {total > matches.length && <p className="text-xs text-neutral-400">Pehle {matches.length} results. Baaki ke liye search thoda specific karo.</p>}
+  </Card>
+
+  return <Card className="mt-2 bg-neutral-950">
+    <div className="font-medium">{recordName(chosen)} · {TYPE_LABEL[chosen.type]}</div>
+    <div className="mt-1 whitespace-pre-wrap break-words text-sm text-neutral-400">{action.operation === 'trash' ? 'Trash mein move karo' : action.operation === 'rename' ? `Naya naam — ${action.value}` : `Note mein append — ${action.value}`}</div>
+    {applied ? <div className="mt-2 text-xs text-orange-300" role="status">✓ Change saved</div> : <div className="mt-3 flex flex-wrap gap-2">
+      <Btn disabled={busy} onClick={async () => {
+        if (pending.current) return
+        pending.current = true
+        setBusy(true)
+        try { await applyRecordAction(chosen, action); setApplied(true) }
+        catch (error) { toastErr(error) }
+        finally { pending.current = false; setBusy(false) }
+      }}>{action.operation === 'trash' ? 'Move to Trash' : 'Confirm change'}</Btn>
+      {matches.length > 1 && <Btn variant="ghost" disabled={busy} onClick={() => setChosen(undefined)}>Choose another</Btn>}
+    </div>}
+  </Card>
 }
 
 function proposalDetails(p: Proposal) {
