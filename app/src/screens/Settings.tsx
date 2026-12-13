@@ -29,7 +29,6 @@ export default function Settings() {
   const [driveMismatch, setDriveMismatch] = useState(false)
   const [drivePhoneStatus, setDrivePhoneStatus] = useState<string>()
   const [model, setModel] = useState<ModelStatus | null>(null)
-  const [localHelper, setLocalHelper] = useState(false)
   const [localUnlock, setLocalUnlock] = useState(false)
   const [wm, setWm] = useState<WebModelStatus | null>(null)
   const webDl = useWebDownload()
@@ -41,7 +40,6 @@ export default function Settings() {
     getClientId().then((v) => setCid(v ?? ''))
     getMeta<string>('rpId').then((v) => setRpId(v ?? ''))
     getMeta<boolean>('smsAuto').then((v) => setSmsOn(!!v))
-    if (!isNative()) getMeta<boolean>('localAiHelper').then((v) => setLocalHelper(!!v)).catch(() => null)
     if (!isNative()) hasBrowserUnlock().then(setLocalUnlock).catch(() => null)
     if (isNative()) {
       Gemma.status().then(setModel).catch(() => null)
@@ -77,10 +75,6 @@ export default function Settings() {
             <Btn variant="soft" disabled={busy} onClick={() => run(async () => { await Gemma.pickModel(); setModel(await Gemma.status()); toast('Model imported') })}>Pick .litertlm file</Btn>
           </div></>}
       </Card>
-      {!isNative() && <Card>
-        <Toggle on={localHelper} label="Use the laptop AI helper" onChange={(on) => run(async () => { await setMeta('localAiHelper', on); setLocalHelper(on) })} />
-        <p className="text-sm text-neutral-400">Qwen 7B can split multi-item requests through Ollama on this laptop. It receives only the message you enter.</p>
-      </Card>}
     </Section>
 
     <Section title="Reminders & summary">

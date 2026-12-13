@@ -10,7 +10,7 @@ import { Btn, Card, cx, toast, toastErr } from '../components/ui'
 import type { AnyRecord } from '../types'
 import { TYPE_LABEL } from '../types'
 
-interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; usedModel?: boolean; usedHelper?: boolean; savedIdx?: number[] }
+interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; usedModel?: boolean; savedIdx?: number[] }
 
 export default function Assistant({ initial, onClose }: { initial?: string; onClose?: () => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
@@ -38,7 +38,7 @@ export default function Assistant({ initial, onClose }: { initial?: string; onCl
     setThinking(true)
     try {
       const r = await ask(t, Object.values(records), history)
-      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, usedModel: r.usedModel, usedHelper: r.usedHelper, savedIdx: [] }])
+      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, usedModel: r.usedModel, savedIdx: [] }])
     } catch (e) { toastErr(e) } finally { sending.current = false; setThinking(false) }
   }
   const confirm = async (mi: number, pi: number, p: Proposal) => {
@@ -83,7 +83,7 @@ export default function Assistant({ initial, onClose }: { initial?: string; onCl
       {msgs.map((m, mi) => <div key={mi} className={cx('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
         <div className={cx('max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm', m.role === 'user' ? 'bg-orange-400 text-neutral-950' : 'bg-neutral-900')}>
           {m.text}
-          {m.role === 'assistant' && <div className="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m.usedModel || m.usedHelper ? <><Cpu size={10} />{m.usedHelper ? 'Laptop helper · local' : 'Gemma · offline'}</> : <><Sparkles size={10} />offline rules</>}</div>}
+          {m.role === 'assistant' && <div className="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m.usedModel ? <><Cpu size={10} />Gemma · offline</> : <><Sparkles size={10} />offline rules</>}</div>}
           {m.taskPlan && <TaskChangeCard plan={m.taskPlan} />}
           {m.proposals?.map((p, pi) => <Card key={pi} className="mt-2 bg-neutral-950">
             <div className="text-xs text-neutral-500">{TYPE_LABEL[p.type]}</div>

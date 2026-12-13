@@ -5,9 +5,8 @@ import { explicitNote, parseQuick, fmtWhen, type Proposal } from '../lib/parse'
 import { dateOccurrence, dayKey } from '../lib/actions'
 import { llm } from './engine'
 import { planTaskChange, type TaskPlan } from './taskCommands'
-import { splitCapture } from './localHelper'
 
-export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; usedHelper?: boolean; taskPlan?: TaskPlan }
+export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan }
 
 const QUESTION = /\?|^\s*(kya|kab|kaha|kahan|kitna|kitne|kitni|kaun|kaunsa|konsa|kaise|kyu|kyun|batao|bata|dikhao|show|list|what|when|where|how|which|who|summary)\b/i
 const REMINDER_REQUEST = /\b(?:remind me|set (?:a )?reminder|yaad (?:dilana|dilao|dila dena|dila do))\b/i
@@ -119,9 +118,9 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   const now = new Date()
   const isQ = QUESTION.test(input)
   if (!isQ && !explicitNote(input)) {
-    const batch = await splitCapture(input)
-    if (batch && batch.parts.every((part) => !QUESTION.test(part) && !planTaskChange(part, records, now))) {
-      return { text: 'Items check karke save karo.', proposals: batch.parts.map((part) => parseQuick(part, now)), usedModel: false, usedHelper: batch.usedModel }
+    const parts = input.split(/\s*(?:\n|;|\b(?:and then|aur phir)\b)\s*/i).map((part) => part.trim()).filter(Boolean)
+    if (parts.length > 1 && parts.length <= 8 && parts.every((part) => !QUESTION.test(part) && !planTaskChange(part, records, now))) {
+      return { text: 'Items check karke save karo.', proposals: parts.map((part) => parseQuick(part, now)), usedModel: false }
     }
   }
   const plan = isQ ? undefined : planTaskChange(input, records, now)

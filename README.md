@@ -33,6 +33,6 @@ Host Digital Asset Links for the package and signing certificate at your passkey
 | --- | --- |
 | Google Drive and Calendar | Create your own Google Cloud project and enable the APIs you plan to use. Register the web origin and Android signing identity. Copy `app/.env.example` to `app/.env.local` and set the Web OAuth client ID. Drive stores Ember ciphertext in the app-specific folder. Calendar sends the details of entries you choose to sync to Google Calendar. |
 | Android reminder push | Register the app in your Firebase project and put `google-services.json` in `app/android/app/`. Deploy [`push-relay`](push-relay/README.md) and set `VITE_EMBER_PUSH_RELAY`. |
-| Laptop AI helper | Run Ollama on `127.0.0.1:11434` with cloud features disabled, allow your Ember web origin in `OLLAMA_ORIGINS`, and run `ollama pull qwen2.5:7b`. Turn on the helper in Ember Settings. It only receives the current multi-item command. |
+| Offline AI | Download Gemma from Ember Settings when you want model-assisted chat. Offline rules cover quick capture and supported task edits without a model download. |
 
 Keep signing keys, OAuth secrets, Firebase deployment files, pairing codes, Recovery Kits, and model downloads in local storage. The examples contain public configuration names only.
