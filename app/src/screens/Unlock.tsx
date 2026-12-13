@@ -37,8 +37,8 @@ export default function Unlock() {
     {mode === 'recovery' && <Recovery />}
     {mode === 'new-site' && <SitePasskey />}
     <div className="mt-6 flex flex-col gap-1">
-      {!Capacitor.isNativePlatform() && import.meta.env.VITE_EMBER_ENABLE_SITE_MIGRATION === '1' && mode !== 'new-site' &&
-        <Btn variant="soft" onClick={() => setMode('new-site')}>Add a passkey for this new site</Btn>}
+      {import.meta.env.VITE_EMBER_ENABLE_SITE_MIGRATION === '1' && mode !== 'new-site' &&
+        <Btn variant="soft" onClick={() => setMode('new-site')}>{Capacitor.isNativePlatform() ? 'Add phone passkey for the new site' : 'Add a passkey for this new site'}</Btn>}
       {mode !== 'full' && <Btn variant="ghost" onClick={() => setMode('full')}>Use password + passkey</Btn>}
       {mode !== 'local' && localUnlock && <Btn variant="ghost" onClick={() => setMode('local')}>Use this browser's device passphrase</Btn>}
       {mode !== 'recovery' && <Btn variant="ghost" onClick={() => setMode('recovery')}>Use recovery code</Btn>}

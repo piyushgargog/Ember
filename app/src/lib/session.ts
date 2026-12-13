@@ -4,7 +4,7 @@ import {
   ready, createVault, unlockWithFactors, unlockWithRecovery, rewrap, formatSecretKey, parseSecretKey,
   formatRecovery, rand, b64, unb64, seal, open, pinKey, S, type VaultHeader, type Box,
 } from '../crypto/core'
-import { createPasskey, assertAny } from '../crypto/passkey'
+import { createPasskey, assertAny, DEFAULT_PASSKEY_RP_ID } from '../crypto/passkey'
 import { useVault } from '../store/vault'
 import { browserUnlockAvailable, enrollBrowserUnlock, openBrowserUnlock, removeBrowserUnlock } from './browserUnlock'
 
@@ -183,14 +183,17 @@ export async function addSitePasskeyFromRecovery(code: string, secretKeyInput: s
   let opened = false
   try {
     dk = unlockWithRecovery(header, code)
-    const passkey = await createPasskey('This site')
+    const rpId = Capacitor.isNativePlatform() ? DEFAULT_PASSKEY_RP_ID : undefined
+    const label = rpId ? 'Phone' : 'This site'
+    const passkey = await createPasskey(label, false, rpId)
     prf = passkey.prf
-    const next = rewrap(header, dk, password, secretKey, prf, passkey.credId, passkey.prfSalt, 'This site', true)
+    const next = rewrap(header, dk, password, secretKey, prf, passkey.credId, passkey.prfSalt, label, true)
     const entry = next.passkeys.find((candidate) => candidate.credId === passkey.credId)!
     await db.transaction('rw', db.meta, async () => {
       const current = await getMeta<VaultHeader>('header')
       if (!current || current.salt !== header.salt || current.recovery.c !== header.recovery.c) throw new Error('The vault changed. Fetch it from Drive and retry.')
       await setMeta('header', { ...current, passkeys: [...current.passkeys.filter((candidate) => candidate.credId !== entry.credId), entry] })
+      if (rpId) await setMeta('rpId', rpId)
       await setMeta('secretKey', formatSecretKey(secretKey))
       await setMeta('lastFullUnlock', Date.now())
     })

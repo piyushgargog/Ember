@@ -20,11 +20,11 @@ export function passkeySupported() {
   return native() || (typeof window !== 'undefined' && !!window.PublicKeyCredential && !!navigator.credentials)
 }
 
-export async function createPasskey(label = 'Ember', onThisDevice = false): Promise<{ credId: string; prfSalt: string; prf: Uint8Array }> {
+export async function createPasskey(label = 'Ember', onThisDevice = false, nativeRpId?: string): Promise<{ credId: string; prfSalt: string; prf: Uint8Array }> {
   if (!passkeySupported()) throw new Error('Passkeys are not supported in this browser')
   const prfSalt = rand(32)
   if (native()) {
-    const rpId = await getRpId()
+    const rpId = nativeRpId || await getRpId()
     if (!rpId) throw new Error('Set the passkey domain (rpId) in Settings → Phone setup first')
     const req = {
       rp: { id: rpId, name: 'Ember' }, user: { id: b64url(rand(16)), name: label, displayName: label },
