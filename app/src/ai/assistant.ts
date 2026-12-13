@@ -132,7 +132,7 @@ function actionReply(recordPlan: RecordActionPlan, usedModel: boolean): Assistan
 export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = []): Promise<AssistantReply> {
   const now = new Date()
   if (/\p{Script=Devanagari}/u.test(input)) {
-    const roman = spokenHinglish(input)
+    const roman = await spokenHinglish(input)
     if (REMINDER_REQUEST.test(roman)) input = roman
   }
   const isQ = isQuestion(input)

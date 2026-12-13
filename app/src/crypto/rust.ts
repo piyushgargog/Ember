@@ -1,5 +1,4 @@
-import wasm from '../generated/ember_vault_bytes.js'
-import {
+import init, {
   initSync, auth_tag, blake2b, constant_time_equal, decode_base64, decrypt_bytes,
   encode_base64, encrypt_bytes, random_bytes, random_uniform, Sha256Stream,
   passkey_kek, pin_kek, recovery_kek, compare_sync_versions, merge_sync_versions,
@@ -19,14 +18,22 @@ export function openDriveBatch<T>(key: Uint8Array, ciphertext: string): T {
   const bytes = open_drive_batch(key, utf8(ciphertext))
   try { return JSON.parse(decodeText(bytes)) } finally { bytes.fill(0) }
 }
-let initialized = false
+let initialized: Promise<void> | null = null
 
+/**
+ * Loads the Rust engine once. Browsers and the Android WebView fetch the separate, cacheable .wasm
+ * file. Where that fetch is impossible (Node tests), the embedded copy is loaded on demand instead.
+ */
 export function initVaultCrypto() {
-  if (initialized) return
-  const binary = atob(wasm)
-  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
-  initSync({ module: bytes })
-  initialized = true
+  return initialized ??= (async () => {
+    try {
+      if (typeof window === 'undefined') throw new Error('no fetch for local files')
+      await init({ module_or_path: new URL('../generated/ember_vault_bg.wasm', import.meta.url) })
+    } catch {
+      const { default: wasm } = await import('../generated/ember_vault_bytes.js')
+      initSync({ module: Uint8Array.from(atob(wasm), (character) => character.charCodeAt(0)) })
+    }
+  })()
 }
 
 export const utf8 = (value: string) => encoder.encode(value)

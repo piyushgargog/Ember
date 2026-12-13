@@ -1,5 +1,4 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import Sanscript from '@indic-transliteration/sanscript'
 
 interface SpeechPlugin {
   listen(): Promise<{ text: string }>
@@ -16,8 +15,10 @@ const numberWords: Record<string, number> = {
   saat: 7, aath: 8, nau: 9, das: 10, gyaarah: 11, baarah: 12, pandrah: 15, bees: 20, bis: 20, tis: 30, tees: 30,
 }
 
-export function spokenHinglish(input: string) {
-  const romanized = input.replace(/[\u0900-\u097F]+/g, (word) => commonWords[word] ?? Sanscript.t(word, 'devanagari', 'itrans', { syncope: true })
+/** Romanizes Devanagari speech into Hinglish. The transliteration tables load only when first needed. */
+export async function spokenHinglish(input: string) {
+  const Sanscript = /[\u0900-\u097F]/.test(input) ? (await import('@indic-transliteration/sanscript')).default : null
+  const romanized = input.replace(/[\u0900-\u097F]+/g, (word) => commonWords[word] ?? Sanscript!.t(word, 'devanagari', 'itrans', { syncope: true })
     .replace(/\.[nN]/g, 'n')
     .replace(/[AIUTDNMॉ]/g, (letter: string) => romanLetters[letter]))
   return romanized.replace(/\b([a-z]+)(?=\s+(?:baje|bje|minat|min|minute|ghanta|ghante|din)\b)/gi,
@@ -41,5 +42,5 @@ export async function listen(options: {
     text = await webListen(options)
   }
   signal?.throwIfAborted()
-  return spokenHinglish(text)
+  return await spokenHinglish(text)
 }

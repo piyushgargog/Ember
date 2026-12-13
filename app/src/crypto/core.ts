@@ -4,7 +4,7 @@
 import { b64, unb64, rand, utf8, decodeText, decryptBytes, encryptBytes, initVaultCrypto, passkeyKek, pinKek, randomUniform, recoveryKek } from './rust'
 
 export async function ready() {
-  initVaultCrypto()
+  await initVaultCrypto()
 }
 export { b64, rand, unb64, utf8 }
 

@@ -95,6 +95,7 @@ export function Money() {
   const borrowedOpen = udhaar.filter((x) => x.kind === 'borrowed' && !x.settled).reduce((s, x) => s + x.amount, 0)
   const bills = live(records, 'bill').sort((a, b) => a.due - b.due)
   const diff = spent - prevSpent
+  const budget = useVault((s) => s.settings.monthlyBudget)
   return <>
     <Header title="Money" right={<AddBtn type={tab === 'bills' ? 'bill' : 'expense'} open={e.open} />} />
     <Chips value={tab} onChange={setTab} options={[{ v: 'month', l: 'This month' }, { v: 'udhaar', l: 'Lent & borrowed' }, { v: 'bills', l: 'Bills' }]} />
@@ -104,6 +105,7 @@ export function Money() {
           {prevSpent > 0 && <p className={cx('mt-0.5 text-xs', diff > 0 ? 'text-kiln' : 'text-sage')}>{money(Math.abs(diff))} {diff > 0 ? 'more' : 'less'} than last month so far</p>}</div>
         <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">Income</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-sage">{money(income)}</p></div>
       </div>
+      <BudgetBar spent={spent} budget={budget} />
       {cats.length > 0 && <Section title="By category"><Card className="space-y-3 p-4">{cats.map(([c, v]) => <div key={c}>
         <div className="flex justify-between text-sm"><span>{c}</span><span className="tabular-nums text-neutral-400">{money(v)}</span></div>
         <div className="mt-1.5 h-1.5 rounded-full bg-neutral-800"><div className="h-1.5 rounded-full bg-orange-400" style={{ width: `${(v / spent) * 100}%` }} /></div></div>)}</Card></Section>}
@@ -136,6 +138,34 @@ function BillRow({ b, onOpen }: { b: Bill; onOpen: () => void }) {
       <span className={cx('block text-sm', !paid && soon ? 'text-glow' : 'text-neutral-400')}>{paid ? 'Paid' : `Due ${fmtWhen(b.due)}`}{b.repeat !== 'none' ? `, ${b.repeat}` : ''}</span></button>
     {!paid && <Btn variant="soft" className="px-3 py-1.5" onClick={async () => { await payBill(b); toast('Marked paid') }}>Paid</Btn>}
   </Card>
+}
+
+function BudgetBar({ spent, budget }: { spent: number; budget?: number }) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(budget ? String(budget) : '')
+  const save = async () => {
+    const n = Math.round(Number(value))
+    await useVault.getState().updateSettings({ monthlyBudget: n > 0 ? n : undefined })
+    setEditing(false)
+    toast(n > 0 ? `Monthly budget set to ${money(n)}` : 'Budget removed')
+  }
+  if (editing) return <form className="mb-7 flex gap-2" onSubmit={(ev) => { ev.preventDefault(); void save() }}>
+    <Input aria-label="Monthly budget in rupees" inputMode="numeric" autoFocus value={value} onChange={(ev) => setValue(ev.target.value.replace(/\D/g, ''))} placeholder="Monthly budget, e.g. 20000" />
+    <Btn type="submit">Save</Btn><Btn type="button" variant="ghost" onClick={() => setEditing(false)}>Cancel</Btn>
+  </form>
+  if (!budget) return <button type="button" onClick={() => setEditing(true)} className="-mt-4 mb-7 text-sm text-neutral-400 underline-offset-4 hover:text-neutral-200 hover:underline">Set a monthly budget</button>
+  const used = spent / budget
+  const day = new Date().getDate(), days = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate()
+  const left = budget - spent
+  return <div className="-mt-3 mb-7">
+    <div className="flex items-baseline justify-between text-sm"><span className={cx(left < 0 ? 'text-kiln' : 'text-neutral-300')}>{left < 0 ? `${money(-left)} over budget` : `${money(left)} left of ${money(budget)}`}</span>
+      <button type="button" onClick={() => setEditing(true)} className="text-neutral-500 hover:text-neutral-300">Edit</button></div>
+    <div className="relative mt-1.5 h-2 rounded-full bg-neutral-800" role="meter" aria-label="Budget used" aria-valuemin={0} aria-valuemax={budget} aria-valuenow={spent}>
+      <div className={cx('h-2 rounded-full', used > 1 ? 'bg-kiln' : used > day / days ? 'bg-orange-400' : 'bg-sage')} style={{ width: `${Math.min(used, 1) * 100}%` }} />
+      <div className="absolute top-[-3px] h-3.5 w-0.5 rounded bg-neutral-400" style={{ left: `${(day / days) * 100}%` }} title="Where you'd be at an even pace" />
+    </div>
+    {left > 0 && <p className="mt-1.5 text-xs text-neutral-500">About {money(Math.floor(left / (days - day + 1)))} a day for the rest of the month</p>}
+  </div>
 }
 
 // ---------------- Vault ----------------
@@ -173,11 +203,15 @@ function VaultRow({ v, onOpen }: { v: VaultItem; onOpen: () => void }) {
 }
 
 // ---------------- Generic simple lists ----------------
-function SimpleList<T extends AnyRecord>({ title, type, sub, items, row, empty }: { title: string; type: RecordType; sub?: string; items: T[]; row: (r: T) => ReactNode; empty: string }) {
+function SimpleList<T extends AnyRecord>({ title, type, sub, items, row, empty, searchText }: { title: string; type: RecordType; sub?: string; items: T[]; row: (r: T) => ReactNode; empty: string; searchText?: (r: T) => string }) {
   const e = useEditor()
+  const [q, setQ] = useState('')
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const shown = searchText && words.length ? items.filter((r) => { const text = searchText(r).toLowerCase(); return words.every((w) => text.includes(w)) }) : items
   return <>
     <Header title={title} sub={sub} right={<AddBtn type={type} open={e.open} />} />
-    {items.length ? <div className="list-group">{items.map((r) => <Card key={r.id} onClick={() => e.open(r)}>{row(r)}</Card>)}</div> : <Empty>{empty}</Empty>}
+    {searchText && items.length > 3 && <div className="relative mb-5"><Search size={17} className="pointer-events-none absolute left-3.5 top-3.5 text-neutral-500" /><Input aria-label={`Search ${title}`} value={q} onChange={(ev) => setQ(ev.target.value)} placeholder={`Search ${title.toLowerCase()}`} className="pl-10" /></div>}
+    {shown.length ? <div className="list-group">{shown.map((r) => <Card key={r.id} onClick={() => e.open(r)}>{row(r)}</Card>)}</div> : <Empty>{items.length ? `Nothing matches “${q.trim()}”.` : empty}</Empty>}
     {e.view}
   </>
 }
@@ -185,7 +219,7 @@ function SimpleList<T extends AnyRecord>({ title, type, sub, items, row, empty }
 export function Notes() {
   const records = useVault((s) => s.records)
   const notes = live(records, 'note').sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt)
-  return <SimpleList<Note> title="Notes" type="note" items={notes} empty="No notes yet. Type “Note: …” in Add or ask, or tap +." row={(n) => <>
+  return <SimpleList<Note> title="Notes" type="note" items={notes} searchText={(n) => `${n.title} ${n.secret ? '' : n.body} ${n.tags.join(' ')} ${n.checklist.map((c) => c.text).join(' ')}`} empty="No notes yet. Type “Note: …” in Add or ask, or tap +." row={(n) => <>
     <div className="flex items-center gap-1.5 font-medium">{n.pinned && <Pin size={13} className="text-glow" aria-label="Pinned" />}{n.secret && <Lock size={13} className="text-neutral-400" aria-label="Private" />}<span className="truncate">{n.title}</span></div>
     {n.body && <div className="mt-0.5 line-clamp-2 text-sm text-neutral-400">{n.body}</div>}
     {(n.checklist.length > 0 || n.attachments.length > 0 || n.tags.length > 0) && <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-neutral-500">
@@ -208,7 +242,7 @@ export function Dates() {
 export function Items() {
   const records = useVault((s) => s.records)
   const items = live(records, 'item').sort((a, b) => a.title.localeCompare(b.title))
-  return <SimpleList<Item> title="Where is it?" type="item" sub="Where you kept things" items={items} empty="Tell Ember where you kept something, like “passport almari ke upar wale drawer mein”."
+  return <SimpleList<Item> title="Where is it?" type="item" sub="Where you kept things" items={items} searchText={(i) => `${i.title} ${i.place} ${i.notes ?? ''}`} empty="Tell Ember where you kept something, like “passport almari ke upar wale drawer mein”."
     row={(i) => <><div className="font-medium">{i.title}</div><div className="flex items-center gap-1.5 text-sm text-neutral-400"><MapPin size={13} className="shrink-0" />{i.place || 'No place saved'}</div></>} />
 }
 export function Meds() {
