@@ -13,6 +13,8 @@ export interface Settings {
   calLastPush?: number
   lastDriveSync?: number
   lastBackup?: number
+  lastExport?: number // last encrypted backup file saved or shared off the device
+  backupNudgeSnoozed?: number
   lastSummary?: Record<string, string> // 'morning'|'night' -> date
   smsLastRead?: number
   smsUnread?: { id: string; address: string; body: string; date: number }[] // bank SMS our parsers couldn't read

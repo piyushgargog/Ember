@@ -23,6 +23,18 @@ npm run build
 
 The release site is generated in `app/dist`. Serve a deployed vault from HTTPS on a dedicated origin. Keep a Recovery Kit before moving a vault to another origin because browser storage and passkeys depend on the origin or relying party.
 
+## Everyday use
+
+- **Today** shows the next reminder first, then the day's timeline, bills, dates, medicines and spending.
+- **Add or ask** turns Hinglish or English into a task, expense, note or reminder. Ember shows a card before saving anything. Gemma runs on the device, and offline rules work without a model.
+- **Share to Ember** (Android): share text or a link from any app. It opens in Add or ask for review.
+- **Home-screen widget** (Android) shows when the next reminder rings, never its title.
+- **Daily brief and weekly review**: plan the day, review it at night, and review the week on Sunday.
+
+## Backups and recovery
+
+Settings → Backup exports an encrypted file. Keep a copy off the device. On a new device, choose **I already have a vault → From backup file**, then unlock with your password, Secret Key and passkey, or with the Recovery Code. Ember reminds you on Today when no backup has left the device for 30 days. See [SECURITY.md](SECURITY.md) for what Ember protects against.
+
 ## Secure Space
 
 Open **Vault → Secure Space** to store passwords, environment variables, and private key-value pairs. Each entry's name and value are encrypted inside the vault using a separate passphrase. Use the same passphrase on devices that share the vault. Ember's Recovery Kit restores the vault and the encrypted entries. Keep the Secure Space passphrase separately to reopen those entries.

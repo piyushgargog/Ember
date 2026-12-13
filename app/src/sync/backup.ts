@@ -145,6 +145,14 @@ export async function downloadBackup() {
   const name = `ember-backup-${new Date().toISOString().slice(0, 10)}.json`
   const { saveOrShare } = await import('../lib/files')
   await saveOrShare(blob, name, 'Ember backup (encrypted)')
+  await useVault.getState().updateSettings({ lastExport: Date.now() })
+}
+
+/** True when no backup has left this device for 30 days and the vault holds something worth keeping. */
+export function backupOverdue(recordCount: number, now = Date.now()) {
+  const s = useVault.getState().settings
+  const last = Math.max(s.lastExport ?? 0, s.lastBackup ?? 0)
+  return recordCount >= 5 && now - last > 30 * 864e5 && now - (s.backupNudgeSnoozed ?? 0) > 7 * 864e5
 }
 
 const PENDING_RESTORE = 'pendingBackupRestore'

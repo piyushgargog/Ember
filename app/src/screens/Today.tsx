@@ -4,11 +4,12 @@ import { useVault } from '../store/vault'
 import { dueNow, act, type Alert } from '../lib/reminders'
 import { facts, smartSummary, describe, searchForUser } from '../ai/assistant'
 import { NotifyWarning } from '../components/NotifyWarning'
+import { backupOverdue, downloadBackup } from '../sync/backup'
 import { fmtWhen } from '../lib/parse'
 import { dateOccurrence, completeTask } from '../lib/actions'
 import { todaysGoogleEvents } from '../sync/calendar'
 import { signedIn } from '../sync/google'
-import { Card, Header, Section, Empty, money, Btn, Input, cx } from '../components/ui'
+import { Card, Header, Section, Empty, money, Btn, Input, cx, toast, toastErr } from '../components/ui'
 import { Editor } from '../components/Editor'
 import type { AnyRecord, Note, Task } from '../types'
 
@@ -49,6 +50,7 @@ export default function Today() {
     <Header title={hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'} sub={new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} />
     <div className="relative mb-6 lg:max-w-xl"><Search size={17} className="pointer-events-none absolute left-3.5 top-3.5 text-neutral-500" /><Input aria-label="Search Ember" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks, notes, places…" className="pl-10" /></div>
     <NotifyWarning />
+    <BackupNudge count={all.filter((r) => !r.deletedAt).length} />
     {q.trim() ? <Section title={results.length ? `${results.length} found` : 'Search'}>{results.length ? results.map((r) => <Card key={r.id} onClick={() => setEdit(r)}><div className="text-sm">{describe(r)}</div></Card>) : <Empty>Nothing matches “{q.trim()}”. Try a shorter word.</Empty>}</Section> : <div className="grid min-w-0 lg:grid-cols-[minmax(0,1.6fr)_minmax(17rem,1fr)] lg:gap-10">
       <div className="min-w-0">
         <NextUp ringing={ringing} upcoming={upcoming} onOpen={setEdit} />
@@ -90,6 +92,20 @@ export default function Today() {
     </div>}
     <Editor rec={edit} onClose={() => setEdit(null)} />
   </>
+}
+
+function BackupNudge({ count }: { count: number }) {
+  useVault((s) => s.settings) // re-render when the export or snooze time changes
+  if (!backupOverdue(count)) return null
+  const last = Math.max(useVault.getState().settings.lastExport ?? 0, useVault.getState().settings.lastBackup ?? 0)
+  return <Card className="mb-6 flex flex-wrap items-center gap-3 text-sm">
+    <div className="min-w-0 flex-1"><div className="font-medium text-neutral-100">Save a backup off this device</div>
+      <div className="text-neutral-300">{last ? `Last backup ${new Date(last).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.` : 'No backup yet.'} If this device is lost, the file and your Recovery Code bring everything back.</div></div>
+    <div className="flex gap-2">
+      <Btn className="px-3.5 py-2" onClick={() => downloadBackup().then(() => toast('Backup saved. Keep it on a laptop or USB drive.')).catch(toastErr)}>Export backup</Btn>
+      <Btn variant="ghost" className="px-3 py-2" onClick={() => useVault.getState().updateSettings({ backupNudgeSnoozed: Date.now() })}>Later</Btn>
+    </div>
+  </Card>
 }
 
 function NextUp({ ringing, upcoming, onOpen }: { ringing?: Alert; upcoming?: Task; onOpen: (r: AnyRecord) => void }) {
