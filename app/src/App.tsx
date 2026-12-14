@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CrashBoundary, logCrash } from './components/Crash'
-import { Search, Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, ChevronRight, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles, Flame, Lock } from 'lucide-react'
+import { CalendarDays, Search, Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, ChevronRight, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles, Flame, Lock } from 'lucide-react'
 import { Capacitor } from '@capacitor/core'
 import { ready } from './crypto/core'
 import { useVault } from './store/vault'
@@ -10,6 +10,8 @@ import Unlock from './screens/Unlock'
 import Today from './screens/Today'
 import Assistant from './screens/Assistant'
 import { SearchAll, openSearch } from './components/SearchAll'
+import { autoCreateSubscriptionBills } from './lib/autoBills'
+import { Calendar } from './screens/Calendar'
 import Settings from './screens/Settings'
 import { Tasks, Money, Vault, Notes, Dates, Items, Meds, Trash } from './screens/Lists'
 import { startWebReminderLoop, setupNative, rescheduleNative, flushPending, setReplyHandler } from './lib/reminders'
@@ -34,7 +36,7 @@ if (Capacitor.isNativePlatform()) {
 
 const AUTO_LOCK_MS = 60_000
 type Tab = 'today' | 'tasks' | 'money' | 'vault' | 'more'
-type Sub = null | 'notes' | 'dates' | 'items' | 'meds' | 'trash' | 'settings'
+type Sub = null | 'notes' | 'dates' | 'items' | 'meds' | 'trash' | 'settings' | 'calendar'
 
 export default function App() {
   const status = useVault((s) => s.status)
@@ -116,10 +118,17 @@ function Shell() {
   useEffect(() => startWebReminderLoop(() => setTick((x) => x + 1)), [])
   useEffect(() => { setReplyHandler((text) => setAi({ open: true, initial: text })) }, [])
   useEffect(() => {
+    // Monthly payments become bills a few seconds after records change (SMS import, a new expense, a sync).
+    let timer = setTimeout(autoCreateSubscriptionBills, 4000)
+    const stop = useVault.subscribe((s, prev) => { if (s.records !== prev.records) { clearTimeout(timer); timer = setTimeout(autoCreateSubscriptionBills, 4000) } })
+    return () => { clearTimeout(timer); stop() }
+  }, [])
+  useEffect(() => {
     linkHandler = async (url) => {
       pendingLink = null
       if (url.startsWith('ember://voice')) { try { const t = await listen(); setAi({ open: true, initial: t }) } catch { setAi({ open: true }) } }
       else if (url.startsWith('ember://add')) setAi({ open: true })
+      else if (url.startsWith('ember://search')) openSearch()
       // Text shared from another app: show it for review, never act on it automatically.
       else if (url.startsWith('ember://share')) setAi({ open: true, draft: (new URL(url).searchParams.get('text') ?? '').slice(0, 4000) })
     }
@@ -141,7 +150,7 @@ function Shell() {
 
   let body: ReactNode
   if (tab === 'more' && sub) body = <><button onClick={() => setSub(null)} className="safe-t -ml-1 mt-3 flex items-center text-sm text-neutral-400 lg:hidden"><ChevronLeft size={16} />More</button>
-    {sub === 'notes' && <Notes />}{sub === 'dates' && <Dates />}{sub === 'items' && <Items />}{sub === 'meds' && <Meds />}{sub === 'trash' && <Trash />}{sub === 'settings' && <Settings />}</>
+    {sub === 'notes' && <Notes />}{sub === 'dates' && <Dates />}{sub === 'items' && <Items />}{sub === 'meds' && <Meds />}{sub === 'trash' && <Trash />}{sub === 'settings' && <Settings />}{sub === 'calendar' && <Calendar />}</>
   else body = { today: <Today />, tasks: <Tasks />, money: <Money />, vault: <Vault />, more: <More open={open} /> }[tab]
 
   return <div className="mx-auto flex h-full max-w-lg flex-col lg:max-w-none lg:flex-row">
@@ -153,6 +162,7 @@ function Shell() {
         <NavGroup label="Plan">
           <NavBtn icon={<Home size={18} />} label="Today" on={tab === 'today' && !sub} onClick={() => go('today')} desktop />
           <NavBtn icon={<CheckSquare size={18} />} label="Tasks" on={tab === 'tasks' && !sub} onClick={() => go('tasks')} desktop />
+          <NavBtn icon={<CalendarDays size={18} />} label="Calendar" on={sub === 'calendar'} onClick={() => open('calendar')} desktop />
           <NavBtn icon={<CalendarHeart size={18} />} label="Important dates" on={sub === 'dates'} onClick={() => open('dates')} desktop />
           <NavBtn icon={<Pill size={18} />} label="Medicines" on={sub === 'meds'} onClick={() => open('meds')} desktop />
         </NavGroup>
@@ -202,6 +212,7 @@ function NavGroup({ label, children }: { label: string; children: ReactNode }) {
 function More({ open }: { open: (s: Sub) => void }) {
   const groups: { title: string; items: { s: Sub; icon: ReactNode; l: string; d: string }[] }[] = [
     { title: 'Plan', items: [
+      { s: 'calendar', icon: <CalendarDays size={19} />, l: 'Calendar', d: 'Tasks, bills, birthdays and renewals by day' },
       { s: 'dates', icon: <CalendarHeart size={19} />, l: 'Important dates', d: 'Birthdays, anniversaries, renewals' },
       { s: 'meds', icon: <Pill size={19} />, l: 'Medicines', d: 'Doses and daily reminders' },
     ] },
