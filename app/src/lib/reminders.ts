@@ -13,7 +13,7 @@ const WINDOW_DAYS = 10 // the vault is locked in the background, so we can only 
 const CATCH_UP_MS = 5 * 60_000
 const DAY = 864e5
 import { getMeta, setMeta } from '../db/db'
-import { everyLabel, everySlots } from './every'
+import { everyLabel, everySlots, withWindow } from './every'
 import { applyRepayment, isUdhaar, remaining, udhaarDueAt } from './udhaar'
 import { expiresIn, expiryReminderAt, type Expiring } from './expiry'
 
@@ -34,7 +34,7 @@ export function alertsFor(records: AnyRecord[], from: number, to: number): Alert
       if (t.done) continue
       for (const at of everySlots(every, Math.max(from, t.createdAt), to)) {
         if (every.lastAck && at <= every.lastAck) continue
-        out.push({ key: `every:${t.id}:${at}`, recId: t.id, title: t.title, body: everyLabel(every), at, every: every.minutes * 60000 })
+        out.push({ key: `every:${t.id}:${at}`, recId: t.id, title: t.title, body: everyLabel(withWindow(every)), at, every: every.minutes * 60000 })
       }
     } else if (r.type === 'task') {
       const t = r as Task

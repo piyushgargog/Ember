@@ -209,6 +209,8 @@ function AttachmentView({ a, onRemove }: { a: Attachment; onRemove: () => void }
 
 const EVERY_OPTIONS = [{ v: 0, l: 'Off' }, { v: 15, l: 'Every 15 min' }, { v: 30, l: 'Every 30 min' }, { v: 60, l: 'Every hour' }, { v: 120, l: 'Every 2 hours' }, { v: 180, l: 'Every 3 hours' }, { v: 240, l: 'Every 4 hours' }]
 function EveryField({ label, value, set }: { label: string; value?: Every; set: (v: unknown) => void }) {
+  // The time boxes show 8:00–22:00 when no hours were chosen; save exactly what is shown.
+  useEffect(() => { if (value && (!value.from || !value.to)) set({ ...value, ...DAY_WINDOW }) }, [value, set])
   const allDay = value?.from === '00:00' && value?.to === '24:00'
   const select = 'w-full rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2.5 outline-none focus:border-orange-500'
   return <><Label hint="Rings once each time, until you mark it done">{label}</Label>

@@ -38,7 +38,7 @@ test('slots stay inside the window and align to its start', () => {
   const end = new Date(2026, 11, 15, 12, 0).getTime()
   const slots = everySlots({ minutes: 60, from: '09:00', to: '21:00' }, start, end).map((t) => new Date(t).toTimeString().slice(0, 5))
   expect(slots).toEqual(['16:00', '17:00', '18:00', '19:00', '20:00', '09:00', '10:00', '11:00'])
-  expect(everySlots({ minutes: 60 }, start, end)).toEqual([]) // no hours chosen yet: nothing rings
+  expect(everySlots({ minutes: 60 }, start, end).length).toBeGreaterThan(0) // no hours chosen: rings 8 am–10 pm, never silently not at all
   expect(everySlots({ minutes: 15, from: '00:00', to: '24:00' }, start, start + 10 * 864e5, 150)).toHaveLength(150)
   expect(everyLabel({ minutes: 120, from: '00:00', to: '24:00' })).toBe('Every 2 hours, all day and night')
 })
@@ -51,4 +51,10 @@ test('a night window runs past midnight, and is caught from the start of the nex
   const p = parseEvery('har 2 ghante raat 10 se subah 2 tak paani')
   expect(p?.every).toMatchObject({ minutes: 120, from: '22:00', to: '02:00' })
   expect(parseEvery('har ghante 9 se 9 tak')?.every).toMatchObject({ from: '09:00', to: '21:00' })
+})
+
+test('a series saved without hours still rings, 8 am to 10 pm', () => {
+  const start = new Date(2026, 11, 14, 16, 30).getTime(), end = new Date(2026, 11, 15, 0, 0).getTime()
+  const hours = everySlots({ minutes: 60 }, start, end).map((t) => new Date(t).getHours())
+  expect(hours).toEqual([17, 18, 19, 20, 21])
 })

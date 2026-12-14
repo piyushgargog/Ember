@@ -151,6 +151,12 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   // Preserve the user's amounts, dates and wording for structured non-task captures.
   const original = isQ ? undefined : parseQuick(input, now)
   if (original && original.type !== 'task') return { text: 'Details check karke save karo.', proposals: [original], usedModel: false }
+  // "har 1 ghante …" has no single time, so it never matched the check below and went to the model,
+  // which answers in words: the user got no card and no reminder.
+  if (original?.fields.every) {
+    const chosen = !!(original.fields.every as { from?: string }).from
+    return { text: chosen ? 'Check karke Save dabao.' : 'Kab se kab tak yaad dilaun? Chuno, phir Save dabao.', proposals: [original], usedModel: false }
+  }
   if (original && typeof original.fields.due === 'number' && REMINDER_REQUEST.test(input)) {
     return { text: 'Reminder ka time check karke Save dabao.', proposals: [original], usedModel: false }
   }

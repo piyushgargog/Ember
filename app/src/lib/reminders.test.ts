@@ -18,7 +18,7 @@ describe('reminders', () => {
     expect(dueNow([water], at1030).map((a) => new Date(a.at).getHours())).toEqual([10])
     expect(dueNow([{ ...water, every: { ...(water as { every: object }).every, lastAck: NOW } } as AnyRecord], at1030)).toEqual([])
     expect(alertsFor([{ ...water, done: true } as AnyRecord], NOW, NOW + 864e5)).toEqual([])
-    expect(alertsFor([{ ...water, every: { minutes: 60 } } as AnyRecord], NOW, NOW + 864e5)).toEqual([]) // hours not chosen yet
+    expect(alertsFor([{ ...water, every: { minutes: 60 } } as AnyRecord], NOW, NOW + 864e5).length).toBeGreaterThan(0) // hours not chosen: 8 am–10 pm
   })
   it('catches up only newly synced tasks that were due a few minutes ago', () => {
     const alert = (id: string, type: string, age: number): Alert => ({ key: `${type}:${id}`, recId: id, title: id, body: '', at: NOW - age })

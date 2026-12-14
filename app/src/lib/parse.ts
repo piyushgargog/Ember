@@ -50,7 +50,10 @@ function parseInner(input: string, now: Date): Proposal {
   // ---------- "har 1 ghante" interval reminders ----------
   const interval = parseEvery(s)
   if (interval) {
-    const title = cap(clean(interval.rest.replace(REMINDER_REQUEST, ' ').replace(/\b(mein|mai|men|yaad|dila\w*|remind)\b/g, ' '))) || 'Reminder'
+    // Words about the schedule, not the thing to do: "in every … daily in the interval of …", "roz … ke beech".
+    const filler = /\b(mein|mai|men|yaad|dila\w*|remind|bolna|batana|daily|everyday|every ?day|roz|rozana|har ?din|in the interval of|interval of|interval|in between|between|beech|ke beech|from|during|throughout|the day)\b/g
+    const title = cap(clean(interval.rest.replace(REMINDER_REQUEST, ' ').replace(filler, ' ').replace(/\s+(?:in|of|the|at|for|ko|ke|ki|ka|se|tak|and|aur)(?=\s*$)/g, ' ').replace(/\b(in|of)\s+(?=(?:in|of)\b)/g, ' ').trim()
+      .replace(/(?:\s+(?:in|of|the|at|for|and|aur|ko|ke|ki|ka|se|tak))+$/g, ''))) || 'Reminder'
     const { every } = interval
     return {
       type: 'task',

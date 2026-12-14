@@ -178,3 +178,13 @@ test('weekly review counts the last 7 days and looks 7 days ahead', () => {
   expect(text).toContain('Gas cylinder book')
   expect(text).not.toContain('Hidden')
 })
+
+test("the user's own words: a 30-minute water reminder from 8 am to 11 pm becomes a card, without asking the model", async () => {
+  vi.mocked(llm).mockResolvedValue(JSON.stringify({ reply: 'Sure, stay hydrated!' })) // what the phone's model would say instead
+  const r = await ask('remind me to drink water in every 30 mins daily in the interval of 8am to 11pm', [])
+  console.log('CARD', JSON.stringify(r.proposals[0]?.fields), '|', r.text)
+  expect(llm).not.toHaveBeenCalled()
+  expect(r.proposals).toHaveLength(1)
+  expect(r.proposals[0].fields.every).toMatchObject({ minutes: 30, from: '08:00', to: '23:00' })
+  expect(r.proposals[0].fields.title).toBe('Drink water')
+})

@@ -14,6 +14,9 @@ export const MIN_EVERY = 15
 export const DAY_WINDOW = { from: '08:00', to: '22:00' } as const
 export const ALL_DAY = { from: '00:00', to: '24:00' } as const
 
+/** A saved series without chosen hours rings 8 am–10 pm, the hours the editor shows for it, instead of never. */
+export const withWindow = (every: Every): Every & { from: string; to: string } => every.from && every.to ? every as Every & { from: string; to: string } : { ...every, ...DAY_WINDOW }
+
 const WORD_NUMBERS: Record<string, number> = { ek: 1, do: 2, teen: 3, tin: 3, chaar: 4, char: 4, paanch: 5, panch: 5, chhe: 6, saat: 7, aath: 8 }
 const PARTS = 'subah|savere|morning|dopahar|dupahar|afternoon|shaam|sham|evening|raat|night'
 const INTERVAL = new RegExp(String.raw`\b(?:har|every|each|hr)\s+(?:(\d{1,3}|${Object.keys(WORD_NUMBERS).join('|')})\s*)?(aadhe|adhe|aadha|adha|half(?:\s+an?)?)?\s*(min(?:ute|ut|at|it)?s?|ghante|ghanta|ghnte|hours?|hrs?)\b|\bhourly\b`)
@@ -70,10 +73,11 @@ const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h
 
 /** Ping times between start and end (exclusive), aligned to the window's start each day. */
 export function everySlots(every: Every, start: number, end: number, max = 150): number[] {
-  if (!every.from || !every.to || every.minutes < MIN_EVERY) return []
+  if (every.minutes < MIN_EVERY) return []
+  const window = withWindow(every)
   const out: number[] = []
-  const from = toMin(every.from)
-  let to = toMin(every.to)
+  const from = toMin(window.from)
+  let to = toMin(window.to)
   if (to <= from) to += 24 * 60 // a night window ends the next morning
   // Start a day early: yesterday's night window may still be running at `start`.
   const s = new Date(start)

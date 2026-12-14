@@ -10,7 +10,7 @@ import { completeWithUndo, payBillWithUndo, dateOccurrence, dayKey, takeMed } fr
 import { TYPE_LABEL } from '../types'
 import { SecureSpace } from './SecureSpace'
 import { passwordIssues, type PasswordIssue } from '../lib/passwordHealth'
-import { everyLabel } from '../lib/every'
+import { everyLabel, withWindow } from '../lib/every'
 import { expiresIn } from '../lib/expiry'
 import { applyRepayment, balances, remaining, type Balance } from '../lib/udhaar'
 
@@ -72,7 +72,7 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: () => void }) {
       className={cx('grid size-7 shrink-0 place-items-center rounded-full border-2 transition-colors', t.done ? 'border-sage bg-sage text-neutral-950' : t.priority === 'high' ? 'border-orange-400 text-transparent hover:text-orange-400' : 'border-neutral-600 text-transparent hover:border-sage hover:text-sage')}><Check size={14} /></button>
     <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}>
       <span className={cx('block truncate', t.done && 'text-neutral-500 line-through')}>{t.title}</span>
-      {t.every && !t.done && <span className="flex items-center gap-1.5 text-sm text-neutral-400"><Repeat size={12} aria-hidden />{everyLabel(t.every)}{t.every.from ? '' : '. Open to choose the hours'}</span>}
+      {t.every && !t.done && <span className="flex items-center gap-1.5 text-sm text-neutral-400"><Repeat size={12} aria-hidden />{everyLabel(withWindow(t.every))}</span>}
       {(t.due || t.repeat !== 'none') && <span className={cx('flex items-center gap-1.5 text-sm', overdue ? 'text-kiln' : 'text-neutral-400')}>
         {t.due && dueLabel(t.due)}
         {t.repeat !== 'none' && <><Repeat size={12} aria-hidden />{t.repeat}</>}
