@@ -1,14 +1,15 @@
 // List screens for every module. Each is small because the Editor does the heavy lifting.
 import { useMemo, useState, type ReactNode } from 'react'
-import { Plus, Check, RotateCcw, Trash2, Eye, EyeOff, Search, ShieldCheck, ChevronRight, Pin, Lock, Paperclip, ListChecks, MapPin, Cake, Heart, Hourglass, CalendarDays, Pill, Repeat, Bell } from 'lucide-react'
+import { Plus, Check, RotateCcw, Trash2, Eye, EyeOff, Search, ShieldCheck, ChevronRight, Pin, Lock, Paperclip, ListChecks, MapPin, Cake, Heart, Hourglass, CalendarDays, Pill, Repeat, Bell, TriangleAlert } from 'lucide-react'
 import { useVault, live } from '../store/vault'
 import type { AnyRecord, Bill, Expense, ImpDate, Item, Med, Note, RecordType, Task, VaultItem } from '../types'
 import { blank, Editor, CopyBtn } from '../components/Editor'
 import { Btn, Card, Chips, Empty, Header, Input, Section, money, cx, toast } from '../components/ui'
 import { fmtWhen } from '../lib/parse'
-import { completeTask, payBill, dateOccurrence, dayKey, takeMed } from '../lib/actions'
+import { completeWithUndo, payBillWithUndo, dateOccurrence, dayKey, takeMed } from '../lib/actions'
 import { TYPE_LABEL } from '../types'
 import { SecureSpace } from './SecureSpace'
+import { passwordIssues, type PasswordIssue } from '../lib/passwordHealth'
 
 const DAY = 864e5
 const startOfDay = (ms = Date.now()) => new Date(ms).setHours(0, 0, 0, 0)
@@ -62,7 +63,7 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: () => void }) {
   const save = useVault((s) => s.save)
   const overdue = !t.done && !!t.due && t.due < Date.now()
   return <Card className="flex items-center gap-3">
-    <button type="button" onClick={() => t.done ? save({ ...t, done: false }) : completeTask(t)} aria-label="Toggle done"
+    <button type="button" onClick={() => t.done ? save({ ...t, done: false }) : completeWithUndo(t)} aria-label="Toggle done"
       className={cx('grid size-7 shrink-0 place-items-center rounded-full border-2 transition-colors', t.done ? 'border-sage bg-sage text-neutral-950' : t.priority === 'high' ? 'border-orange-400 text-transparent hover:text-orange-400' : 'border-neutral-600 text-transparent hover:border-sage hover:text-sage')}><Check size={14} /></button>
     <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}>
       <span className={cx('block truncate', t.done && 'text-neutral-500 line-through')}>{t.title}</span>
@@ -136,7 +137,7 @@ function BillRow({ b, onOpen }: { b: Bill; onOpen: () => void }) {
   return <Card className="flex items-center gap-3">
     <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}><span className="block truncate">{b.title}{b.amount ? <span className="text-neutral-400">, {money(b.amount)}</span> : null}</span>
       <span className={cx('block text-sm', !paid && soon ? 'text-glow' : 'text-neutral-400')}>{paid ? 'Paid' : `Due ${fmtWhen(b.due)}`}{b.repeat !== 'none' ? `, ${b.repeat}` : ''}</span></button>
-    {!paid && <Btn variant="soft" className="px-3 py-1.5" onClick={async () => { await payBill(b); toast('Marked paid') }}>Paid</Btn>}
+    {!paid && <Btn variant="soft" className="px-3 py-1.5" onClick={() => payBillWithUndo(b)}>Paid</Btn>}
   </Card>
 }
 
@@ -173,8 +174,12 @@ export function Vault() {
   const records = useVault((s) => s.records)
   const [q, setQ] = useState('')
   const [secureSpace, setSecureSpace] = useState(false)
+  const [attention, setAttention] = useState(false)
   const e = useEditor()
-  const items = live(records, 'vault').filter((v) => !v.secureSpace && (!q || `${v.title} ${v.username ?? ''} ${v.url ?? ''}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.title.localeCompare(b.title))
+  const all = live(records, 'vault')
+  const issues = useMemo(() => passwordIssues(live(records, 'vault')), [records])
+  const items = all.filter((v) => !v.secureSpace && (!attention || issues.has(v.id)) && (!q || `${v.title} ${v.username ?? ''} ${v.url ?? ''}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.title.localeCompare(b.title))
+  const reused = [...issues.values()].filter((i) => i.includes('reused')).length, weak = [...issues.values()].filter((i) => i.includes('weak')).length
   return <>
     <Header title="Vault" sub="Passwords, IDs and documents. Never given to the AI." right={<AddBtn type="vault" open={e.open} />} />
     <button type="button" aria-label="Secure Space" onClick={() => setSecureSpace(true)} className="mb-6 flex w-full items-center gap-3.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-4 text-left transition-colors hover:bg-neutral-800/70">
@@ -182,20 +187,26 @@ export function Vault() {
       <span className="min-w-0 flex-1"><span className="block font-medium">Secure Space</span><span className="block text-sm text-neutral-400">Keys and secrets behind a second passphrase</span></span>
       <ChevronRight size={17} className="text-neutral-600" />
     </button>
+    {issues.size > 0 && <div className="mb-6 flex items-center gap-3.5 rounded-2xl border border-orange-400/30 bg-orange-400/10 p-4">
+      <TriangleAlert size={20} className="shrink-0 text-orange-300" />
+      <p className="min-w-0 flex-1 text-sm"><span className="block font-medium text-neutral-100">{issues.size} password{issues.size > 1 ? 's' : ''} need{issues.size > 1 ? '' : 's'} changing</span>
+        <span className="text-neutral-400">{[reused && `${reused} reused`, weak && `${weak} weak`].filter(Boolean).join(', ')}. Checked on this device only.</span></p>
+      <Btn variant="soft" className="shrink-0 px-3 py-1.5" aria-pressed={attention} onClick={() => setAttention(!attention)}>{attention ? 'Show all' : 'Show them'}</Btn>
+    </div>}
     <div className="relative mb-5"><Search size={17} className="pointer-events-none absolute left-3.5 top-3.5 text-neutral-500" /><Input aria-label="Search vault" value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Search vault" className="pl-10" /></div>
-    {items.length ? <Section title={q ? `${items.length} found` : 'Saved items'}>{items.map((v) => <VaultRow key={v.id} v={v} onOpen={() => e.open(v)} />)}</Section>
+    {items.length ? <Section title={q ? `${items.length} found` : 'Saved items'}>{items.map((v) => <VaultRow key={v.id} v={v} issues={issues.get(v.id)} onOpen={() => e.open(v)} />)}</Section>
       : <Empty>{q ? `Nothing matches “${q}”.` : 'Your vault is empty. Tap + to save a password, ID number or document.'}</Empty>}
     {e.view}
     {secureSpace && <SecureSpace onClose={() => setSecureSpace(false)} />}
   </>
 }
-function VaultRow({ v, onOpen }: { v: VaultItem; onOpen: () => void }) {
+function VaultRow({ v, onOpen, issues }: { v: VaultItem; onOpen: () => void; issues?: PasswordIssue[] }) {
   const [show, setShow] = useState(false)
   const secret = v.password || v.number
   return <Card>
     <div className="flex items-center gap-2">
       <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}><span className="block truncate">{v.title}</span>
-        <span className="block text-sm text-neutral-400">{v.username || v.kind}{v.attachments.length ? `, ${v.attachments.length} file${v.attachments.length > 1 ? 's' : ''}` : ''}</span></button>
+        <span className="block text-sm text-neutral-400">{v.username || v.kind}{v.attachments.length ? `, ${v.attachments.length} file${v.attachments.length > 1 ? 's' : ''}` : ''}{issues && <span className="text-orange-300">{`, ${issues.join(' and ')} password`}</span>}</span></button>
       {secret && <><Btn variant="ghost" className="px-2" aria-label={show ? 'Hide' : 'Show'} onClick={() => setShow(!show)}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</Btn><CopyBtn text={secret} /></>}
     </div>
     {show && <div className="mt-2 break-all rounded-lg bg-neutral-950 p-2.5 font-mono text-sm">{secret}</div>}

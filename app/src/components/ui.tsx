@@ -77,17 +77,22 @@ export function Chips<T extends string>({ value, options, onChange }: { value: T
 }
 
 // ---------- toasts ----------
-const useToasts = create<{ list: { id: number; text: string; err?: boolean }[] }>(() => ({ list: [] }))
-export function toast(text: string, err = false) {
+export type ToastAction = { label: string; run: () => void }
+const useToasts = create<{ list: { id: number; text: string; err?: boolean; action?: ToastAction }[] }>(() => ({ list: [] }))
+const dismiss = (id: number) => useToasts.setState((s) => ({ list: s.list.filter((t) => t.id !== id) }))
+export function toast(text: string, err = false, action?: ToastAction) {
   const id = Date.now() + Math.random()
-  useToasts.setState((s) => ({ list: [...s.list.filter((t) => t.text !== text), { id, text, err }].slice(-2) }))
-  setTimeout(() => useToasts.setState((s) => ({ list: s.list.filter((t) => t.id !== id) })), 3500)
+  useToasts.setState((s) => ({ list: [...s.list.filter((t) => t.text !== text), { id, text, err, action }].slice(-2) }))
+  setTimeout(() => dismiss(id), action ? 6500 : 3500)
 }
 export const toastErr = (e: unknown) => toast(e instanceof Error ? e.message : String(e), true)
 export function Toasts() {
   const list = useToasts((s) => s.list)
   return <div className="pointer-events-none fixed inset-x-0 top-4 z-[60] flex flex-col items-center gap-2 px-4">{list.map((t) =>
-    <div key={t.id} role={t.err ? 'alert' : 'status'} className={cx('max-w-md rounded-xl px-4 py-2.5 text-sm font-medium shadow-lg shadow-black/40', t.err ? 'bg-kiln text-white' : 'bg-neutral-100 text-neutral-950')}>{t.text}</div>)}</div>
+    <div key={t.id} role={t.err ? 'alert' : 'status'} className={cx('flex max-w-md items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium shadow-lg shadow-black/40', t.err ? 'bg-kiln text-white' : 'bg-neutral-100 text-neutral-950', t.action && 'pointer-events-auto')}>
+      <span>{t.text}</span>
+      {t.action && <button type="button" onClick={() => { dismiss(t.id); t.action!.run() }} className="-my-1 -mr-2 rounded-lg px-2.5 py-1 font-semibold text-orange-700 hover:bg-neutral-200">{t.action.label}</button>}
+    </div>)}</div>
 }
 
 export function useBusy() {

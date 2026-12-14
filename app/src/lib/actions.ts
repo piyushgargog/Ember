@@ -1,5 +1,6 @@
 import type { AnyRecord, Bill, ImpDate, Med, Repeat, Task } from '../types'
 import { useVault } from '../store/vault'
+import { toast } from '../components/ui'
 
 export function nextOccurrence(ms: number, repeat: Repeat, after = Date.now(), anchorDay?: number): number {
   if (repeat === 'none') return ms
@@ -36,6 +37,26 @@ export async function completeTask(t: Task, expectedUpdatedAt?: number) {
   const options = { expectedUpdatedAt }
   if (t.repeat !== 'none' && t.due) { const anchorDay = t.anchorDay ?? new Date(t.due).getDate(); return useVault.getState().save({ ...t, anchorDay, due: nextOccurrence(t.due, t.repeat, Date.now(), anchorDay), snoozedUntil: undefined }, options) }
   return useVault.getState().save({ ...t, done: true, doneAt: Date.now(), snoozedUntil: undefined }, options)
+}
+/**
+ * After a change, offer to put the record back as it was. The undo is refused if the record
+ * changed again in the meantime (another device, a reminder action), so nothing newer is lost.
+ */
+export function offerUndo(text: string, before: AnyRecord) {
+  const after = useVault.getState().records[before.id]
+  if (!after) return toast(text)
+  toast(text, false, { label: 'Undo', run: () => {
+    useVault.getState().save(before, { expectedUpdatedAt: after.updatedAt })
+      .then(() => toast('Undone'), () => toast('It changed since then, so it was left as it is.', true))
+  } })
+}
+export async function completeWithUndo(t: Task) {
+  await completeTask(t)
+  offerUndo(t.repeat !== 'none' && t.due ? 'Done. Next one scheduled' : 'Marked done', t)
+}
+export async function payBillWithUndo(b: Bill) {
+  await payBill(b)
+  offerUndo('Marked paid', b)
 }
 export async function payBill(b: Bill, amount = b.amount) {
   const history = [...b.history, { paidAt: Date.now(), amount, forDue: b.due }]

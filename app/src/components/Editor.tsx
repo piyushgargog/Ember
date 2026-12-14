@@ -5,6 +5,7 @@ import { TYPE_LABEL } from '../types'
 import { useVault, newId, saveFile, loadFile } from '../store/vault'
 import { generatePassword } from '../crypto/core'
 import { saveOrShare } from '../lib/files'
+import { offerUndo } from '../lib/actions'
 import { Btn, Input, Label, Sheet, Toggle, toast, toastErr, toLocalDate, toLocalInput, cx } from './ui'
 
 type Kind = 'text' | 'textarea' | 'number' | 'datetime' | 'date' | 'select' | 'toggle' | 'times' | 'password' | 'checklist' | 'tags' | 'attachments' | 'secretText'
@@ -97,9 +98,11 @@ export function Editor({ rec, onClose, expectedUpdatedAt }: { rec: AnyRecord | n
       <Btn className="flex-1" onClick={doSave}>Save</Btn>
       {!isNew && <Btn variant="danger" aria-label="Move to Trash" onClick={async () => {
         try {
+          const before = useVault.getState().records[draft.id]
           if (expectedUpdatedAt === undefined) await trash(draft.id)
           else await save({ ...draft, deletedAt: Date.now() }, { expectedUpdatedAt })
-          toast('Moved to Trash (30 days)'); onClose()
+          if (before) offerUndo('Moved to Trash', before); else toast('Moved to Trash')
+          onClose()
         } catch (e) { toastErr(e) }
       }}><Trash2 size={16} /></Btn>}
     </div>

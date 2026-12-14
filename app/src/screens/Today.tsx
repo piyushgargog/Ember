@@ -2,15 +2,16 @@ import { useEffect, useMemo, useState } from 'react'
 import { Check, Clock, Sun, Moon, CalendarDays, CalendarRange, Search, Sparkles, Pill, Receipt, Cake } from 'lucide-react'
 import { useVault } from '../store/vault'
 import { dueNow, act, type Alert } from '../lib/reminders'
-import { facts, smartSummary, describe, searchForUser } from '../ai/assistant'
+import { facts, smartSummary, describe } from '../ai/assistant'
 import { NotifyWarning } from '../components/NotifyWarning'
 import { backupOverdue, downloadBackup } from '../sync/backup'
 import { fmtWhen } from '../lib/parse'
-import { dateOccurrence, completeTask } from '../lib/actions'
+import { dateOccurrence, completeWithUndo } from '../lib/actions'
 import { todaysGoogleEvents } from '../sync/calendar'
 import { signedIn } from '../sync/google'
 import { Card, Header, Section, Empty, money, Btn, Input, cx, toast, toastErr } from '../components/ui'
 import { Editor } from '../components/Editor'
+import { searchRecords } from '../lib/search'
 import type { AnyRecord, Note, Task } from '../types'
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
@@ -37,7 +38,7 @@ export default function Today() {
   useEffect(() => { if (signedIn('calendar')) todaysGoogleEvents().then(setG).catch(() => null) }, [])
   const hour = new Date().getHours()
   const pinned = all.filter((r): r is Note => r.type === 'note' && !!r.pinned && !r.deletedAt)
-  const results = q.trim() ? searchForUser(all, q) : []
+  const results = useMemo(() => searchRecords(records, q, 30), [records, q])
 
   // The one thing most likely to be forgotten: something ringing now, else the next timed task.
   const timeline = [...f.overdue, ...f.today].sort((a, b) => a.due! - b.due!)
@@ -125,7 +126,7 @@ function NextUp({ ringing, upcoming, onOpen }: { ringing?: Alert; upcoming?: Tas
         <Btn onClick={() => act(ringing, 'done')}><Check size={15} className="mr-1.5 inline" />Done</Btn>
         <Btn variant="soft" onClick={() => act(ringing, 'snooze15')}><Clock size={15} className="mr-1.5 inline" />15 min</Btn>
         <Btn variant="soft" onClick={() => act(ringing, 'snooze60')}>1 hour</Btn>
-      </> : <Btn variant="soft" onClick={() => completeTask(upcoming!)}><Check size={15} className="mr-1.5 inline" />Mark done</Btn>}
+      </> : <Btn variant="soft" onClick={() => completeWithUndo(upcoming!)}><Check size={15} className="mr-1.5 inline" />Mark done</Btn>}
     </div>
   </section>
 }
@@ -136,6 +137,6 @@ function TimelineRow({ task, onOpen }: { task: Task; onOpen: () => void }) {
   return <Card className="flex items-center gap-4">
     <span className={cx('w-16 shrink-0 text-sm tabular-nums', late ? 'font-medium text-kiln' : 'text-neutral-400')}>{earlierDay ? shortDay(task.due!) : clock(task.due!)}</span>
     <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left"><span className="block truncate">{task.title}</span>{late && <span className="text-xs text-kiln">Overdue</span>}</button>
-    <button type="button" onClick={() => completeTask(task)} className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-neutral-600 text-transparent transition-colors hover:border-sage hover:text-sage" aria-label={`Complete ${task.title}`}><Check size={14} /></button>
+    <button type="button" onClick={() => completeWithUndo(task)} className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-neutral-600 text-transparent transition-colors hover:border-sage hover:text-sage" aria-label={`Complete ${task.title}`}><Check size={14} /></button>
   </Card>
 }

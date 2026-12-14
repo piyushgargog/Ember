@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CrashBoundary, logCrash } from './components/Crash'
-import { Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, ChevronRight, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles, Flame, Lock } from 'lucide-react'
+import { Search, Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, ChevronRight, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles, Flame, Lock } from 'lucide-react'
 import { Capacitor } from '@capacitor/core'
 import { ready } from './crypto/core'
 import { useVault } from './store/vault'
@@ -9,6 +9,7 @@ import Setup from './screens/Setup'
 import Unlock from './screens/Unlock'
 import Today from './screens/Today'
 import Assistant from './screens/Assistant'
+import { SearchAll, openSearch } from './components/SearchAll'
 import Settings from './screens/Settings'
 import { Tasks, Money, Vault, Notes, Dates, Items, Meds, Trash } from './screens/Lists'
 import { startWebReminderLoop, setupNative, rescheduleNative, flushPending, setReplyHandler } from './lib/reminders'
@@ -147,6 +148,7 @@ function Shell() {
     <aside className="hidden w-60 shrink-0 flex-col gap-6 overflow-y-auto border-r border-neutral-800 bg-neutral-900/60 px-4 py-7 lg:flex xl:w-64 xl:px-5">
       <button type="button" onClick={() => go('today')} className="flex items-center gap-3 px-2 text-left font-display text-[1.4rem] font-bold"><span className="grid size-9 place-items-center rounded-xl bg-orange-400 text-neutral-950"><Flame size={20} /></span>Ember</button>
       <button type="button" onClick={openAssistant} className="flex items-center justify-center gap-2 rounded-xl bg-orange-400 px-3 py-2.5 text-sm font-semibold text-neutral-950 transition-colors hover:bg-orange-300"><Plus size={18} />Add or ask</button>
+      <button type="button" onClick={openSearch} className="-mt-3 flex items-center gap-2.5 rounded-xl border border-neutral-800 px-3 py-2 text-sm text-neutral-400 transition-colors hover:bg-neutral-800/60 hover:text-neutral-200"><Search size={16} />Search<kbd className="ml-auto font-sans text-xs text-neutral-500">Ctrl K</kbd></button>
       <nav aria-label="Workspace" className="grid gap-5">
         <NavGroup label="Plan">
           <NavBtn icon={<Home size={18} />} label="Today" on={tab === 'today' && !sub} onClick={() => go('today')} desktop />
@@ -181,6 +183,7 @@ function Shell() {
     <Sheet open={ai.open} onClose={() => setAi({ open: false })} title={<span className="flex items-center gap-2"><Sparkles size={18} className="text-orange-400" />Add or ask</span>}>
       <div className="h-[70vh]"><CrashBoundary><Assistant initial={ai.initial} draft={ai.draft} /></CrashBoundary></div>
     </Sheet>
+    <CrashBoundary><SearchAll /></CrashBoundary>
   </div>
 }
 
@@ -211,7 +214,9 @@ function More({ open }: { open: (s: Sub) => void }) {
       { s: 'trash', icon: <Trash2 size={19} />, l: 'Trash', d: 'Deleted items stay for 30 days' },
     ] },
   ]
-  return <><Header title="More" />{groups.map((g) => <Section key={g.title} title={g.title}>{g.items.map((i) =>
+  return <><Header title="More" />
+    <button type="button" onClick={openSearch} className="mb-7 flex w-full items-center gap-3 rounded-2xl border border-neutral-800 bg-neutral-900 px-4 py-3 text-left text-neutral-400 transition-colors hover:bg-neutral-800/70"><Search size={18} />Search everything</button>
+    {groups.map((g) => <Section key={g.title} title={g.title}>{g.items.map((i) =>
     <button type="button" key={i.l} onClick={() => open(i.s)} className="card flex w-full items-center gap-3.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-3.5 text-left transition-colors hover:bg-neutral-800/70"><span className="text-neutral-400">{i.icon}</span><span className="min-w-0 flex-1"><span className="block font-medium">{i.l}</span><span className="block text-sm text-neutral-400">{i.d}</span></span><ChevronRight size={17} className="text-neutral-600" /></button>)}</Section>)}
     <Btn variant="soft" className="mt-2 w-full" onClick={() => useVault.getState().lock()}><Lock size={15} className="mr-2 inline" />Lock Ember</Btn></>
 }

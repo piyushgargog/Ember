@@ -58,14 +58,6 @@ export function search(records: AnyRecord[], q: string, limit = 12): AnyRecord[]
 }
 
 /** Search box in the app (not the AI): includes your secret items, and matches short words like "gm". */
-export function searchForUser(records: AnyRecord[], q: string, limit = 30): AnyRecord[] {
-  const parts = q.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!parts.length) return []
-  return records.filter((r) => !r.deletedAt && (r.type !== 'vault' || !r.secureSpace)
-    && parts.every((p) => recordText(r).toLowerCase().includes(p)))
-    .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
-}
-
 // ---------- facts (deterministic, used for summaries and money questions) ----------
 export function facts(records: AnyRecord[], now = Date.now()) {
   const live = records.filter((r) => !r.deletedAt && !r.secret)
