@@ -58,8 +58,8 @@ export function parseEvery(input: string): { every: Every; rest: string } | null
   } else if ((w = s.match(RANGE))) {
     let from = hour24(+w[2], w[1], w[4]), to = hour24(+w[6], w[5], w[8])
     if (!w[1] && !w[4] && from >= 1 && from <= 6) from += 12 // "1 se 5" means the afternoon
-    if (to <= from && to < 12) to += 12 // "9 se 9 tak" means 9 am to 9 pm
-    if (from < 24 && to <= 24 && to > from) {
+    if (!w[5] && !w[8] && to <= from && to < 12) to += 12 // "9 se 9 tak" means 9 am to 9 pm
+    if (from < 24 && to <= 24 && to !== from) { // to < from: the window runs past midnight ("raat 10 se subah 2 tak")
       every.from = hhmm(from, +(w[3] ?? 0)); every.to = hhmm(to, to === 24 ? 0 : +(w[7] ?? 0)); s = s.replace(w[0], ' ')
     }
   }
@@ -72,13 +72,15 @@ const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h
 export function everySlots(every: Every, start: number, end: number, max = 150): number[] {
   if (!every.from || !every.to || every.minutes < MIN_EVERY) return []
   const out: number[] = []
-  const from = toMin(every.from), to = toMin(every.to)
-  for (let day = new Date(start); day.getTime() < end && out.length < max; day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) {
-    const midnight = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime()
+  const from = toMin(every.from)
+  let to = toMin(every.to)
+  if (to <= from) to += 24 * 60 // a night window ends the next morning
+  // Start a day early: yesterday's night window may still be running at `start`.
+  const s = new Date(start)
+  for (let day = new Date(s.getFullYear(), s.getMonth(), s.getDate() - 1); day.getTime() < end && out.length < max; day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) {
     for (let m = from; m < to && out.length < max; m += every.minutes) {
-      const d = new Date(midnight); d.setHours(0, m, 0, 0)
-      const at = d.getTime()
-      if (at >= start && at < end) out.push(at)
+      const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, m).getTime()
+      if (at >= start && at < end && at > (out.at(-1) ?? -Infinity)) out.push(at) // a skipped DST hour must not double a slot
     }
   }
   return out

@@ -66,9 +66,13 @@ export function openJSON<T>(key: Uint8Array, box: Box, ad: string): T {
 export interface KdfParams { ops: number; mem: number }
 export const DEFAULT_KDF: KdfParams = { ops: 3, mem: 256 * 1024 * 1024 }
 
+// Real vaults use 256 MiB. Unit tests use tiny settings to stay fast; nothing else may go below 64 MiB,
+// so an edited header can never make Ember re-wrap the key with a cheap password hash.
+const KDF_MIN_MEM = import.meta.env?.MODE === 'test' ? 1024 * 1024 : 64 * 1024 * 1024
+
 function validateKdf(kdf: KdfParams) {
   if (!kdf || !Number.isSafeInteger(kdf.ops) || kdf.ops < 1 || kdf.ops > 6
-    || !Number.isSafeInteger(kdf.mem) || kdf.mem < 1024 * 1024 || kdf.mem > DEFAULT_KDF.mem) {
+    || !Number.isSafeInteger(kdf.mem) || kdf.mem < KDF_MIN_MEM || kdf.mem > DEFAULT_KDF.mem) {
     throw new Error('Unsupported vault key derivation parameters')
   }
 }

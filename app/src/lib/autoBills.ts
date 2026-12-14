@@ -25,8 +25,9 @@ export async function autoCreateSubscriptionBills() {
     const found = findSubscriptions(records, skip)
     if (!found.length) return
     // Remember first, so a merchant is never turned into a bill twice, even after the user deletes it.
-    await useVault.getState().updateSettings({ subsSeen: [...seen, ...found.map((g) => g.key)] })
-    for (const guess of found.slice(0, 5)) {
+    const batch = found.slice(0, 5) // the rest come on the next run
+    await useVault.getState().updateSettings({ subsSeen: [...seen, ...batch.map((g) => g.key)] })
+    for (const guess of batch) {
       const bill = billFor(guess)
       await useVault.getState().save(bill)
       toast(`${bill.title} ${money(guess.amount)} har mahine lagta hai. Bill bana diya`, false, {

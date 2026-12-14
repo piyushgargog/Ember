@@ -17,13 +17,20 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.OpenApiTool
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.tool
+import android.content.Context
+import android.os.Build
 import java.io.File
+import java.security.MessageDigest
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import org.json.JSONObject
 
-/** On-device LLM via Google LiteRT-LM (Apache-2.0). Model files live in app-private storage. */
+/**
+ * On-device LLM via Google LiteRT-LM (Apache-2.0). Model files live in Ember's own app folder (internal
+ * storage before Android 11, where other apps could write to the external one). Only the official builds,
+ * checked by SHA-256, are ever loaded into the native engine.
+ */
 @CapacitorPlugin(name = "Gemma")
 class GemmaPlugin : Plugin() {
     private val io = Executors.newSingleThreadExecutor()
@@ -41,7 +48,33 @@ class GemmaPlugin : Plugin() {
         tool(PreviewTool("""{"name":"draft_reminder","description":"Preview a new reminder from an explicit relative duration.","parameters":{"type":"object","properties":{"title":{"type":"string"},"afterSeconds":{"type":"integer","description":"The explicit delay converted to seconds"}},"required":["title","afterSeconds"]}}""")),
     )
 
-    private fun modelDir() = File(context.getExternalFilesDir(null) ?: context.filesDir, "models").apply { mkdirs() }
+    private fun modelDir() = File(if (Build.VERSION.SDK_INT >= 30) context.getExternalFilesDir(null) ?: context.filesDir else context.filesDir, "models").apply { mkdirs() }
+
+    private companion object {
+        /** Official LiteRT-LM builds on Hugging Face (litert-community): SHA-256 to exact size. */
+        val TRUSTED = mapOf(
+            "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c" to 2588147712L, // gemma-4-E2B-it, rev 0cf3bf1
+            "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0" to 3659530240L, // gemma-4-E4B-it, rev f254b5b
+        )
+        val SAFE_NAME = Regex("^[A-Za-z0-9._-]{1,80}\\.litertlm$")
+    }
+
+    private fun verifiedPrefs() = context.getSharedPreferences("gemma-verified", Context.MODE_PRIVATE)
+    private fun stamp(f: File) = "${f.canonicalPath}|${f.length()}|${f.lastModified()}"
+
+    /** Hashes the file once (10–30 s for 2.6 GB) and remembers it by path, size and time in app-private storage. */
+    private fun isOfficial(f: File): Boolean {
+        if (verifiedPrefs().getBoolean(stamp(f), false)) return true
+        if (f.length() !in TRUSTED.values) return false
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { inp -> val buf = ByteArray(1 shl 20); var n: Int; while (inp.read(buf).also { n = it } >= 0) md.update(buf, 0, n) }
+        val sha = md.digest().joinToString("") { "%02x".format(it) }
+        val ok = TRUSTED[sha] == f.length()
+        if (ok) verifiedPrefs().edit().clear().putBoolean(stamp(f), true).apply()
+        return ok
+    }
+
+    private fun insideModelDir(f: File) = f.canonicalFile.parentFile == modelDir().canonicalFile
     private fun currentModel(): File? = modelDir().listFiles { f -> f.name.endsWith(".litertlm") && f.length() > 100_000_000 }?.maxByOrNull { it.lastModified() }
 
     @PluginMethod
@@ -58,6 +91,7 @@ class GemmaPlugin : Plugin() {
     fun download(call: PluginCall) {
         val url = call.getString("url") ?: return call.reject("url required")
         val name = call.getString("fileName") ?: "model.litertlm"
+        if (!url.startsWith("https://") || !SAFE_NAME.matches(name)) return call.reject("Only official model downloads are allowed")
         cancelDownload = false
         io.execute {
             val target = File(modelDir(), name)
@@ -69,8 +103,9 @@ class GemmaPlugin : Plugin() {
                 conn.connect()
                 var redirects = 0
                 while (conn.responseCode in 300..399 && redirects++ < 5) {
-                    val loc = conn.getHeaderField("Location"); conn.disconnect()
-                    conn = URL(loc).openConnection() as HttpURLConnection
+                    val loc = URL(conn.url, conn.getHeaderField("Location")); conn.disconnect()
+                    if (loc.protocol != "https") throw Exception("refused a non-https redirect")
+                    conn = URL(loc.toString()).openConnection() as HttpURLConnection
                     if (part.exists()) conn.setRequestProperty("Range", "bytes=${part.length()}-")
                     conn.connect()
                 }
@@ -88,7 +123,9 @@ class GemmaPlugin : Plugin() {
                         }
                     }
                 }
+                if (!isOfficial(part)) { part.delete(); throw Exception("the file did not match the official model, so it was deleted") }
                 part.renameTo(target)
+                verifiedPrefs().edit().clear().putBoolean(stamp(target), true).apply()
                 notifyListeners("downloadProgress", JSObject().put("received", target.length()).put("total", target.length()))
                 call.resolve(JSObject().put("path", target.absolutePath))
             } catch (e: Exception) { call.reject("Download failed: ${e.message} (it will resume next time)") }
@@ -107,9 +144,10 @@ class GemmaPlugin : Plugin() {
         if (result.resultCode != Activity.RESULT_OK || uri == null) return call.reject("No file chosen")
         io.execute {
             try {
-                val name = (uri.lastPathSegment?.substringAfterLast('/') ?: "model.litertlm").let { if (it.endsWith(".litertlm")) it else "$it.litertlm" }
-                val target = File(modelDir(), name)
+                val raw = (uri.lastPathSegment?.substringAfterLast('/') ?: "model").replace(Regex("[^A-Za-z0-9._-]"), "_").removeSuffix(".litertlm").take(70)
+                val target = File(modelDir(), "$raw.litertlm")
                 context.contentResolver.openInputStream(uri)!!.use { inp -> target.outputStream().use { inp.copyTo(it, 1 shl 16) } }
+                if (!isOfficial(target)) { target.delete(); return@execute call.reject("This is not an official Gemma 4 LiteRT-LM file, so Ember did not import it") }
                 call.resolve(JSObject().put("path", target.absolutePath))
             } catch (e: Exception) { call.reject("Import failed: ${e.message}") }
         }
@@ -128,6 +166,8 @@ class GemmaPlugin : Plugin() {
         val gpu = call.getString("backend") == "gpu"
         io.execute {
             try {
+                val file = File(path)
+                if (!insideModelDir(file) || !isOfficial(file)) return@execute call.reject("This model file is not the official Gemma build. Delete it and download again.")
                 engine?.close(); engine = null
                 val e = Engine(EngineConfig(modelPath = path, backend = if (gpu) Backend.GPU() else Backend.CPU(), cacheDir = context.cacheDir.path))
                 e.initialize()

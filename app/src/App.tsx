@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CrashBoundary, logCrash } from './components/Crash'
+import { emberLink } from './lib/links'
 import { CalendarDays, Search, Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, ChevronRight, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles, Flame, Lock } from 'lucide-react'
 import { Capacitor } from '@capacitor/core'
 import { ready } from './crypto/core'
@@ -41,7 +42,7 @@ type Sub = null | 'notes' | 'dates' | 'items' | 'meds' | 'trash' | 'settings' | 
 export default function App() {
   const status = useVault((s) => s.status)
   const [bootErr, setBootErr] = useState<string | null>(null)
-  const boot = () => { setBootErr(null); ready().then(() => useVault.getState().init()).catch((e) => { logCrash('boot', e); setBootErr(e instanceof Error ? e.message : String(e)) }) }
+  const boot = () => { setBootErr(null); void import('./lib/files').then((m) => m.sweepSharedFiles()).catch(() => null); ready().then(() => useVault.getState().init()).catch((e) => { logCrash('boot', e); setBootErr(e instanceof Error ? e.message : String(e)) }) }
   useEffect(() => {
     boot()
     setupNative().catch((e) => logCrash('setupNative', e))
@@ -100,11 +101,15 @@ function useAutoLock(active: boolean) {
   useEffect(() => {
     if (!active) return
     let t = setTimeout(lockNow, AUTO_LOCK_MS)
+    let lastActivity = Date.now()
     function lockNow() { useVault.getState().lock() }
-    const reset = () => { clearTimeout(t); t = setTimeout(lockNow, AUTO_LOCK_MS) }
-    let hiddenAt = 0
-    const vis = () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > AUTO_LOCK_MS) lockNow(); else reset() }
-    const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart']
+    // Timers stop while a laptop sleeps, so check the clock: the first touch after a long sleep locks instead of resetting.
+    const reset = () => {
+      if (Date.now() - lastActivity >= AUTO_LOCK_MS) return lockNow()
+      lastActivity = Date.now(); clearTimeout(t); t = setTimeout(lockNow, AUTO_LOCK_MS)
+    }
+    const vis = () => { if (!document.hidden) reset() }
+    const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'focus']
     evs.forEach((e) => window.addEventListener(e, reset, { passive: true }))
     document.addEventListener('visibilitychange', vis)
     return () => { clearTimeout(t); evs.forEach((e) => window.removeEventListener(e, reset)); document.removeEventListener('visibilitychange', vis) }
@@ -127,11 +132,12 @@ function Shell() {
   useEffect(() => {
     linkHandler = async (url) => {
       pendingLink = null
-      if (url.startsWith('ember://voice')) { try { const t = await listen(); setAi({ open: true, initial: t }) } catch { setAi({ open: true }) } }
-      else if (url.startsWith('ember://add')) setAi({ open: true })
-      else if (url.startsWith('ember://search')) openSearch()
+      const link = emberLink(url)
+      if (link?.host === 'voice') { try { const t = await listen(); setAi({ open: true, initial: t }) } catch { setAi({ open: true }) } }
+      else if (link?.host === 'search') openSearch()
       // Text shared from another app: show it for review, never act on it automatically.
-      else if (url.startsWith('ember://share')) setAi({ open: true, draft: (new URL(url).searchParams.get('text') ?? '').slice(0, 4000) })
+      else if (link?.host === 'share') setAi({ open: true, draft: (link.params.get('text') ?? '').slice(0, 4000) })
+      else if (link) setAi({ open: true })
     }
     if (pendingLink) linkHandler(pendingLink)
     return () => { linkHandler = null }

@@ -36,7 +36,7 @@ export async function createPasskey(label = 'Ember', onThisDevice = false, nativ
     const credId = b64(fromB64url(res.rawId ?? res.id))
     const first = res.clientExtensionResults?.prf?.results?.first
     if (res.clientExtensionResults?.prf?.enabled === false) throw new Error('Passkey provider does not support PRF (use Google Password Manager)')
-    const prf = first ? fromB64url(first) : await getPrf(credId, b64(prfSalt))
+    const prf = first ? fromB64url(first) : await getPrf(credId, b64(prfSalt), rpId)
     return { credId, prfSalt: b64(prfSalt), prf }
   }
   const cred = (await navigator.credentials.create({
@@ -64,15 +64,15 @@ export async function createPasskey(label = 'Ember', onThisDevice = false, nativ
 }
 
 /** Ask the passkey for its PRF secret. allowed = list of {credId, prfSalt}. */
-export async function getPrf(credId: string, prfSalt: string): Promise<Uint8Array> {
-  const r = await assertAny([{ credId, prfSalt }])
+export async function getPrf(credId: string, prfSalt: string, nativeRpId?: string): Promise<Uint8Array> {
+  const r = await assertAny([{ credId, prfSalt }], false, nativeRpId)
   return r.prf
 }
 
-export async function assertAny(allowed: { credId: string; prfSalt: string }[], onThisDevice = false): Promise<{ credId: string; prf: Uint8Array }> {
+export async function assertAny(allowed: { credId: string; prfSalt: string }[], onThisDevice = false, nativeRpId?: string): Promise<{ credId: string; prf: Uint8Array }> {
   if (!passkeySupported()) throw new Error('Passkeys are not supported in this browser')
   if (native()) {
-    const rpId = await getRpId()
+    const rpId = nativeRpId || await getRpId()
     const ebc: Record<string, { first: string }> = {}
     for (const a of allowed) ebc[b64url(unb64(a.credId))] = { first: b64url(unb64(a.prfSalt)) }
     const req = {

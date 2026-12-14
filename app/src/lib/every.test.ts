@@ -42,3 +42,13 @@ test('slots stay inside the window and align to its start', () => {
   expect(everySlots({ minutes: 15, from: '00:00', to: '24:00' }, start, start + 10 * 864e5, 150)).toHaveLength(150)
   expect(everyLabel({ minutes: 120, from: '00:00', to: '24:00' })).toBe('Every 2 hours, all day and night')
 })
+
+test('a night window runs past midnight, and is caught from the start of the next morning', () => {
+  const night = { minutes: 120, from: '22:00', to: '02:00' }
+  const start = new Date(2026, 11, 14, 0, 30).getTime(), end = new Date(2026, 11, 15, 0, 30).getTime()
+  const hours = everySlots(night, start, end).map((t) => new Date(t).getHours())
+  expect(hours).toEqual([22, 0])
+  const p = parseEvery('har 2 ghante raat 10 se subah 2 tak paani')
+  expect(p?.every).toMatchObject({ minutes: 120, from: '22:00', to: '02:00' })
+  expect(parseEvery('har ghante 9 se 9 tak')?.every).toMatchObject({ from: '09:00', to: '21:00' })
+})

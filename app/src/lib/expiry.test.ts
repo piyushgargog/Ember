@@ -25,3 +25,9 @@ test('plain wording for when it expires', () => {
   expect(expiresIn(new Date(2027, 0, 11).getTime(), NOW)).toBe('expires in 4 weeks')
   expect(expiresIn(new Date(2026, 11, 13).getTime(), NOW)).toBe('expired 1 day ago')
 })
+
+test('notice days count calendar days, whatever the clock does in between', () => {
+  const expires = new Date(2027, 2, 31).getTime()
+  const at = new Date(expiryReminderAt({ expires, expiryNoticeDays: 30 } as never))
+  expect([at.getFullYear(), at.getMonth(), at.getDate(), at.getHours()]).toEqual([2027, 2, 1, 10])
+})

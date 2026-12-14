@@ -98,6 +98,7 @@ export const useVault = create<VaultState>((set, get) => ({
     openAttempt++
     DK?.fill(0)
     DK = null
+    void import('../lib/files').then((m) => m.sweepSharedFiles()).catch(() => null)
     set({ records: {}, settings: DEFAULT_SETTINGS, status: 'locked' })
   },
 

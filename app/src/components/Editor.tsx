@@ -1,3 +1,4 @@
+import { copySecret } from '../lib/clipboard'
 import { useEffect, useRef, useState } from 'react'
 import { Copy, Eye, EyeOff, Paperclip, Mic, Square, Trash2, Wand2, Plus, X } from 'lucide-react'
 import type { AnyRecord, Attachment, CheckItem, RecordType } from '../types'
@@ -148,8 +149,7 @@ function NumberInput({ value, set }: { value: number | undefined; set: (v: unkno
 export function CopyBtn({ text }: { text?: string }) {
   return <Btn variant="soft" aria-label="Copy" onClick={async () => {
     if (!text) return
-    await navigator.clipboard.writeText(text); toast('Copied — clears in 30s')
-    setTimeout(async () => { try { if ((await navigator.clipboard.readText()) === text) await navigator.clipboard.writeText('') } catch { await navigator.clipboard.writeText('').catch(() => null) } }, 30000)
+    await copySecret(text); toast('Copied — clears in 30s')
   }}><Copy size={16} /></Btn>
 }
 

@@ -9,9 +9,8 @@ const hasExpiry = (r: AnyRecord): r is Expiring => r.type === 'vault' && !r.dele
 
 /** The reminder goes off at 10 am, the chosen number of days before the expiry date. */
 export function expiryReminderAt(v: Expiring): number {
-  const d = new Date(v.expires - (v.expiryNoticeDays ?? DEFAULT_EXPIRY_NOTICE) * DAY)
-  d.setHours(10, 0, 0, 0)
-  return d.getTime()
+  const e = new Date(v.expires)
+  return new Date(e.getFullYear(), e.getMonth(), e.getDate() - (v.expiryNoticeDays ?? DEFAULT_EXPIRY_NOTICE), 10, 0, 0, 0).getTime()
 }
 
 /** Documents whose reminder time has come (or that already expired) and were not acknowledged. */

@@ -20,7 +20,8 @@ export function monthAgenda(records: AnyRecord[], year: number, month: number): 
   /** A repeating item's occurrences in the month, starting from its next due time. */
   const repeats = (due: number, repeat: Parameters<typeof nextOccurrence>[1], anchorDay?: number) => {
     const out: number[] = []
-    for (let at = due; at < end && out.length < 62; at = nextOccurrence(at, repeat, at, anchorDay)) {
+    const first = repeat !== 'none' && due < start ? nextOccurrence(due, repeat, start - 1, anchorDay) : due
+    for (let at = first; at < end && out.length < 62; at = nextOccurrence(at, repeat, at, anchorDay)) {
       out.push(at)
       if (repeat === 'none') break
     }

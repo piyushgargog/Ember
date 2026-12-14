@@ -19,11 +19,14 @@ interface GemmaPlugin {
 export const Gemma = registerPlugin<GemmaPlugin>('Gemma')
 export const isNative = () => Capacitor.isNativePlatform()
 
+/** Gemma control tokens such as <|turn>, <turn|>, <start_of_turn>, <|tool_call|>. Ordinary text and HTML are left alone. */
+export const stripTurnMarkers = (s: string) => s.replace(/<\|[^<>\s]{0,32}>|<[^<>\s]{0,32}\|>|<\/?(?:start|end)_of_turn>/gi, ' ')
+
 export const MODELS = [
   { id: 'gemma-4-e2b', label: 'Gemma 4 E2B (recommended, ~2.6 GB)', fileName: 'gemma-4-E2B-it.litertlm',
-    url: 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm' },
+    url: 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/0cf3bf1bda4b23e529296ca85ea8ba97807e027c/gemma-4-E2B-it.litertlm' },
   { id: 'gemma-4-e4b', label: 'Gemma 4 E4B (smarter, slower, ~3.7 GB)', fileName: 'gemma-4-E4B-it.litertlm',
-    url: 'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm' },
+    url: 'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/f254b5ba6e36f7d89cc7892e268e9877bc20f0a0/gemma-4-E4B-it.litertlm' },
 ]
 
 let loading: Promise<boolean> | null = null
@@ -46,6 +49,8 @@ export async function ensureLoaded(): Promise<boolean> {
 
 export async function llm(system: string, prompt: string, maxTokens = 512, tools = false): Promise<string | null> {
   if (!(await ensureLoaded())) return null
+  // Record text, shared text and SMS can contain the model's own turn markers; remove them so data can never open a new "system" turn.
+  system = stripTurnMarkers(system); prompt = stripTurnMarkers(prompt)
   if (!isNative()) return webGenerate(system, prompt)
   const r = await Gemma.generate({ system, prompt, maxTokens, tools })
   return r.text

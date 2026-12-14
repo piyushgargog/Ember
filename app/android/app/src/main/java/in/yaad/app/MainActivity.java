@@ -59,9 +59,15 @@ public class MainActivity extends BridgeActivity {
     private Intent guardLinks(Intent intent) {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) return intent;
         Uri data = intent.getData();
-        if (!"ember".equals(data.getScheme()) || !"voice".equals(data.getHost())) return intent;
-        String token = intent.getStringExtra(QuickAddWidget.TOKEN_EXTRA);
-        if (token != null && token.equals(QuickAddWidget.token(this))) return intent;
+        if (!"ember".equals(data.getScheme())) return intent;
+        String host = data.getHost();
+        if (data.getUserInfo() == null && data.getPort() == -1 && host != null) {
+            if ("voice".equals(host)) {
+                String token = intent.getStringExtra(QuickAddWidget.TOKEN_EXTRA);
+                if (token != null && token.equals(QuickAddWidget.token(this))) return intent;
+            } else if ("add".equals(host) || "search".equals(host) || "share".equals(host)) return intent;
+        }
+        // Anything else, including look-alikes such as ember://voice2 or ember://x@voice, only opens the assistant.
         return new Intent(Intent.ACTION_VIEW, Uri.parse("ember://add"));
     }
 

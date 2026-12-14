@@ -25,3 +25,9 @@ test('one month: repeats, yearly dates, expiries and money due back; no interval
   })
   expect(monthAgenda(records, 2027, 0).get(5)?.map((i) => i.kind)).toEqual(['task', 'bill']) // the weekly gym task lands on 5 Jan too
 })
+
+test('a daily task started long ago still shows on every day of a month far ahead', () => {
+  const t = { id: 'd', type: 'task', title: 'Pills', due: new Date(2026, 0, 1, 9).getTime(), repeat: 'daily', done: false, createdAt: 0, updatedAt: 0 } as never
+  const days = monthAgenda([t], 2027, 5)
+  expect(days.size).toBe(30)
+})

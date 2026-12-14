@@ -1,6 +1,7 @@
 package app.yaad.plugins
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -43,7 +44,11 @@ class BiometricPlugin : Plugin() {
             val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setUserAuthenticationRequired(true).setInvalidatedByBiometricEnrollment(true)
-                .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG).build()
+                .apply {
+                    // Every use needs a fresh strong biometric. The API-30 call does not exist on Android 8–10.
+                    if (Build.VERSION.SDK_INT >= 30) setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                    else @Suppress("DEPRECATION") setUserAuthenticationValidityDurationSeconds(-1)
+                }.build()
             KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(spec) }.generateKey()
         }
         return ks.getKey(alias, null) as SecretKey
@@ -76,7 +81,7 @@ class BiometricPlugin : Plugin() {
         if (ct == null || iv == null) return call.reject("Fingerprint not set up")
         try {
             val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP))) }
-            prompt(c, call.getString("reason") ?: "Unlock", call) { ci -> call.resolve(JSObject().put("secret", String(ci.doFinal(Base64.decode(ct, Base64.NO_WRAP))))) }
+            prompt(c, call.getString("reason") ?: "Unlock", call) { ci -> val plain = ci.doFinal(Base64.decode(ct, Base64.NO_WRAP)); try { call.resolve(JSObject().put("secret", String(plain))) } finally { plain.fill(0) } }
         } catch (e: Exception) { prefs().edit().clear().apply(); call.reject("Fingerprint changed — use PIN and enable again") }
     }
 }

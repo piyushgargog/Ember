@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { copySecret } from './clipboard'
 import type { Box } from '../crypto/core'
 import { decodeText, utf8 } from '../crypto/rust'
 import { open_secure_entry, seal_secure_entry, unlock_secure_space } from '../generated/ember_vault.js'
@@ -8,12 +8,8 @@ import type { VaultItem } from '../types'
 export interface SpaceEntry { kind: 'password' | 'variable' | 'secret'; name: string; value: string }
 export type SpaceRecord = VaultItem & { secureSpace: NonNullable<VaultItem['secureSpace']> }
 export const isSpaceRecord = (record: VaultItem): record is SpaceRecord => record.secureSpace?.v === 1
-const SecureClipboard = registerPlugin<{ copy(options: { value: string }): Promise<void> }>('SecureClipboard')
 
-export async function copySpaceValue(value: string) {
-  if (Capacitor.isNativePlatform()) await SecureClipboard.copy({ value })
-  else await navigator.clipboard.writeText(value)
-}
+export async function copySpaceValue(value: string) { await copySecret(value) }
 
 export function unlockSpace(passphrase: string) {
   const bytes = utf8(passphrase)
