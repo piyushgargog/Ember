@@ -1,6 +1,7 @@
 // The assistant: the app finds the right data first, the small on-device model
 // only understands the request and phrases the answer. Everything stays on the phone.
 import type { AnyRecord, Bill, Expense, ImpDate, Item, Med, Note, Task } from '../types'
+import { planRepayment, type RepayPlan } from '../lib/udhaar'
 import { explicitNote, parseQuick, fmtWhen, REMINDER_REQUEST, type Proposal } from '../lib/parse'
 import { dateOccurrence, dayKey } from '../lib/actions'
 import { llm } from './engine'
@@ -9,7 +10,7 @@ import { parseModelReply } from '../crypto/rust'
 import { directRecordAction, explicitRecordChange, planRecordAction, type RecordActionPlan } from './recordActions'
 import { spokenHinglish } from './voice'
 
-export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan }
+export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan }
 
 const QUESTION_START = /^\s*(kya|kab|kaha|kahan|kitna|kitne|kitni|kaun|kaunsa|konsa|kaise|kyu|kyun|batao|bata|dikhao|show|list|what|when|where|how|which|who|summary)\b/i
 const isQuestion = (input: string) => QUESTION_START.test(input) || (input.includes('?') && !REMINDER_REQUEST.test(input))
@@ -127,6 +128,12 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
     if (REMINDER_REQUEST.test(roman)) input = roman
   }
   const isQ = isQuestion(input)
+  const repay = isQ ? undefined : planRepayment(input, records)
+  if (repay) {
+    const left = repay.open - repay.amount
+    const said = repay.kind === 'lent' ? `${repay.person} ne ₹${repay.amount} wapas kiye.` : `Tumne ${repay.person} ko ₹${repay.amount} wapas kiye.`
+    return { text: `${said} ${left > 0 ? `Baaki ₹${left} rahega.` : 'Hisaab poora ho jayega.'} Check karke save karo.`, proposals: [], usedModel: false, repayPlan: repay }
+  }
   if (!isQ && !explicitNote(input)) {
     const parts = input.split(/\s*(?:\n|;|\b(?:and then|aur phir)\b)\s*/i).map((part) => part.trim()).filter(Boolean)
     if (parts.length > 1 && parts.length <= 8 && parts.every((part) => !isQuestion(part) && !planTaskChange(part, records, now))) {

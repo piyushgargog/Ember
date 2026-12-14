@@ -4,13 +4,14 @@ import { Plus, Check, RotateCcw, Trash2, Eye, EyeOff, Search, ShieldCheck, Chevr
 import { useVault, live } from '../store/vault'
 import type { AnyRecord, Bill, Expense, ImpDate, Item, Med, Note, RecordType, Task, VaultItem } from '../types'
 import { blank, Editor, CopyBtn } from '../components/Editor'
-import { Btn, Card, Chips, Empty, Header, Input, Section, money, cx, toast } from '../components/ui'
+import { Btn, Card, Chips, Empty, Header, Input, Section, money, cx, toast, toastErr } from '../components/ui'
 import { fmtWhen } from '../lib/parse'
 import { completeWithUndo, payBillWithUndo, dateOccurrence, dayKey, takeMed } from '../lib/actions'
 import { TYPE_LABEL } from '../types'
 import { SecureSpace } from './SecureSpace'
 import { passwordIssues, type PasswordIssue } from '../lib/passwordHealth'
 import { everyLabel } from '../lib/every'
+import { applyRepayment, balances, remaining, type Balance } from '../lib/udhaar'
 
 const DAY = 864e5
 const startOfDay = (ms = Date.now()) => new Date(ms).setHours(0, 0, 0, 0)
@@ -96,8 +97,9 @@ export function Money() {
   const prevSpent = exps.filter((x) => x.kind === 'spent' && x.at >= prevStart && x.at < prevSameDay).reduce((s, x) => s + x.amount, 0)
   const cats = useMemo(() => { const c: Record<string, number> = {}; for (const x of month) if (x.kind === 'spent') c[x.category] = (c[x.category] ?? 0) + x.amount; return Object.entries(c).sort((a, b) => b[1] - a[1]) }, [month])
   const udhaar = exps.filter((x) => x.kind === 'lent' || x.kind === 'borrowed')
-  const lentOpen = udhaar.filter((x) => x.kind === 'lent' && !x.settled).reduce((s, x) => s + x.amount, 0)
-  const borrowedOpen = udhaar.filter((x) => x.kind === 'borrowed' && !x.settled).reduce((s, x) => s + x.amount, 0)
+  const lentOpen = udhaar.filter((x) => x.kind === 'lent').reduce((s, x) => s + remaining(x), 0)
+  const borrowedOpen = udhaar.filter((x) => x.kind === 'borrowed').reduce((s, x) => s + remaining(x), 0)
+  const people = balances(udhaar)
   const bills = live(records, 'bill').sort((a, b) => a.due - b.due)
   const diff = spent - prevSpent
   const budget = useVault((s) => s.settings.monthlyBudget)
@@ -121,7 +123,8 @@ export function Money() {
         <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">Others owe you</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(lentOpen)}</p></div>
         <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">You owe</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(borrowedOpen)}</p></div>
       </div>}
-      <Section title="Lent & borrowed">{udhaar.length ? udhaar.sort((a, b) => Number(a.settled) - Number(b.settled)).map((x) => <ExpRow key={x.id} x={x} onOpen={() => e.open(x)} />) : <Empty>Nothing lent or borrowed. Try “Rahul ko 500 diye”.</Empty>}</Section>
+      {people.length > 0 && <Section title="Who owes whom">{people.map((b) => <BalanceRow key={b.person} b={b} />)}</Section>}
+      <Section title="All entries">{udhaar.length ? udhaar.sort((a, b) => Number(a.settled) - Number(b.settled)).map((x) => <ExpRow key={x.id} x={x} onOpen={() => e.open(x)} />) : <Empty>Nothing lent or borrowed. Try “Rahul ko 500 diye”.</Empty>}</Section>
     </>}
     {tab === 'bills' && <Section title="Bills & renewals">{bills.length ? bills.map((b) => <BillRow key={b.id} b={b} onOpen={() => e.open(b)} />) : <Empty>No bills yet. Add rent, recharge or insurance and Ember reminds you before the due date.</Empty>}</Section>}
     {e.view}
@@ -129,10 +132,36 @@ export function Money() {
 }
 function ExpRow({ x, onOpen }: { x: Expense; onOpen: () => void }) {
   const sign = x.kind === 'income' ? '+' : x.kind === 'lent' ? '→ ' : x.kind === 'borrowed' ? '← ' : '−'
-  const meta = [x.category, shortDate(x.at), x.source === 'sms' ? 'from SMS' : '', x.settled ? 'settled' : ''].filter(Boolean).join(', ')
+  const part = (x.kind === 'lent' || x.kind === 'borrowed') && !x.settled && x.repaid?.length ? `${money(remaining(x))} left` : ''
+  const meta = [x.category, shortDate(x.at), x.source === 'sms' ? 'from SMS' : '', part, x.settled ? 'settled' : ''].filter(Boolean).join(', ')
   return <Card onClick={onOpen} className={cx('flex items-center justify-between gap-3', x.settled && 'opacity-50')}>
     <div className="min-w-0"><div className="truncate">{x.title}</div><div className="text-sm text-neutral-400">{meta}</div></div>
     <div className={cx('shrink-0 font-medium tabular-nums', x.kind === 'income' && 'text-sage')}>{sign}{money(x.amount)}</div>
+  </Card>
+}
+function BalanceRow({ b }: { b: Balance }) {
+  const [open, setOpen] = useState(false)
+  const owed = b.owesYou >= b.youOwe
+  const total = owed ? b.owesYou : b.youOwe
+  const [value, setValue] = useState(String(total))
+  const settle = async (amount: number) => {
+    const entries = b.entries.filter((x) => x.kind === (owed ? 'lent' : 'borrowed')).map((x) => useVault.getState().records[x.id] as typeof x)
+    try {
+      for (const x of applyRepayment(entries, amount)) await useVault.getState().save(x)
+      setOpen(false)
+      toast(amount >= total ? `${b.person}: hisaab poora` : `${b.person}: ${money(total - amount)} baaki`)
+    } catch (e) { toastErr(e) }
+  }
+  return <Card>
+    <div className="flex items-center gap-3">
+      <div className="min-w-0 flex-1"><div className="truncate font-medium">{b.person}</div>
+        <div className="text-sm text-neutral-400">{owed ? `Owes you ${money(b.owesYou)}` : `You owe ${money(b.youOwe)}`}{b.owesYou && b.youOwe ? `, and you owe ${money(owed ? b.youOwe : b.owesYou)}` : ''}</div></div>
+      {!open && <Btn variant="soft" className="shrink-0 px-3 py-1.5" onClick={() => { setValue(String(total)); setOpen(true) }}>{owed ? 'Got money back' : 'Paid back'}</Btn>}
+    </div>
+    {open && <form className="mt-3 flex gap-2" onSubmit={(ev) => { ev.preventDefault(); const n = Math.min(Number(value), total); if (n > 0) void settle(n) }}>
+      <Input aria-label={`Amount for ${b.person}`} inputMode="numeric" autoFocus value={value} onChange={(ev) => setValue(ev.target.value.replace(/\D/g, ''))} />
+      <Btn type="submit">Save</Btn><Btn type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Btn>
+    </form>}
   </Card>
 }
 function BillRow({ b, onOpen }: { b: Bill; onOpen: () => void }) {

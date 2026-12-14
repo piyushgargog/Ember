@@ -14,6 +14,7 @@ const CATCH_UP_MS = 5 * 60_000
 const DAY = 864e5
 import { getMeta, setMeta } from '../db/db'
 import { everyLabel, everySlots } from './every'
+import { applyRepayment, isUdhaar, remaining, udhaarDueAt } from './udhaar'
 
 /** Home-screen widget: shows only when the next reminder rings, never its title. */
 const EmberWidget = registerPlugin<{ setNext(o: { at: number }): Promise<void> }>('EmberWidget')
@@ -49,6 +50,11 @@ export function alertsFor(records: AnyRecord[], from: number, to: number): Alert
       if (d.ackedFor === occ) continue
       const at = Math.max(occ - d.remindDaysBefore * DAY + 9 * 3600e3, snoozed)
       out.push({ key: `date:${d.id}:${occ}`, recId: d.id, title: d.title, body: `${d.kind[0].toUpperCase() + d.kind.slice(1)} on ${new Date(occ).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`, at })
+    } else if (isUdhaar(r)) {
+      const left = remaining(r)
+      if (left <= 0) continue
+      const due = udhaarDueAt(r), who = r.person?.trim() || 'Someone'
+      out.push({ key: `udhaar:${r.id}:${due}`, recId: r.id, title: r.kind === 'lent' ? `${who} se ₹${left} wapas lene hain` : `${who} ko ₹${left} wapas dene hain`, body: 'Udhaar', at: Math.max(due, snoozed) })
     } else if (r.type === 'med') {
       const m = r as Med
       if (!m.active) continue
@@ -86,6 +92,7 @@ export async function act(alert: Alert, action: 'done' | 'snooze15' | 'snooze60'
   if (action !== 'done') return snooze(r, action === 'snooze15' ? 15 : 60)
   if (r.type === 'task') return completeTask(r)
   if (r.type === 'bill') return payBill(r)
+  if (isUdhaar(r)) { const [settled] = applyRepayment([r], remaining(r)); return settled && useVault.getState().save(settled) }
   if (r.type === 'date') return ackDate(r)
   if (r.type === 'med' && alert.slot) return takeMed(r, alert.slot)
 }

@@ -7,12 +7,13 @@ import { applyRecordAction, currentActionRecord, recordName, type RecordActionPl
 import { listen } from '../ai/voice'
 import { fmtWhen, type Proposal } from '../lib/parse'
 import { ALL_DAY, DAY_WINDOW, everyLabel, type Every } from '../lib/every'
+import { applyRepayment, type RepayPlan } from '../lib/udhaar'
 import { blank, Editor } from '../components/Editor'
 import { Btn, Card, cx, toast, toastErr } from '../components/ui'
 import type { AnyRecord } from '../types'
 import { TYPE_LABEL } from '../types'
 
-interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; usedModel?: boolean; savedIdx?: number[] }
+interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; usedModel?: boolean; savedIdx?: number[] }
 
 /** `initial` is sent at once (voice, notification reply); `draft` is only placed in the box for review (shared text). */
 export default function Assistant({ initial, draft, onClose }: { initial?: string; draft?: string; onClose?: () => void }) {
@@ -42,7 +43,7 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
     setThinking(true)
     try {
       const r = await ask(t, Object.values(records), history)
-      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, recordPlan: r.recordPlan, usedModel: r.usedModel, savedIdx: [] }])
+      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, usedModel: r.usedModel, savedIdx: [] }])
     } catch (e) { toastErr(e) } finally { sending.current = false; setThinking(false) }
   }
   const setWindow = (mi: number, pi: number, window: { from: string; to: string }) => setMsgs((m) => m.map((x, i) => i !== mi ? x : {
@@ -92,6 +93,7 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
           {m.text}
           {m.role === 'assistant' && <div className="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m.usedModel ? <><Cpu size={10} />Gemma · offline</> : <><Sparkles size={10} />offline rules</>}</div>}
           {m.taskPlan && <TaskChangeCard plan={m.taskPlan} />}
+          {m.repayPlan && <RepayCard plan={m.repayPlan} />}
           {m.recordPlan && <RecordActionCard plan={m.recordPlan} onEdit={(record) => { setEditExisting(true); setEdit(record) }} />}
           {m.proposals?.map((p, pi) => <Card key={pi} className="mt-2 border-orange-400/30 bg-neutral-900">
             <div className="text-xs font-medium text-glow">{TYPE_LABEL[p.type]}</div>
@@ -158,6 +160,27 @@ function RecordActionCard({ plan, onEdit }: { plan: RecordActionPlan; onEdit: (r
       }}>{action.operation === 'trash' ? 'Move to Trash' : 'Confirm change'}</Btn>
       {matches.length > 1 && <Btn variant="ghost" disabled={busy} onClick={() => setChosen(undefined)}>Choose another</Btn>}
     </div>}
+  </Card>
+}
+
+function RepayCard({ plan }: { plan: RepayPlan }) {
+  const [saved, setSaved] = useState(false)
+  const busy = useRef(false)
+  const save = async () => {
+    if (busy.current) return
+    busy.current = true
+    try {
+      const current = plan.entries.map((x) => useVault.getState().records[x.id] as typeof x)
+      for (const x of applyRepayment(current, plan.amount)) await useVault.getState().save(x)
+      setSaved(true); toast('Hisaab update ho gaya')
+    } catch (e) { toastErr(e) } finally { busy.current = false }
+  }
+  const left = plan.open - plan.amount
+  return <Card className="mt-2 border-orange-400/30 bg-neutral-900">
+    <div className="text-xs font-medium text-glow">Paise wapas</div>
+    <div className="font-medium">{plan.kind === 'lent' ? `${plan.person} → tum` : `Tum → ${plan.person}`}: ₹{plan.amount}</div>
+    <div className="mt-1 text-sm text-neutral-400">{left > 0 ? `Baaki ₹${left}` : 'Poora settle'}</div>
+    {saved ? <div className="mt-2 text-sm font-medium text-sage">✓ Saved</div> : <Btn className="mt-2 px-3 py-1.5" onClick={save}><Check size={14} className="mr-1 inline" />Save</Btn>}
   </Card>
 }
 

@@ -188,7 +188,7 @@ function parseInner(input: string, now: Date): Proposal {
     return {
       type: 'expense',
       fields: { title: kind === 'lent' ? `Lent to ${person}` : `Borrowed from ${person}`, amount, kind, person, at: Date.now(), category: 'Udhaar', settled: false, dueBy: due, source: 'manual' },
-      summary: `${kind === 'lent' ? 'Diye' : 'Liye'} ₹${amount} ${kind === 'lent' ? 'to' : 'from'} ${person}`,
+      summary: `${kind === 'lent' ? 'Diye' : 'Liye'} ₹${amount} ${kind === 'lent' ? 'to' : 'from'} ${person}. Reminder ${fmtWhen(due ?? combine(addDays(now, 7), '10:00', now, false))}`,
     }
   }
   if (has(/\b(birthday|bday|janamdin|janmdin|anniversary|expiry|expire|expires|validity)\b/)) {
