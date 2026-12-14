@@ -121,6 +121,8 @@ function actionReply(recordPlan: RecordActionPlan, usedModel: boolean): Assistan
   return { text, proposals: [], recordPlan, usedModel }
 }
 
+const TODO_WORDS = /\b(?:karna|karni|karne|krna|krni|lana|lani|lane|lena|leni|dena|deni|jana|jaana|jaani|bharna|bharni|kharidna|kharidni|book|call|buy|get|pay|meeting|renew|submit|check|pick up|drop|send|email|remind|yaad|todo|to do|wake me|wake up|utha(?:na|dena|do)?|alarm)\b/i
+
 export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = []): Promise<AssistantReply> {
   const now = new Date()
   if (/\p{Script=Devanagari}/u.test(input)) {
@@ -157,7 +159,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
     const chosen = !!(original.fields.every as { from?: string }).from
     return { text: chosen ? 'Check karke Save dabao.' : 'Kab se kab tak yaad dilaun? Chuno, phir Save dabao.', proposals: [original], usedModel: false }
   }
-  if (original && typeof original.fields.due === 'number' && REMINDER_REQUEST.test(input)) {
+  // A to-do with a time ("20 min baad oven check karna", "every monday at 10am team meeting") is a card, not a chat.
+  if (original && typeof original.fields.due === 'number' && (REMINDER_REQUEST.test(input) || (TODO_WORDS.test(input) || original.fields.repeat !== 'none') && !/\b(?:aur|and)\b|,/i.test(input))) {
     return { text: 'Reminder ka time check karke Save dabao.', proposals: [original], usedModel: false }
   }
   const hits = search(records, input)
@@ -199,6 +202,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
             task.summary = `Task — remind ${fmtWhen(original.fields.due)}${repeat !== 'none' ? ` (${repeat})` : ''}`
           }
         }
+        // The model only chatted about a clear to-do ("buy milk", "doodh lana hai"): still give the card.
+        if (!isQ && !proposals.length && original && TODO_WORDS.test(input)) return { text: 'Check karke Save dabao.', proposals: [original], usedModel: true }
         return { text: j.reply, proposals, usedModel: true }
       }
       return changeRequested ? noAction(true) : { text: out.trim(), proposals: isQ ? [] : [parseQuick(input, now)], usedModel: true }

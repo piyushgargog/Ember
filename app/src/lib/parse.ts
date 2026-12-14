@@ -29,6 +29,9 @@ const WEEKDAYS: [RegExp, number][] = [
 ]
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 
+// How often a medicine is taken: "twice a day", "after food", "din mein do baar", "khane ke baad".
+const DOSE_SRC = String.raw`\b(?:(once|twice|thrice|one|two|three|1|2|3) (?:times? )?(?:a|per|every) day|(?:din|roz) (?:mein|me|mai) (ek|do|teen|1|2|3) (?:baar|bar)|(ek|do|teen|1|2|3) (?:baar|bar) (?:din|roz)(?: (?:mein|me|mai))?|(?:after|before) (?:food|meals?|breakfast|lunch|dinner|eating)|(?:khana )?khane (?:ke )?(?:baad|bad|pehle|pahle))\b`
+
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
 
@@ -89,9 +92,12 @@ function parseInner(input: string, now: Date): Proposal {
     const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : now.getFullYear()
     day = new Date(y, +m[2] - 1, +m[1]); if (!m[3] && day < startOfDay(now)) day.setFullYear(y + 1)
     cut(new RegExp(m[0].replace(/[/-]/g, '[/-]')))
-  } else if ((m = s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (${MONTHS.join('|')})[a-z]*\\b`)))) {
-    day = new Date(now.getFullYear(), MONTHS.indexOf(m[2]), +m[1]); if (day < startOfDay(now)) day.setFullYear(now.getFullYear() + 1)
+  } else if ((m = s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(${MONTHS.join('|')})[a-z]*(?:,? (\\d{4}))?\\b`)))) {
+    day = new Date(m[3] ? +m[3] : now.getFullYear(), MONTHS.indexOf(m[2]), +m[1]); if (!m[3] && day < startOfDay(now)) day.setFullYear(now.getFullYear() + 1)
     cut(new RegExp(m[0]))
+  } else if ((m = s.match(/\b(?:on )?(?:the )?(\d{1,2})(?:st|nd|rd|th)\b(?: of)?/)) && +m[1] >= 1 && +m[1] <= 31) {
+    day = new Date(now.getFullYear(), now.getMonth(), +m[1]); if (day < startOfDay(now)) day.setMonth(day.getMonth() + 1)
+    cut(new RegExp(escapeRe(m[0])))
   } else if ((m = s.match(/\b(\d{1,2}) ?(tarikh|tareekh|tarik)\b/))) {
     day = new Date(now.getFullYear(), now.getMonth(), +m[1]); if (day < startOfDay(now)) day.setMonth(day.getMonth() + 1)
     cut(/\b(ko )?\d{1,2} ?(tarikh|tareekh|tarik)( ko)?\b/)
@@ -99,6 +105,7 @@ function parseInner(input: string, now: Date): Proposal {
     day = addDays(now, +m[1]); cut(new RegExp(m[0]))
   } else if (/\b(parso|parson|day after tomorrow)\b/.test(s)) { day = addDays(now, 2); cut(/\b(parso|parson|day after tomorrow)\b/) }
   else if (/\b(kal|tomorrow|tmrw|tmr)\b/.test(s)) { day = addDays(now, 1); cut(/\b(kal|tomorrow|tmrw|tmr)\b/) }
+  else if (/\b(tonight|aaj raat)\b/.test(s)) { day = startOfDay(now); s = s.replace(/\b(tonight|aaj raat)\b/, ' raat ') }
   else if (/\b(aaj|today|abhi)\b/.test(s)) { day = startOfDay(now); cut(/\b(aaj|today)\b/) }
   else if (/\b(agle hafte|next week)\b/.test(s)) { day = addDays(now, 7); cut(/\b(agle hafte|next week)\b/) }
   else {
@@ -110,6 +117,7 @@ function parseInner(input: string, now: Date): Proposal {
   // ---------- time ----------
   // Voice input sometimes separates the hour and minute with a space.
   s = s.replace(/\b([01]?\d|2[0-3]) ([0-5]\d)(?= (?:pe|par|baje|bje|am|pm)\b)/g, '$1:$2')
+  s = s.replace(/\bat (\d{1,2})(?![\d:.]| ?(?:am|pm|baje|bje|rs|rupees?|k|%|min|minutes?|hours?|ghante)\b)/g, 'at $1 baje')
   const partAny = /\b(subah|savere|morning|dopahar|dupahar|afternoon|shaam|sham|evening|raat|night)\b/.exec(s)?.[1]
   const part = partAny
   const times: string[] = []
@@ -136,6 +144,7 @@ function parseInner(input: string, now: Date): Proposal {
       else if (part && /raat|night/.test(part) && h >= 6 && h < 12) h += 12
       else if (part && /raat|night/.test(part) && h === 12) h = 0 // "raat 12 baje" = midnight
       else if (!part && h >= 1 && h <= 6) h += 12 // "5 baje" usually means 5 PM
+      else if (!part && !day && h < 12 && now.getHours() * 60 + now.getMinutes() >= h * 60 + min) h += 12 // "at 7", said at 4:30 pm: this evening
     }
     if (h < 24 && min < 60) times.push(`${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`)
   }
@@ -146,7 +155,8 @@ function parseInner(input: string, now: Date): Proposal {
   if (part) cut(/\b(subah|savere|morning|dopahar|dupahar|afternoon|shaam|sham|evening|raat|night)( ko| me| mein)?\b/)
 
   // ---------- fallback: chrono-node for English phrasings we don't know ("jan 31", "in 2 weeks", "next month at noon") ----------
-  if (!rel && !day && !times.length) {
+  // "twice a day after food" is a dose, not a date (chrono reads "a day after" as tomorrow).
+  if (!rel && !day && !times.length && !new RegExp(DOSE_SRC).test(s)) {
     const r = chrono.parse(s, now, { forwardDate: true }).find((x) => /[a-z]/.test(x.text) && (x.start.isCertain('day') || x.start.isCertain('weekday') || x.start.isCertain('hour') || !!x.start.get('day') && /\b(in|after|next|this|tonight|week|month)\b/.test(x.text)))
     if (r) {
       const d = r.start.date()
@@ -170,10 +180,19 @@ function parseInner(input: string, now: Date): Proposal {
     const body = clean(s.replace(/^\s*(note|likh lo|likho|yaad rakh|save)\b:?/, ''))
     return { type: 'note', fields: { title: cap(body.split(' ').slice(0, 6).join(' ')), body: input.replace(/^\s*\w+( lo)?:?\s*/i, '') }, summary: 'Note' }
   }
-  if (has(/\b(dawai|dawa|dava|davai|medicine|tablet|goli|capsule|syrup|meds?|injection)\b/)) {
-    const name = clean(s.replace(/\b(dawai|dawa|dava|davai|medicine|tablet|goli|capsule|syrup|meds?|injection|lena|leni|khana|khani|hai|ki|ka|ke)\b/g, ' '))
-    const t = times.length ? times : ['09:00']
-    return { type: 'med', fields: { name: cap(name || 'Medicine'), times: t, active: true }, summary: `Medicine reminder daily at ${t.join(', ')}` }
+  const DOSE = new RegExp(DOSE_SRC, 'g')
+  const doses = [...s.matchAll(DOSE)]
+  if (has(/\b(dawai|dawa|dava|davai|medicine|tablet|goli|capsule|syrup|meds?|injection)\b/) || doses.some((d) => d[1] || d[2] || d[3])) {
+    const count = doses.map((d) => d[1] ?? d[2] ?? d[3]).find(Boolean)
+    const n = count ? ({ once: 1, one: 1, ek: 1, twice: 2, two: 2, do: 2, thrice: 3, three: 3, teen: 3 } as Record<string, number>)[count] ?? +count : 1
+    s = s.replace(DOSE, ' ')
+    const name = clean(s.replace(/\b(dawai|dawa|dava|davai|medicine|tablet|goli|capsule|syrup|meds?|injection|take|lena|leni|khana|khani|hai|ki|ka|ke|mg|subah|savere|morning|dopahar|dupahar|afternoon|shaam|sham|evening|raat|night|aur|and)\b/g, ' '))
+    // "subah shaam BP ki goli": one dose for each part of the day named
+    const lower = input.toLowerCase()
+    const partTimes = ([[/\b(subah|savere|morning)\b/, '09:00'], [/\b(dopahar|dupahar|afternoon)\b/, '14:00'], [/\b(shaam|sham|evening)\b/, '18:00'], [/\b(raat|night)\b/, '21:00']] as const).filter(([re]) => re.test(lower)).map(([, t]) => t)
+    if (partTimes.length > 1 && times.length <= 1) times.splice(0, times.length, ...partTimes)
+    const tt = times.length ? times : n >= 3 ? ['09:00', '14:00', '21:00'] : n === 2 ? ['09:00', '21:00'] : ['09:00']
+    return { type: 'med', fields: { name: cap(name || 'Medicine'), times: tt, active: true }, summary: `Medicine reminder daily at ${tt.join(', ')}` }
   }
   const placeM = s.match(/^\s*(?:maine |mera |meri |mere )?(.+?) (.+?) (?:me|mein|mai|main|pe|par|in|on|under|ke andar|ke neeche|ke niche|ke upar)\s+(?:rakh|rakha|rakhi|rakhe|rakhaa|kept|placed|hai)/)
   if (placeM || has(/\b(rakha|rakhi|rakhe|kept|placed)\b/)) {
@@ -183,7 +202,7 @@ function parseInner(input: string, now: Date): Proposal {
     const t = clean(s.replace(/\b(rakha|rakhi|rakhe|kept|placed|hai|maine)\b/g, ' '))
     return { type: 'item', fields: { title: cap(t), place: '' }, summary: 'Where is it' }
   }
-  const lent = s.match(/\b(\w+) ko\b.*\b(udhaar|udhar|diye|diya|di|lent|de diye)\b/) || s.match(/\blent\b.* to (\w+)/)
+  const lent = s.match(/\b(\w+) ko\b.*\b(udhaar|udhar|diye|diya|di|lent|de diye)\b/) || s.match(/\b(?:lent|gave|given)\b.* to (\w+)/)
   const borrowed = s.match(/\b(\w+) se\b.*\b(udhaar|udhar|liye|liya|li|borrowed|le liye)\b/) || s.match(/\bborrowed\b.* from (\w+)/)
   if ((lent || borrowed) && amount) {
     const kind = lent ? 'lent' : 'borrowed'
@@ -196,10 +215,11 @@ function parseInner(input: string, now: Date): Proposal {
   }
   if (has(/\b(birthday|bday|janamdin|janmdin|anniversary|expiry|expire|expires|validity)\b/)) {
     const kind = has(/birthday|bday|janamdin|janmdin/) ? 'birthday' : has(/anniversary/) ? 'anniversary' : 'expiry'
-    const title = cap(clean(s))
+    const title = cap(clean(s.replace(/\b(is|are|on|my|mera|meri|mere|expires?|expiring|expiry|expire|validity|valid till|khatam|hoga|hogi|hai|ho|raha|rahi|rahe|ko|jayega|jaayega|jayegi)\b/g, ' ')))
     return { type: 'date', fields: { title: title || cap(kind), date: (day ?? addDays(now, 1)).getTime(), kind, yearly: kind !== 'expiry', remindDaysBefore: 1 }, summary: `${cap(kind)} on ${fmtDay(day ?? addDays(now, 1))}` }
   }
-  if (has(/\b(bill|recharge|emi|rent|kiraya|kiraaya|subscription|premium|fees|fee|renew|renewal|bharna|bharni|pay karna|insurance|loan|netflix|prime|hotstar|spotify|youtube premium|jio|airtel|vi|broadband|wifi|maintenance)\b/) && (amount || has(/\b(bill|recharge|emi|rent|kiraya|subscription|premium|renew|renewal|insurance)\b/) || repeat !== 'none')) {
+  if (has(/\b(bill|recharge|emi|rent|kiraya|kiraaya|subscription|premium|fees|fee|renew|renewal|bharna|bharni|pay karna|insurance|loan|netflix|prime|hotstar|spotify|youtube premium|jio|airtel|vi|broadband|wifi|maintenance)\b/) && !(amount && has(/\b(paid|spent|kharch\w*|bhar diya|bhar diye|bhar di|pay kiya|pay kar diya|de diya|de diye)\b/) && !rel && !day)
+    && (amount || has(/\b(bill|recharge|emi|subscription|premium)\b/) || repeat !== 'none')) {
     const title = cap(clean(s.replace(/\b(bharna|bharni|pay karna|dena|deni|hai|ka|ki|ke|karna)\b/g, ' ')))
     const d = due ?? combine(addDays(now, 1), '10:00', now, false)
     return {
@@ -209,11 +229,11 @@ function parseInner(input: string, now: Date): Proposal {
   }
   const expenseWords = has(/\b(kharch(?:a)?|spent|paid|expense|salary|income|credited|refund|received)\b/)
   if (amount && (!day && !rel && !times.length || expenseWords && !rel) && repeat === 'none') {
-    const income = has(/\b(salary|mila|mile|mili|received|income|aaya|aaye|aayi|aai|credited|bonus|refund)\b/)
-    const title = cap(clean(s.replace(/\b(ka|ki|ke|kharcha|kharch|spent|paid|diya|diye|mila|mile|mili|received|income|aaya|aaye|aayi|aai|credited|on|for)\b/g, ' '))) || 'Expense'
+    const income = has(/\b(salary|mila|mile|mili|received|income|aaya|aaye|aayi|aai|credited|bonus|refund|returned|wapas|lautaye|lautaya)\b/)
+    const title = cap(clean(s.replace(/\b(ka|ki|ke|kharcha|kharch|spent|paid|diya|diye|mila|mile|mili|received|got|income|aaya|aaye|aayi|aai|credited|on|for|hue|hua|hui|gaye|gaya|gayi|lage|laga|lagi|kiye|kiya|bhar|i|dalwaya|dalwaye|dalaya|bharwaya|kharida|kharidi|liya|liye|li|ne|wapas|returned|lautaye|lautaya)\b/g, ' '))) || 'Expense'
     return { type: 'expense', fields: { title, amount, kind: income ? 'income' : 'spent', at: due ?? now.getTime(), category: guessCategory(title), source: 'manual' }, summary: `${income ? 'Income' : 'Kharcha'} ₹${amount} — ${title}` }
   }
-  const title = cap(clean(s.replace(REMINDER_REQUEST, ' '))) || cap(input.trim())
+  const title = cap(clean(s.replace(REMINDER_REQUEST, ' ')).replace(/(?:\s+(?:by|before|till|until|tak|se pehle))+$/, '')) || cap(input.trim())
   return {
     type: 'task',
     fields: { title, due, remind: !!due, repeat, priority: has(/\b(urgent|zaroori|jaruri|important|imp)\b/) ? 'high' : 'normal', done: false },
@@ -228,7 +248,7 @@ function combine(day: Date, time: string | undefined, now: Date, rollIfPast: boo
   return d.getTime()
 }
 
-const FILLER = /\b(aur|and|pe|par|baje|bje|tak|yaad|dilana|dilao|dila|dena|remind|me|mujhe|ko|to|hai|h|please|plz|pls|karna|krna|krne|karne|ki|ka|ke|wala|wali|wale|baare|about|set|reminder|at|on|for|the|a)\b/g
+const FILLER = /\b(aur|and|pe|par|baje|bje|tak|yaad|dilana|dilao|dila|dena|remind|me|mujhe|ko|to|hai|h|please|plz|pls|karna|krna|krne|karne|karni|krni|of|ki|ka|ke|wala|wali|wale|baare|about|set|reminder|at|on|for|the|a)\b/g
 function clean(s: string) { return s.replace(FILLER, ' ').replace(/[,.:;!?]+/g, ' ').replace(/\s+/g, ' ').trim() }
 const cap = (s: string) => s ? s[0].toUpperCase() + s.slice(1) : s
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
