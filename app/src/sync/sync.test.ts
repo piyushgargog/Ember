@@ -87,3 +87,14 @@ test('a legacy backup recovers missing authenticated records without replacing l
   expect(restored?.vv).toEqual({ [await deviceId()]: 1 })
   expect(await db.records.get('t3')).toEqual(before)
 })
+
+test('a damaged settings box does not lock the user out of their records', async () => {
+  await ready()
+  const v = createVault({ password: 'A third test vault password', prf: rand(32), credId: 'damaged', prfSalt: '', label: 'Test', kdf: { ops: 1, mem: 1024 * 1024 } })
+  const t = { id: 'kept-task', type: 'task', title: 'Still here', repeat: 'none', priority: 'normal', done: false, createdAt: 1, updatedAt: 1 } as Task
+  await db.records.put({ id: t.id, box: sealJSON(v.dk, t, 'rec/' + t.id), updatedAt: 1, vv: { x: 1 } })
+  await setMeta('settings', sealJSON(rand(32), { theme: 'x' }, 'settings')) // sealed with a different key: cannot open
+  await useVault.getState().openWith(v.dk)
+  expect(useVault.getState().status).toBe('unlocked')
+  expect((useVault.getState().records['kept-task'] as Task | undefined)?.title).toBe('Still here')
+})

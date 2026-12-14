@@ -90,7 +90,9 @@ export const useVault = create<VaultState>((set, get) => ({
     }
     const sbox = await getMeta<Box>('settings')
     if (attempt !== openAttempt) return
-    const settings = sbox ? { ...DEFAULT_SETTINGS, ...openJSON<Settings>(dk, sbox, 'settings') } : DEFAULT_SETTINGS
+    // Damaged settings must never lock the user out of their records: fall back to defaults and carry on.
+    let settings = DEFAULT_SETTINGS
+    if (sbox) try { settings = { ...DEFAULT_SETTINGS, ...openJSON<Settings>(dk, sbox, 'settings') } } catch { console.warn('Could not decrypt settings; using defaults') }
     set({ records, settings, status: 'unlocked' })
   },
 
