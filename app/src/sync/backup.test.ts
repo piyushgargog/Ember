@@ -8,3 +8,20 @@ test('phone backups: only Ember backup files count, the newest 7 stay', () => {
   expect(phoneBackupsToDelete(names)).toEqual(['ember-backup-2026-12-01.json', 'ember-backup-2026-12-05.json'])
   expect(phoneBackupsToDelete(['ember-backup-2026-12-01.json'])).toEqual([])
 })
+
+test('a staged restore can be cancelled on an empty device, never once data exists', async () => {
+  const { setMeta, getMeta, db } = await import('../db/db')
+  const { cancelPendingRestore, hasPendingRestore } = await import('./backup')
+  await setMeta('header', { v: 1 })
+  await setMeta('pendingBackupRestore', { format: 'ember-backup-v2' })
+  expect(await hasPendingRestore()).toBe(true)
+  expect(await cancelPendingRestore()).toBe(true)
+  expect(await getMeta('header')).toBeUndefined()
+  expect(await hasPendingRestore()).toBe(false)
+
+  await setMeta('header', { v: 1 })
+  await setMeta('pendingBackupRestore', { format: 'ember-backup-v2' })
+  await db.records.put({ id: 'r1' } as never)
+  await expect(cancelPendingRestore()).rejects.toThrow(/already holds/)
+  expect(await getMeta('header')).toBeDefined()
+})

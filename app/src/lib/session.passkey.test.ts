@@ -40,19 +40,19 @@ test('an in-flight vault load cannot reopen the UI after locking', async () => {
 })
 
 test('registers a computer passkey after phone verification and offers it separately', async () => {
-  vi.mocked(assertAny).mockResolvedValueOnce(phone)
-  vi.mocked(createPasskey).mockResolvedValue({ ...computer, prfSalt: b64(rand(32)) })
+  vi.mocked(assertAny).mockResolvedValueOnce({ ...phone, prf: phone.prf.slice() })
+  vi.mocked(createPasskey).mockResolvedValue({ ...computer, prf: computer.prf.slice(), prfSalt: b64(rand(32)) })
   expect(await hasLocalWebPasskey()).toBe(false)
   await addPasskey(password, 'This computer', true)
   expect(createPasskey).toHaveBeenCalledWith('This computer', true)
   expect(await hasLocalWebPasskey()).toBe(true)
 
-  vi.mocked(assertAny).mockResolvedValueOnce(computer)
+  vi.mocked(assertAny).mockResolvedValueOnce({ ...computer, prf: computer.prf.slice() })
   await unlockFull(password, undefined, true)
   expect(assertAny).toHaveBeenLastCalledWith([expect.objectContaining({ credId: computer.credId })], true)
   expect(useVault.getState().status).toBe('unlocked')
 
-  vi.mocked(assertAny).mockResolvedValueOnce(phone)
+  vi.mocked(assertAny).mockResolvedValueOnce({ ...phone, prf: phone.prf.slice() })
   await unlockFull(password)
   expect(assertAny).toHaveBeenLastCalledWith(expect.arrayContaining([
     expect.objectContaining({ credId: phone.credId }),
@@ -62,7 +62,7 @@ test('registers a computer passkey after phone verification and offers it separa
 
 test('keeps the existing vault unchanged when the computer cannot provide PRF', async () => {
   const previousHeader = await getMeta('header')
-  vi.mocked(assertAny).mockResolvedValueOnce(phone)
+  vi.mocked(assertAny).mockResolvedValueOnce({ ...phone, prf: phone.prf.slice() })
   vi.mocked(createPasskey).mockRejectedValue(new Error('Passkey provider does not support PRF'))
   await expect(addPasskey(password, 'This computer', true)).rejects.toThrow('does not support PRF')
   expect(await getMeta('header')).toEqual(previousHeader)

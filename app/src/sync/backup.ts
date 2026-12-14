@@ -173,6 +173,21 @@ export async function stageBackupForRestore(file: File) {
   return 0
 }
 
+export const hasPendingRestore = async () => !!(await getMeta(PENDING_RESTORE))
+
+/**
+ * A staged backup's header is not authenticated until unlock. If the file was damaged or not the user's,
+ * nothing can open it: let them drop it and start again. Refuses once any record exists on this device.
+ */
+export async function cancelPendingRestore() {
+  if (!(await getMeta(PENDING_RESTORE))) return false
+  if ((await db.records.count()) > 0) throw new Error('This device already holds vault data. The restore was not cancelled.')
+  await delMeta(PENDING_RESTORE)
+  await delMeta('header')
+  await useVault.getState().init()
+  return true
+}
+
 /** Merges a backup staged by stageBackupForRestore; returns the number of restored items. */
 export async function applyPendingRestore() {
   const b = await getMeta<Bundle>(PENDING_RESTORE)

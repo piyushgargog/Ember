@@ -19,17 +19,22 @@ export function toB32(bytes: Uint8Array): string {
   if (bits > 0) out += ALPH[(val << (5 - bits)) & 31]
   return out
 }
+/**
+ * Strict: only spaces and dashes may be added, the length must be exact and the unused bits of the last
+ * character must be zero, so each key has exactly one spelling (O/0 and I/L/1 are still read as the same).
+ */
 export function fromB32(str: string, len: number): Uint8Array {
-  const s = str.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1')
+  const s = str.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1')
+  if (s.length !== Math.ceil((len * 8) / 5)) throw new Error(s.length < Math.ceil((len * 8) / 5) ? 'Key is too short' : 'Key is too long')
   const out = new Uint8Array(len)
   let bits = 0, val = 0, i = 0
   for (const ch of s) {
     const v = ALPH.indexOf(ch)
     if (v < 0) throw new Error('Invalid character in key')
-    val = (val << 5) | v; bits += 5
-    if (bits >= 8) { if (i < len) out[i++] = (val >>> (bits - 8)) & 255; bits -= 8 }
+    val = ((val << 5) | v) & 0xffff; bits += 5
+    if (bits >= 8) { bits -= 8; out[i++] = (val >>> bits) & 255 }
   }
-  if (i !== len) throw new Error('Key is too short')
+  if (i !== len || (val & ((1 << bits) - 1)) !== 0) { out.fill(0); throw new Error('This key has a typo. Check it against your Recovery Kit.') }
   return out
 }
 const group = (s: string, n = 5) => s.match(new RegExp(`.{1,${n}}`, 'g'))!.join('-')

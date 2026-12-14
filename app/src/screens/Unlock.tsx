@@ -4,6 +4,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Btn, Input, Label, Card, toast, toastErr } from '../components/ui'
 import { unlockWithPin, unlockFull, quickUnlockAvailable, hasLocalSecretKey, hasLocalWebPasskey, hasBrowserUnlock, unlockInThisBrowser, recover, addSitePasskeyFromRecovery } from '../lib/session'
 import { getMeta } from '../db/db'
+import { cancelPendingRestore, hasPendingRestore } from '../sync/backup'
 import { useVault } from '../store/vault'
 
 // Android biometric unlock: data key wrapped by a Keystore key that needs fingerprint (BiometricPlugin.kt).
@@ -24,8 +25,10 @@ export default function Unlock() {
   const [bio, setBio] = useState(false)
   const [localPasskey, setLocalPasskey] = useState(false)
   const [localUnlock, setLocalUnlock] = useState(false)
+  const [staged, setStaged] = useState(false)
   useEffect(() => {
     (async () => {
+      setStaged(await hasPendingRestore())
       const q = await quickUnlockAvailable()
       setNeedSk(!(await hasLocalSecretKey()))
       const browserUnlock = !Capacitor.isNativePlatform() && await hasBrowserUnlock()
@@ -54,6 +57,7 @@ export default function Unlock() {
       {mode !== 'full' && <Btn variant="ghost" onClick={() => setMode('full')}>Use password + passkey</Btn>}
       {mode !== 'local' && localUnlock && <Btn variant="ghost" onClick={() => setMode('local')}>Use this browser's device passphrase</Btn>}
       {mode !== 'recovery' && <Btn variant="ghost" onClick={() => setMode('recovery')}>Use recovery code</Btn>}
+      {staged && <Btn variant="ghost" onClick={() => cancelPendingRestore().then(() => toast('Restore cancelled. Nothing was changed.')).catch(toastErr)}>Cancel this restore and start again</Btn>}
     </div>
   </div>
 }

@@ -47,11 +47,14 @@ async function derivePinKey(pin: string, meta: { salt: string; protectedFactor: 
 export async function setupVault(password: string, label: string) {
   await ready()
   const pk = await createPasskey(label)
-  const v = createVault({ password, prf: pk.prf, credId: pk.credId, prfSalt: pk.prfSalt, label })
-  await setMeta('header', v.header)
-  await setMeta('secretKey', formatSecretKey(v.secretKey))
-  await setMeta('lastFullUnlock', Date.now())
-  return { dk: v.dk, secretKey: formatSecretKey(v.secretKey), recovery: formatRecovery(v.recovery) }
+  let v: ReturnType<typeof createVault> | undefined
+  try {
+    v = createVault({ password, prf: pk.prf, credId: pk.credId, prfSalt: pk.prfSalt, label })
+    await setMeta('header', v.header)
+    await setMeta('secretKey', formatSecretKey(v.secretKey))
+    await setMeta('lastFullUnlock', Date.now())
+    return { dk: v.dk, secretKey: formatSecretKey(v.secretKey), recovery: formatRecovery(v.recovery) }
+  } finally { pk.prf.fill(0); v?.secretKey.fill(0); v?.recovery.fill(0) }
 }
 
 /** Import a header (e.g. from Google Drive / a backup) on a new device. */
@@ -132,13 +135,17 @@ export async function unlockFull(password: string, secretKeyInput?: string, onTh
   const preferred = onThisDevice ? await getMeta<string>(LOCAL_WEB_PASSKEY) : undefined
   const allowed = onThisDevice ? h.passkeys.filter((key) => key.credId === preferred) : h.passkeys
   if (!allowed.length) throw new Error('No passkey is registered for this computer. Use another passkey.')
-  const { credId, prf } = await assertAny(allowed, onThisDevice)
-  const dk = unlockWithFactors(h, password, sk, credId, prf)
-  if (devicePassphrase !== undefined) await enrollBrowserUnlock(h, dk, password, devicePassphrase, sk)
-  if (secretKeyInput) await setMeta('secretKey', formatSecretKey(sk))
-  await setMeta('lastFullUnlock', Date.now())
-  await useVault.getState().openWith(dk)
-  return dk
+  let prf: Uint8Array | undefined
+  try {
+    const passkey = await assertAny(allowed, onThisDevice)
+    prf = passkey.prf
+    const dk = unlockWithFactors(h, password, sk, passkey.credId, prf)
+    if (devicePassphrase !== undefined) await enrollBrowserUnlock(h, dk, password, devicePassphrase, sk)
+    if (secretKeyInput) await setMeta('secretKey', formatSecretKey(sk))
+    await setMeta('lastFullUnlock', Date.now())
+    await useVault.getState().openWith(dk)
+    return dk
+  } finally { prf?.fill(0); sk.fill(0) }
 }
 
 export async function hasBrowserUnlock() {
@@ -175,7 +182,10 @@ export async function recover(code: string, newPassword: string, label: string) 
   const skStr = await getMeta<string>('secretKey')
   const sk = skStr ? parseSecretKey(skStr) : rand(20)
   const pk = await createPasskey(label)
-  const nh = rewrap(h, dk, newPassword, sk, pk.prf, pk.credId, pk.prfSalt, label)
+  let nh: VaultHeader
+  try { nh = rewrap(h, dk, newPassword, sk, pk.prf, pk.credId, pk.prfSalt, label) } finally { pk.prf.fill(0) }
+  const skText = formatSecretKey(sk)
+  sk.fill(0)
   await db.transaction('rw', db.meta, async () => {
     const current = await getMeta<VaultHeader>('header')
     if (current?.salt !== h.salt || current.recovery.c !== h.recovery.c) throw new Error('The vault changed during recovery. Start recovery again.')
@@ -184,11 +194,11 @@ export async function recover(code: string, newPassword: string, label: string) 
     await delMeta('pin')
     await delMeta('bioEnrolled')
     await delMeta(LOCAL_WEB_PASSKEY)
-    await setMeta('secretKey', formatSecretKey(sk))
+    await setMeta('secretKey', skText)
     await setMeta('lastFullUnlock', Date.now())
   })
   if (skStr) await useVault.getState().openWith(dk) // otherwise the caller shows the new Secret Key first
-  return { dk, secretKey: formatSecretKey(sk), secretKeyChanged: !skStr }
+  return { dk, secretKey: skText, secretKeyChanged: !skStr }
 }
 
 /** Authorize another site with the Recovery Kit while keeping the existing credentials. */
@@ -233,10 +243,13 @@ export async function addPasskey(password: string, label: string, onThisDevice =
   const h = (await getMeta<VaultHeader>('header'))!
   const sk = parseSecretKey((await getMeta<string>('secretKey'))!)
   const { credId, prf } = await assertAny(h.passkeys)
-  const dk = unlockWithFactors(h, password, sk, credId, prf) // proves all factors
+  let dk: Uint8Array
+  try { dk = unlockWithFactors(h, password, sk, credId, prf) } catch (e) { sk.fill(0); throw e } finally { prf.fill(0) } // proves all factors
+  let newPrf: Uint8Array | undefined
   try {
     onCreate?.()
     const pk = await createPasskey(label, onThisDevice)
+    newPrf = pk.prf
     const nh = rewrap(h, dk, password, sk, pk.prf, pk.credId, pk.prfSalt, label, true)
     await db.transaction('rw', db.meta, async () => {
       const current = await getMeta<VaultHeader>('header')
@@ -248,7 +261,7 @@ export async function addPasskey(password: string, label: string, onThisDevice =
       if (onThisDevice) await setMeta(LOCAL_WEB_PASSKEY, pk.credId)
     })
     return await publishPasskeyRegistration(pk.credId)
-  } finally { dk.fill(0) }
+  } finally { dk.fill(0); sk.fill(0); newPrf?.fill(0) }
 }
 
 async function publishPasskeyRegistration(credentialId: string) {

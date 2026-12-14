@@ -61,3 +61,23 @@ describe('vault', () => {
     expect(pinKey('123456', salt, rand(32), FAST)).not.toEqual(a)
   })
 })
+
+describe('Secret Key and Recovery Code parsing is strict', () => {
+  const rc = new Uint8Array(32).map((_, i) => (i * 37 + 11) & 255)
+  const sk = new Uint8Array(20).map((_, i) => (i * 53 + 7) & 255)
+  const code = formatRecovery(rc)
+  it('normal, lowercase, spaced and look-alike spellings still work', () => {
+    expect(parseRecovery(code)).toEqual(rc)
+    expect(parseRecovery(code.toLowerCase())).toEqual(rc)
+    expect(parseRecovery(code.replace(/-/g, ' '))).toEqual(rc)
+    expect(parseSecretKey(formatSecretKey(sk).replace(/0/g, 'O').replace(/1/g, 'l'))).toEqual(sk)
+  })
+  it('extra characters, wrong length, stray punctuation and non-zero spare bits are refused', () => {
+    expect(() => parseRecovery(code + 'ABCDEFG')).toThrow(/too long/)
+    expect(() => parseRecovery(code.slice(0, -3))).toThrow(/too short/)
+    expect(() => parseRecovery(code.replace('-', '.'))).toThrow()
+    const last = code.at(-1)!
+    const twin = code.slice(0, -1) + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'['0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(last) ^ 1]
+    expect(() => parseRecovery(twin)).toThrow(/typo/)
+  })
+})
