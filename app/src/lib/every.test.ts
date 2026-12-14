@@ -58,3 +58,19 @@ test('a series saved without hours still rings, 8 am to 10 pm', () => {
   const hours = everySlots({ minutes: 60 }, start, end).map((t) => new Date(t).getHours())
   expect(hours).toEqual([17, 18, 19, 20, 21])
 })
+
+test('time windows are understood in English and Hinglish', () => {
+  const cases: [string, string, string][] = [
+    ['remind me to drink water in every 30 mins daily in the interval of 8am to 11pm', '08:00', '23:00'],
+    ['every 45 min check posture between 10am and 6pm', '10:00', '18:00'],
+    ['every hour stretch from 9 till 5', '09:00', '17:00'],
+    ['every 30 min water between 9 and 6', '09:00', '18:00'],
+    ['every hour drink water from morning to night', '08:00', '23:00'],
+    ['every hour water from 10pm to 2am', '22:00', '02:00'],
+    ['har ghante paani 10 baje se 6 baje ke beech', '10:00', '18:00'],
+    ['har ghante paani 10 aur 6 ke beech', '10:00', '18:00'],
+    ['har 2 ghante walk subah se shaam tak', '08:00', '20:00'],
+    ['har ghante paani dopahar 2 se shaam 6 tak', '14:00', '18:00'],
+  ]
+  for (const [text, from, to] of cases) expect(parseEvery(text)?.every, text).toMatchObject({ from, to })
+})

@@ -22,8 +22,15 @@ const PARTS = 'subah|savere|morning|dopahar|dupahar|afternoon|shaam|sham|evening
 const INTERVAL = new RegExp(String.raw`\b(?:har|every|each|hr)\s+(?:(\d{1,3}|${Object.keys(WORD_NUMBERS).join('|')})\s*)?(aadhe|adhe|aadha|adha|half(?:\s+an?)?)?\s*(min(?:ute|ut|at|it)?s?|ghante|ghanta|ghnte|hours?|hrs?)\b|\bhourly\b`)
 const ROUND_THE_CLOCK = /\b(?:24 ?(?:ghante|ghanta|hours?|hrs?)|24 ?x ?7|24\/7|poore din(?: (?:aur )?raat)?|din (?:aur )?raat|din-raat|all day|round the clock|day and night)\b/
 const TIME = String.raw`(?:(${PARTS})\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(?:baje|bje)?\s*(am|pm)?`
-const RANGE = new RegExp(String.raw`(?:\bfrom\s+)?\b${TIME}\s*(?:se|to|till|until|-|–)\s*${TIME}(?:\s*(?:baje\s+)?tak)?\b`)
-const PART_RANGE = new RegExp(String.raw`\b(${PARTS})\s+se\s+(${PARTS})\s+tak\b`)
+// Windows in English and Hinglish: "8am to 11pm", "from 9 till 5", "between 10am and 6pm",
+// "9 se 9 tak", "10 baje se 6 baje ke beech", "10 aur 6 ke beech", "subah se shaam tak", "morning to night".
+const UNTIL = String.raw`(?:se|sey|say|to|till|til|until|upto|up to|-|–|—)`
+const BEECH = String.raw`(?:ke\s+)?(?:beech|bich|bech)(?:\s+(?:mein|mai|me|men))?`
+const END = String.raw`(?:\s*(?:baje\s+)?(?:tak|${BEECH}))?`
+const RANGE = new RegExp(String.raw`(?:\b(?:from|between)\s+)?\b${TIME}\s*${UNTIL}\s*${TIME}${END}\b`)
+const BETWEEN_RANGE = new RegExp(String.raw`\bbetween\s+${TIME}\s*(?:and|&|aur)\s*${TIME}\b`)
+const BEECH_RANGE = new RegExp(String.raw`\b${TIME}\s*(?:and|&|aur)\s*${TIME}\s*${BEECH}\b`)
+const PART_RANGE = new RegExp(String.raw`(?:\b(?:from|between)\s+)?\b(?:the\s+)?(${PARTS})\s+(?:${UNTIL}|and|aur)\s+(?:the\s+)?(${PARTS})${END}\b`)
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const hhmm = (h: number, m: number) => `${pad(h)}:${pad(m)}`
@@ -58,7 +65,7 @@ export function parseEvery(input: string): { every: Every; rest: string } | null
   if ((w = s.match(ROUND_THE_CLOCK))) { Object.assign(every, ALL_DAY); s = s.replace(w[0], ' ') }
   else if ((w = s.match(PART_RANGE))) {
     every.from = hhmm(partStart(w[1]), 0); every.to = hhmm(partEnd(w[2]), 0); s = s.replace(w[0], ' ')
-  } else if ((w = s.match(RANGE))) {
+  } else if ((w = s.match(RANGE) ?? s.match(BETWEEN_RANGE) ?? s.match(BEECH_RANGE))) {
     let from = hour24(+w[2], w[1], w[4]), to = hour24(+w[6], w[5], w[8])
     if (!w[1] && !w[4] && from >= 1 && from <= 6) from += 12 // "1 se 5" means the afternoon
     if (!w[5] && !w[8] && to <= from && to < 12) to += 12 // "9 se 9 tak" means 9 am to 9 pm
