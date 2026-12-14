@@ -92,6 +92,7 @@ export interface VaultHeader {
   passkeys: PasskeyEntry[]   // each passkey has its own 3-factor wrap
   recovery: Box              // data key wrapped by recovery code
   createdAt: number
+  epoch?: number             // +1 on every recovery; across devices the higher one is the current header
 }
 
 export function wrapForPasskey(dk: Uint8Array, password: string, secretKey: Uint8Array, prf: Uint8Array,
@@ -143,7 +144,7 @@ export function rewrap(h: VaultHeader, dk: Uint8Array, password: string, secretK
   prf: Uint8Array, credId: string, prfSalt: string, label: string, keepOthers = false): VaultHeader {
   const salt = keepOthers ? unb64(h.salt) : rand(16)
   const entry = wrapForPasskey(dk, password, secretKey, prf, salt, h.kdf, credId, prfSalt, label)
-  return { ...h, salt: b64(salt), passkeys: keepOthers ? [...h.passkeys.filter((p) => p.credId !== credId), entry] : [entry] }
+  return { ...h, salt: b64(salt), passkeys: keepOthers ? [...h.passkeys.filter((p) => p.credId !== credId), entry] : [entry], ...(keepOthers ? {} : { epoch: (h.epoch ?? 0) + 1 }) }
 }
 
 // ---------- Quick unlock (PIN, device-local only, never synced) ----------

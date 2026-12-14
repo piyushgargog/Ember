@@ -12,7 +12,7 @@ import { authTag, equalBytes, hash, hex, openDriveBatch, sealDriveBatch, unb64, 
 import { db, delMeta, deviceId, getMeta, setMeta, type EncFile, type EncRow } from '../db/db'
 import { dataKey, useVault } from '../store/vault'
 import { androidDriveOutbox, cachedBackgroundDriveFile, enableBackgroundDrive, getToken, gfetch, signedInEmail } from './google'
-import { keepConflictCopies, mergeHeader, mergeRows, reloadIfUnlocked } from './backup'
+import { headerIsNewer, keepConflictCopies, mergeHeader, mergeRows, reloadIfUnlocked } from './backup'
 import type { PushBinding } from './pushCrypto'
 
 const API = 'https://www.googleapis.com/drive/v3/files'
@@ -242,9 +242,6 @@ async function readHeader(files: DriveFile[]) {
   return active
 }
 
-function wrapCreatedAt(header: VaultHeader) {
-  return header.passkeys.length ? Math.min(...header.passkeys.map((key) => key.addedAt)) : header.createdAt
-}
 
 interface SyncResult { pulled: number; pushed: number; conflicts: number; unreadable: number; pending: boolean }
 let running: Promise<SyncResult> | undefined
@@ -342,7 +339,7 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
   // A device that still has the pre-recovery factors must not undo a newer
   // recovery on Drive. The recovery box stays the same across factor changes.
   const header = remote && authentic && remote.header.salt !== currentLocal.salt
-    && wrapCreatedAt(remote.header) >= wrapCreatedAt(currentLocal) ? remote.header : currentLocal
+    && headerIsNewer(remote.header, currentLocal) ? remote.header : currentLocal
   const allRows = await db.records.toArray()
   const dirty = allRows.filter((r) => (r.vv?.[me] ?? 0) > (mine.pushed[r.id] ?? 0))
   const now = Date.now()
@@ -374,7 +371,7 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
 
   // A legacy (untagged) header with newer factors may come from a recovery on another device: leave it in place.
   const legacyNewer = !!remote && !replacing && !authentic && remote.header.salt !== currentLocal.salt
-    && wrapCreatedAt(remote.header) >= wrapCreatedAt(currentLocal)
+    && headerIsNewer(remote.header, currentLocal)
   if (!legacyNewer && (remote?.file.name !== HEADER || !authentic || JSON.stringify(withoutTag(header)) !== JSON.stringify(remote.header))) {
     if (replacing && remote.file.name === HEADER) {
       const archiveId = hex(hash(16, remote.header.recovery.c))

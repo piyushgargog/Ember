@@ -181,11 +181,13 @@ export async function recover(code: string, newPassword: string, label: string) 
   const dk = unlockWithRecovery(h, code)
   const skStr = await getMeta<string>('secretKey')
   const sk = skStr ? parseSecretKey(skStr) : rand(20)
-  const pk = await createPasskey(label)
   let nh: VaultHeader
-  try { nh = rewrap(h, dk, newPassword, sk, pk.prf, pk.credId, pk.prfSalt, label) } finally { pk.prf.fill(0) }
-  const skText = formatSecretKey(sk)
-  sk.fill(0)
+  let skText: string
+  try {
+    const pk = await createPasskey(label)
+    try { nh = rewrap(h, dk, newPassword, sk, pk.prf, pk.credId, pk.prfSalt, label) } finally { pk.prf.fill(0) }
+    skText = formatSecretKey(sk)
+  } catch (e) { dk.fill(0); throw e } finally { sk.fill(0) }
   await db.transaction('rw', db.meta, async () => {
     const current = await getMeta<VaultHeader>('header')
     if (current?.salt !== h.salt || current.recovery.c !== h.recovery.c) throw new Error('The vault changed during recovery. Start recovery again.')

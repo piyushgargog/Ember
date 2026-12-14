@@ -75,7 +75,11 @@ class GemmaPlugin : Plugin() {
     }
 
     private fun insideModelDir(f: File) = f.canonicalFile.parentFile == modelDir().canonicalFile
-    private fun currentModel(): File? = modelDir().listFiles { f -> f.name.endsWith(".litertlm") && f.length() > 100_000_000 }?.maxByOrNull { it.lastModified() }
+    /** The model already checked against TRUSTED wins; a newer file dropped in the folder cannot push it out. */
+    private fun currentModel(): File? {
+        val all = modelDir().listFiles { f -> f.name.endsWith(".litertlm") && f.length() > 100_000_000 } ?: return null
+        return all.firstOrNull { verifiedPrefs().getBoolean(stamp(it), false) } ?: all.maxByOrNull { it.lastModified() }
+    }
 
     @PluginMethod
     fun status(call: PluginCall) {

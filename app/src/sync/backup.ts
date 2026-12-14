@@ -88,6 +88,8 @@ export async function keepConflictCopies(losers: EncRow[]) {
 export async function mergeBundle(b: Bundle) {
   if (!b || (b.format !== 'tracker-backup-v1' && b.format !== 'ember-backup-v2')
     || !Array.isArray(b.records) || !Array.isArray(b.files)) throw new Error('Not an Ember backup file')
+  // A file carrying a v2 integrity tag can never take the unauthenticated legacy path.
+  if (b.format === 'tracker-backup-v1' && 'auth' in b) throw new Error('Backup integrity check failed. No vault data was changed.')
   const local = await getMeta<VaultHeader>('header')
   if (!local || local.recovery.c !== b.header?.recovery?.c) {
     throw new Error('This backup belongs to a different Ember vault. Restore it in a fresh Ember profile.')
@@ -125,9 +127,19 @@ export async function mergeBundle(b: Bundle) {
   return changed
 }
 
+const wrapCreatedAt = (h: VaultHeader) => h.passkeys.length ? Math.min(...h.passkeys.map((key) => key.addedAt)) : h.createdAt
+/** Which of two copies of the same vault's header is current: a higher recovery count wins; clocks only break ties. */
+export function headerIsNewer(remote: VaultHeader, local: VaultHeader) {
+  const r = remote.epoch ?? 0, l = local.epoch ?? 0
+  return r !== l ? r > l : wrapCreatedAt(remote) >= wrapCreatedAt(local)
+}
+
+/** Only call with a header that is already authenticated (Drive tag, sealed batch or backup HMAC). */
 export async function mergeHeader(h: VaultHeader, take = false) {
   const local = await getMeta<VaultHeader>('header')
   if (!local || take) { await setMeta('header', h); return }
+  // A recovery on another device: adopt it, so this device can never push the old factors back.
+  if (h.recovery.c === local.recovery.c && h.salt !== local.salt && (h.epoch ?? 0) > (local.epoch ?? 0)) { await setMeta('header', h); return }
   // another device added a passkey: merge passkey list (same data key, same salt)
   if (h.salt === local.salt && h.passkeys.some((p) => !local.passkeys.find((q) => q.credId === p.credId))) {
     await setMeta('header', { ...local, passkeys: [...local.passkeys, ...h.passkeys.filter((p) => !local.passkeys.find((q) => q.credId === p.credId))] })

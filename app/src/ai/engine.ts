@@ -20,7 +20,7 @@ export const Gemma = registerPlugin<GemmaPlugin>('Gemma')
 export const isNative = () => Capacitor.isNativePlatform()
 
 /** Gemma control tokens such as <|turn>, <turn|>, <start_of_turn>, <|tool_call|>. Ordinary text and HTML are left alone. */
-export const stripTurnMarkers = (s: string) => s.replace(/<\|[^<>\s]{0,32}>|<[^<>\s]{0,32}\|>|<\/?(?:start|end)_of_turn>/gi, ' ')
+export const stripTurnMarkers = (s: string) => s.replace(/<\|[^<>\s]{0,32}>|<[^<>\s]{0,32}\|>|<\/?(?:start|end)_of_\w{1,16}>|<\/?(?:bos|eos|pad|mask|unk|unused\d{1,3})>/gi, ' ')
 
 export const MODELS = [
   { id: 'gemma-4-e2b', label: 'Gemma 4 E2B (recommended, ~2.6 GB)', fileName: 'gemma-4-E2B-it.litertlm',

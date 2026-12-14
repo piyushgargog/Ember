@@ -36,6 +36,8 @@ describe('vault', () => {
     const h2 = rewrap(header, got, 'new-password!!', secretKey, prf2, 'c9', 's2', 'new')
     expect(unlockWithFactors(h2, 'new-password!!', secretKey, 'c9', prf2)).toEqual(dk)
     expect(() => unlockWithFactors(h2, 'pw-long-enough', secretKey, 'c1', prf)).toThrow()
+    expect(h2.epoch).toBe((header.epoch ?? 0) + 1) // a recovery is counted
+    expect(rewrap(h2, got, 'new-password!!', secretKey, prf2, 'c10', 's3', 'more', true).epoch).toBe(h2.epoch) // adding a passkey is not
   })
 
   it('key formats round-trip', () => {
