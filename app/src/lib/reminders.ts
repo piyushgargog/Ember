@@ -13,18 +13,28 @@ const WINDOW_DAYS = 10 // the vault is locked in the background, so we can only 
 const CATCH_UP_MS = 5 * 60_000
 const DAY = 864e5
 import { getMeta, setMeta } from '../db/db'
+import { everyLabel, everySlots } from './every'
 
 /** Home-screen widget: shows only when the next reminder rings, never its title. */
 const EmberWidget = registerPlugin<{ setNext(o: { at: number }): Promise<void> }>('EmberWidget')
 
-export interface Alert { key: string; recId: string; title: string; body: string; at: number; slot?: string }
+export interface Alert { key: string; recId: string; title: string; body: string; at: number; slot?: string
+  /** Interval reminder: its period in ms. It rings once and shows its title (the user chose that). */
+  every?: number }
 
 export function alertsFor(records: AnyRecord[], from: number, to: number): Alert[] {
   const out: Alert[] = []
   for (const r of records) {
     if (r.deletedAt) continue
     const snoozed = r.snoozedUntil && r.snoozedUntil > from ? r.snoozedUntil : 0
-    if (r.type === 'task') {
+    if (r.type === 'task' && (r as Task).every) {
+      const t = r as Task, every = t.every!
+      if (t.done) continue
+      for (const at of everySlots(every, Math.max(from, t.createdAt), to)) {
+        if (every.lastAck && at <= every.lastAck) continue
+        out.push({ key: `every:${t.id}:${at}`, recId: t.id, title: t.title, body: everyLabel(every), at, every: every.minutes * 60000 })
+      }
+    } else if (r.type === 'task') {
       const t = r as Task
       if (t.done || !t.remind || !t.due) continue
       out.push({ key: `task:${t.id}:${t.due}`, recId: t.id, title: t.title, body: t.priority === 'high' ? 'Important task' : 'Task', at: Math.max(t.due, snoozed) })
@@ -58,16 +68,21 @@ export function alertsFor(records: AnyRecord[], from: number, to: number): Alert
 }
 
 /** Alerts that are due now (and not older than a day). */
-export const dueNow = (records: AnyRecord[], now = Date.now()) => alertsFor(records, now - DAY, now + 1).filter((a) => a.at <= now && now - a.at < DAY)
+export const dueNow = (records: AnyRecord[], now = Date.now()) => alertsFor(records, now - DAY, now + 1).filter((a) => a.at <= now && now - a.at < (a.every ?? DAY))
 
 export function newlySyncedDueTasks(alerts: Alert[], incoming: ReadonlySet<string>, now: number) {
   return alerts.filter((alert) =>
     alert.key.startsWith('task:') && incoming.has(alert.recId) && alert.at <= now && now - alert.at <= CATCH_UP_MS)
 }
 
-export async function act(alert: Alert, action: 'done' | 'snooze15' | 'snooze60') {
+export async function act(alert: Alert, action: 'done' | 'snooze15' | 'snooze60' | 'stop') {
   const r = useVault.getState().records[alert.recId]
   if (!r) return
+  if (r.type === 'task' && r.every) {
+    // One ping: Done or snooze just quiets it. Stop ends the whole series.
+    if (action === 'stop') return completeTask(r)
+    return useVault.getState().save({ ...r, every: { ...r.every, lastAck: Math.max(r.every.lastAck ?? 0, alert.at) } })
+  }
   if (action !== 'done') return snooze(r, action === 'snooze15' ? 15 : 60)
   if (r.type === 'task') return completeTask(r)
   if (r.type === 'bill') return payBill(r)
@@ -89,9 +104,10 @@ export function startWebReminderLoop(onDue: (alerts: Alert[]) => void) {
     const now = Date.now()
     for (const a of due) {
       const last = lastShown.get(a.key)
-      if (last && now - last < NAG_MIN * 60000) continue
+      if (last && (a.every || now - last < NAG_MIN * 60000)) continue
       lastShown.set(a.key, now)
-      new Notification(REMINDER_TITLE, { body: REMINDER_BODY, tag: String(hashId(a.key)), requireInteraction: true })
+      if (a.every) new Notification(a.title, { body: a.body, tag: String(hashId(a.key)) })
+      else new Notification(REMINDER_TITLE, { body: REMINDER_BODY, tag: String(hashId(a.key)), requireInteraction: true })
     }
   }
   tick()
@@ -129,16 +145,24 @@ export async function rescheduleNative(incoming?: ReadonlySet<string>) {
     const alerts = alertsFor(Object.values(useVault.getState().records), now - DAY, now + WINDOW_DAYS * DAY)
     type N = { id: number; title: string; body: string; schedule: { at: Date; allowWhileIdle: boolean }; channelId: string; actionTypeId?: string; extra?: unknown }
     const plan = JSON.parse(planAlarms(
-      JSON.stringify(alerts.map(({ key, at }) => ({ key, at }))), Uint32Array.from(protectedIds), now,
+      JSON.stringify(alerts.map(({ key, at, every }) => ({ key, at, nag: !every }))), Uint32Array.from(protectedIds), now,
     )) as { source: number; id: number; at: number }[]
-    const notifications: N[] = plan.map(({ source, id, at }) => ({
-      id, title: REMINDER_TITLE, body: REMINDER_BODY,
-      schedule: { at: new Date(at), allowWhileIdle: true }, channelId: 'reminders', actionTypeId: 'ALERT',
-      extra: { alert: alertRef(alerts[source]) },
-    }))
+    const notifications: N[] = plan.map(({ source, id, at }) => {
+      const alert = alerts[source]
+      return {
+        id, title: alert.every ? alert.title : REMINDER_TITLE, body: alert.every ? alert.body : REMINDER_BODY,
+        schedule: { at: new Date(at), allowWhileIdle: true }, channelId: 'reminders', actionTypeId: alert.every ? 'EVERY' : 'ALERT',
+        extra: { alert: alertRef(alert) },
+      }
+    })
+    // Interval series are planned only ~150 pings ahead; ask for an app open before they run out.
+    const lastPing = new Map<string, number>()
+    for (const p of plan) if (alerts[p.source].every) lastPing.set(alerts[p.source].recId, Math.max(lastPing.get(alerts[p.source].recId) ?? 0, p.at))
+    const intervalEnds = [...lastPing.values()]
+    const refillAt = Math.min(now + (WINDOW_DAYS - 1) * DAY, ...intervalEnds.map((end) => end - 3600e3).filter((at) => at > now))
     if (toCancel.length) await LocalNotifications.cancel({ notifications: toCancel })
     // Nudge before the pre-scheduled window runs out (reminders can't be planned while locked).
-    notifications.push({ id: 1_999_999_999, title: 'Ember', body: 'Open Ember once so your reminders keep coming.', schedule: { at: new Date(now + (WINDOW_DAYS - 1) * DAY), allowWhileIdle: true }, channelId: 'reminders' })
+    notifications.push({ id: 1_999_999_999, title: 'Ember', body: 'Open Ember once so your reminders keep coming.', schedule: { at: new Date(refillAt), allowWhileIdle: true }, channelId: 'reminders' })
     // Prompt for the brief without persisting a copy of it in Android notifications.
     const st = useVault.getState().settings
     for (let d = 0; d < 3; d++) for (const when of ['morning', 'night'] as const) {
@@ -175,12 +199,18 @@ export async function setupNative() {
     types: [{ id: 'ALERT', actions: [
       { id: 'done', title: 'Done ✓' }, { id: 'snooze15', title: '15 min' }, { id: 'snooze60', title: '1 hour' },
       { id: 'reply', title: 'Reply', input: true, inputPlaceholder: 'e.g. kal 10 baje' },
-    ] }],
+    ] }, { id: 'EVERY', actions: [{ id: 'done', title: 'Done ✓' }, { id: 'stop', title: 'Stop these' }] }],
   })
   await LocalNotifications.addListener('localNotificationActionPerformed', async (ev) => {
     const a = ev.notification.extra?.alert as AlertRef | undefined
     if (!a) return
-    if (ev.actionId === 'done' || ev.actionId === 'snooze15' || ev.actionId === 'snooze60') {
+    if (ev.actionId === 'stop') {
+      // Silence the rest of the series right away, even while the vault is locked.
+      const { notifications } = await LocalNotifications.getPending()
+      const series = notifications.filter((n) => (n.extra as { alert?: AlertRef } | undefined)?.alert?.recId === a.recId).map((n) => ({ id: n.id }))
+      if (series.length) await LocalNotifications.cancel({ notifications: series }).catch(() => null)
+      await setMeta('pendingActions', [...((await getMeta<Stored[]>('pendingActions')) ?? []), { key: a.key, recId: a.recId, action: 'stop' }])
+    } else if (ev.actionId === 'done' || ev.actionId === 'snooze15' || ev.actionId === 'snooze60') {
       await quietNow(a, ev.actionId).catch(() => null)
       // Saving needs the vault unlocked; keep the action on disk (ids only) until then.
       await setMeta('pendingActions', [...((await getMeta<Stored[]>('pendingActions')) ?? []), { key: a.key, recId: a.recId, slot: a.slot, action: ev.actionId }])
@@ -191,7 +221,7 @@ export async function setupNative() {
   onRecordSaved(() => { clearTimeout(timer); timer = setTimeout(rescheduleNative, 1500) })
 }
 
-type Stored = { key: string; recId: string; slot?: string; action: 'done' | 'snooze15' | 'snooze60' }
+type Stored = { key: string; recId: string; slot?: string; action: 'done' | 'snooze15' | 'snooze60' | 'stop' }
 const replies: { a: AlertRef; input: string }[] = []
 export let onReplyText: ((text: string, a: AlertRef) => void) | null = null
 export const setReplyHandler = (f: typeof onReplyText) => { onReplyText = f }

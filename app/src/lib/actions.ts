@@ -52,7 +52,7 @@ export function offerUndo(text: string, before: AnyRecord) {
 }
 export async function completeWithUndo(t: Task) {
   await completeTask(t)
-  offerUndo(t.repeat !== 'none' && t.due ? 'Done. Next one scheduled' : 'Marked done', t)
+  offerUndo(t.every ? 'Reminders stopped' : t.repeat !== 'none' && t.due ? 'Done. Next one scheduled' : 'Marked done', t)
 }
 export async function payBillWithUndo(b: Bill) {
   await payBill(b)

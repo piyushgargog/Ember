@@ -2,6 +2,7 @@ import * as chrono from 'chrono-node'
 // Rule-based Hinglish/English quick-add parser. Works offline, no AI needed.
 // "kal 5 baje bijli bill 1200" -> bill due tomorrow 17:00, amount 1200
 import type { Repeat, RecordType } from '../types'
+import { everyLabel, parseEvery } from './every'
 
 export interface Proposal {
   type: RecordType
@@ -45,6 +46,18 @@ export function parseQuick(input: string, now = new Date()): Proposal {
 function parseInner(input: string, now: Date): Proposal {
   let s = ' ' + input.toLowerCase().replace(/\s+/g, ' ').trim() + ' '
   const cut = (re: RegExp) => { s = s.replace(re, ' ') }
+
+  // ---------- "har 1 ghante" interval reminders ----------
+  const interval = parseEvery(s)
+  if (interval) {
+    const title = cap(clean(interval.rest.replace(REMINDER_REQUEST, ' ').replace(/\b(mein|mai|men|yaad|dila\w*|remind)\b/g, ' '))) || 'Reminder'
+    const { every } = interval
+    return {
+      type: 'task',
+      fields: { title, remind: true, repeat: 'none', priority: 'normal', done: false, every },
+      summary: every.from ? everyLabel(every) : `${everyLabel(every)}. Choose the hours`,
+    }
+  }
 
   // ---------- repeat ----------
   let repeat: Repeat = 'none'

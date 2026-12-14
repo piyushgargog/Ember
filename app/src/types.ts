@@ -1,4 +1,5 @@
 import type { Box } from './crypto/core'
+import type { Every } from './lib/every'
 
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'
 
@@ -17,6 +18,7 @@ export interface Task extends Base {
   anchorDay?: number // original day-of-month for monthly/yearly repeats
   type: 'task'; title: string; notes?: string; due?: number; remind: boolean
   repeat: Repeat; priority: 'low' | 'normal' | 'high'; done: boolean; doneAt?: number
+  every?: Every // "har 1 ghante": rings every N minutes in a daily window until done
 }
 export interface CheckItem { id: string; text: string; done: boolean }
 export interface Attachment { id: string; name: string; mime: string; size: number }
@@ -43,6 +45,7 @@ export interface Expense extends Base {
   type: 'expense'; title: string; amount: number; at: number; category: string
   kind: 'spent' | 'income' | 'lent' | 'borrowed'; person?: string; settled?: boolean; dueBy?: number
   source?: 'manual' | 'sms' | 'ai'; smsHash?: string
+  repaid?: { at: number; amount: number }[] // part-payments of money lent or borrowed
 }
 export interface Med extends Base {
   type: 'med'; name: string; dose?: string; times: string[]; active: boolean; notes?: string

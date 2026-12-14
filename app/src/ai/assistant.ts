@@ -57,7 +57,6 @@ export function search(records: AnyRecord[], q: string, limit = 12): AnyRecord[]
   return scored.sort((a, b) => b.s - a.s || b.r.updatedAt - a.r.updatedAt).slice(0, limit).map((x) => x.r)
 }
 
-/** Search box in the app (not the AI): includes your secret items, and matches short words like "gm". */
 // ---------- facts (deterministic, used for summaries and money questions) ----------
 export function facts(records: AnyRecord[], now = Date.now()) {
   const live = records.filter((r) => !r.deletedAt && !r.secret)

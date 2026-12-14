@@ -6,6 +6,7 @@ import { applyTaskChange, type TaskPlan } from '../ai/taskCommands'
 import { applyRecordAction, currentActionRecord, recordName, type RecordActionPlan } from '../ai/recordActions'
 import { listen } from '../ai/voice'
 import { fmtWhen, type Proposal } from '../lib/parse'
+import { ALL_DAY, DAY_WINDOW, everyLabel, type Every } from '../lib/every'
 import { blank, Editor } from '../components/Editor'
 import { Btn, Card, cx, toast, toastErr } from '../components/ui'
 import type { AnyRecord } from '../types'
@@ -44,6 +45,9 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
       setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, recordPlan: r.recordPlan, usedModel: r.usedModel, savedIdx: [] }])
     } catch (e) { toastErr(e) } finally { sending.current = false; setThinking(false) }
   }
+  const setWindow = (mi: number, pi: number, window: { from: string; to: string }) => setMsgs((m) => m.map((x, i) => i !== mi ? x : {
+    ...x, proposals: x.proposals?.map((p, j) => j !== pi ? p : { ...p, fields: { ...p.fields, every: { ...(p.fields.every as Every), ...window } } }),
+  }))
   const confirm = async (mi: number, pi: number, p: Proposal) => {
     const key = `${mi}/${pi}`
     if (saves.current.has(key)) return
@@ -92,7 +96,9 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
           {m.proposals?.map((p, pi) => <Card key={pi} className="mt-2 border-orange-400/30 bg-neutral-900">
             <div className="text-xs font-medium text-glow">{TYPE_LABEL[p.type]}</div>
             <div className="font-medium">{String(p.fields.title ?? p.fields.name ?? '')}</div>
-            {p.type === 'task'
+            {p.type === 'task' && p.fields.every
+              ? <EveryChoice every={p.fields.every as Every} onPick={(w) => setWindow(mi, pi, w)} />
+              : p.type === 'task'
               ? typeof p.fields.due === 'number'
                 ? <div className="mt-1 text-sm font-medium text-orange-300">
                   Reminder at <time dateTime={new Date(p.fields.due).toISOString()}>{fmtWhen(p.fields.due)}</time>
@@ -101,7 +107,7 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
                 : <div className="text-xs text-red-400">No time found. No reminder will be set.</div>
               : <div className="mt-1 text-xs text-neutral-400">{proposalDetails(p)}</div>}
             {m.savedIdx?.includes(pi) ? <div className="mt-2 text-sm font-medium text-sage">✓ Saved</div> :
-              <div className="mt-2 flex gap-2"><Btn className="px-3 py-1.5" onClick={() => confirm(mi, pi, p)}><Check size={14} className="mr-1 inline" />Save</Btn>
+              <div className="mt-2 flex gap-2"><Btn className="px-3 py-1.5" disabled={!!p.fields.every && !(p.fields.every as Every).from} onClick={() => confirm(mi, pi, p)}><Check size={14} className="mr-1 inline" />Save</Btn>
                 <Btn variant="soft" className="px-3 py-1.5" onClick={() => { setEditExisting(false); setEdit(blank(p.type, p.fields)) }}>Edit</Btn></div>}
           </Card>)}
         </div></div>)}
@@ -153,6 +159,18 @@ function RecordActionCard({ plan, onEdit }: { plan: RecordActionPlan; onEdit: (r
       {matches.length > 1 && <Btn variant="ghost" disabled={busy} onClick={() => setChosen(undefined)}>Choose another</Btn>}
     </div>}
   </Card>
+}
+
+/** Interval reminder: shows when it rings, and asks for the hours when none were said. */
+function EveryChoice({ every, onPick }: { every: Every; onPick: (w: { from: string; to: string }) => void }) {
+  if (every.from) return <div className="mt-1 text-sm font-medium text-orange-300">{everyLabel(every)}</div>
+  return <div className="mt-1">
+    <div className="text-sm font-medium text-orange-300">{everyLabel(every)}. Kab se kab tak?</div>
+    <div className="mt-2 flex flex-wrap gap-2">
+      <Btn variant="soft" className="px-3 py-1.5" onClick={() => onPick(DAY_WINDOW)}>8 am–10 pm</Btn>
+      <Btn variant="soft" className="px-3 py-1.5" onClick={() => onPick(ALL_DAY)}>24 ghante</Btn>
+    </div>
+  </div>
 }
 
 function proposalDetails(p: Proposal) {

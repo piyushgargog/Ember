@@ -6,9 +6,10 @@ import { useVault, newId, saveFile, loadFile } from '../store/vault'
 import { generatePassword } from '../crypto/core'
 import { saveOrShare } from '../lib/files'
 import { offerUndo } from '../lib/actions'
+import { DAY_WINDOW, type Every } from '../lib/every'
 import { Btn, Input, Label, Sheet, Toggle, toast, toastErr, toLocalDate, toLocalInput, cx } from './ui'
 
-type Kind = 'text' | 'textarea' | 'number' | 'datetime' | 'date' | 'select' | 'toggle' | 'times' | 'password' | 'checklist' | 'tags' | 'attachments' | 'secretText'
+type Kind = 'text' | 'textarea' | 'number' | 'datetime' | 'date' | 'select' | 'toggle' | 'times' | 'password' | 'checklist' | 'tags' | 'attachments' | 'secretText' | 'every'
 interface Field { k: string; l: string; kind: Kind; opts?: { v: string; l: string }[]; ph?: string }
 
 const REPEAT = [{ v: 'none', l: 'Once' }, { v: 'daily', l: 'Daily' }, { v: 'weekly', l: 'Weekly' }, { v: 'monthly', l: 'Monthly' }, { v: 'yearly', l: 'Yearly' }]
@@ -18,6 +19,7 @@ const FIELDS: Record<RecordType, Field[]> = {
   task: [
     { k: 'title', l: 'Title', kind: 'text', ph: 'What needs doing?' }, { k: 'due', l: 'When', kind: 'datetime' },
     { k: 'remind', l: 'Remind me', kind: 'toggle' }, { k: 'repeat', l: 'Repeat', kind: 'select', opts: REPEAT },
+    { k: 'every', l: 'Remind again and again', kind: 'every' },
     { k: 'priority', l: 'Priority', kind: 'select', opts: [{ v: 'low', l: 'Low' }, { v: 'normal', l: 'Normal' }, { v: 'high', l: 'High' }] },
     { k: 'notes', l: 'Notes', kind: 'textarea' }, { k: 'shareWithCalendar', l: 'Share title and time with Google Calendar', kind: 'toggle' },
   ],
@@ -116,6 +118,7 @@ function FieldView({ f, value, set }: { f: Field; value: unknown; set: (v: unkno
     case 'secretText': return <><Label>{f.l}</Label><div className="flex gap-2"><Input type={show ? 'text' : 'password'} value={(value as string) ?? ''} onChange={(e) => set(e.target.value)} autoComplete="off" />
       <Btn variant="soft" onClick={() => setShow(!show)}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</Btn><CopyBtn text={value as string} /></div></>
     case 'textarea': return <><Label>{f.l}</Label><textarea rows={3} value={(value as string) ?? ''} onChange={(e) => set(e.target.value)} className="w-full rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2.5 outline-none focus:border-orange-500" /></>
+    case 'every': return <EveryField label={f.l} value={value as Every | undefined} set={set} />
     case 'number': return <><Label>{f.l}</Label><NumberInput value={value as number | undefined} set={set} /></>
     case 'datetime': return <><Label>{f.l}</Label><Input type="datetime-local" value={toLocalInput(value as number)} onChange={(e) => set(e.target.value ? new Date(e.target.value).getTime() : undefined)} /></>
     case 'date': return <><Label>{f.l}</Label><Input type="date" value={toLocalDate(value as number)} onChange={(e) => set(e.target.value ? new Date(e.target.value + 'T00:00').getTime() : undefined)} /></>
@@ -201,4 +204,24 @@ function AttachmentView({ a, onRemove }: { a: Attachment; onRemove: () => void }
     </div>
     <button onClick={onRemove} className="p-1 text-neutral-500"><X size={16} /></button>
   </div>
+}
+
+const EVERY_OPTIONS = [{ v: 0, l: 'Off' }, { v: 15, l: 'Every 15 min' }, { v: 30, l: 'Every 30 min' }, { v: 60, l: 'Every hour' }, { v: 120, l: 'Every 2 hours' }, { v: 180, l: 'Every 3 hours' }, { v: 240, l: 'Every 4 hours' }]
+function EveryField({ label, value, set }: { label: string; value?: Every; set: (v: unknown) => void }) {
+  const allDay = value?.from === '00:00' && value?.to === '24:00'
+  const select = 'w-full rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2.5 outline-none focus:border-orange-500'
+  return <><Label hint="Rings once each time, until you mark it done">{label}</Label>
+    <select aria-label={label} value={value?.minutes ?? 0} className={select}
+      onChange={(e) => { const minutes = Number(e.target.value); set(minutes ? { ...DAY_WINDOW, ...value, minutes } : undefined) }}>
+      {!EVERY_OPTIONS.some((o) => o.v === (value?.minutes ?? 0)) && <option value={value!.minutes}>Every {value!.minutes} min</option>}
+      {EVERY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
+    </select>
+    {value && <div className="mt-2 flex items-center gap-2 text-sm text-neutral-400">
+      {allDay ? <span className="flex-1">All day and night</span> : <>
+        <Input type="time" aria-label="From" value={value.from ?? DAY_WINDOW.from} onChange={(e) => set({ ...value, from: e.target.value })} />
+        <span>to</span>
+        <Input type="time" aria-label="To" value={value.to === '24:00' ? '23:59' : value.to ?? DAY_WINDOW.to} onChange={(e) => set({ ...value, to: e.target.value === '23:59' ? '24:00' : e.target.value })} /></>}
+      <Btn type="button" variant="ghost" className="shrink-0 px-2.5" onClick={() => set({ ...value, ...(allDay ? DAY_WINDOW : { from: '00:00', to: '24:00' }) })}>{allDay ? 'Set hours' : '24 h'}</Btn>
+    </div>}
+  </>
 }

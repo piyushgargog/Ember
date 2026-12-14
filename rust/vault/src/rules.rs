@@ -173,6 +173,13 @@ const MAX_PENDING: usize = 450;
 pub struct AlarmInput {
     key: String,
     at: i64,
+    /// Ring again every 15 minutes until acknowledged. Interval reminders ring once.
+    #[serde(default = "nag_by_default")]
+    nag: bool,
+}
+
+fn nag_by_default() -> bool {
+    true
 }
 
 #[derive(Serialize)]
@@ -194,7 +201,9 @@ pub fn alarm_id(key: &str) -> u32 {
 pub fn plan_alarms(alerts: &[AlarmInput], protected: &BTreeSet<u32>, now: i64) -> Vec<Alarm> {
     let mut plan = Vec::new();
     for (source, alert) in alerts.iter().enumerate() {
-        let count = if alert.at.saturating_sub(now) > 3 * DAY_MILLIS {
+        let count = if !alert.nag {
+            1
+        } else if alert.at.saturating_sub(now) > 3 * DAY_MILLIS {
             2
         } else {
             8
@@ -274,5 +283,18 @@ mod tests {
         assert_eq!(plan[0].id, alarm_id("task:example:60:2"));
         assert_eq!(plan[0].at, 1_800_060);
         assert_eq!(plan[7].source, 1);
+    }
+
+    #[test]
+    fn interval_pings_ring_once() {
+        let alerts = serde_json::from_value::<Vec<AlarmInput>>(json!([
+            { "key": "every:water:3600000", "at": 3_600_000, "nag": false },
+            { "key": "every:water:7200000", "at": 7_200_000, "nag": false }
+        ]))
+        .unwrap();
+        let plan = plan_alarms(&alerts, &BTreeSet::new(), 0);
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0].id, alarm_id("every:water:3600000:0"));
+        assert_eq!(plan[1].at, 7_200_000);
     }
 }

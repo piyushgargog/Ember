@@ -10,6 +10,7 @@ import { completeWithUndo, payBillWithUndo, dateOccurrence, dayKey, takeMed } fr
 import { TYPE_LABEL } from '../types'
 import { SecureSpace } from './SecureSpace'
 import { passwordIssues, type PasswordIssue } from '../lib/passwordHealth'
+import { everyLabel } from '../lib/every'
 
 const DAY = 864e5
 const startOfDay = (ms = Date.now()) => new Date(ms).setHours(0, 0, 0, 0)
@@ -44,14 +45,16 @@ export function Tasks() {
     ['Tomorrow', scheduled.filter((t) => t.due! >= tomorrow && t.due! < tomorrow + DAY)],
     ['Later', scheduled.filter((t) => t.due! >= tomorrow + DAY)],
   ]
-  const anytime = open.filter((t) => !t.due).sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || b.updatedAt - a.updatedAt)
+  const recurring = open.filter((t) => t.every)
+  const anytime = open.filter((t) => !t.due && !t.every).sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || b.updatedAt - a.updatedAt)
   const done = tasks.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
   return <>
     <Header title="Tasks" sub={open.length ? `${open.length} open` : undefined} right={<AddBtn type="task" open={e.open} />} />
     <Chips value={tab} onChange={setTab} options={[{ v: 'open', l: 'Scheduled' }, { v: 'nodate', l: 'Anytime' }, { v: 'done', l: 'Done' }]} />
+    {tab === 'open' && recurring.length > 0 && <Section title="Again and again">{recurring.map((t) => <TaskRow key={t.id} t={t} onOpen={() => e.open(t)} />)}</Section>}
     {tab === 'open' && (scheduled.length ? groups.filter(([, l]) => l.length).map(([title, list]) =>
       <Section key={title} title={title}>{list.map((t) => <TaskRow key={t.id} t={t} onOpen={() => e.open(t)} />)}</Section>)
-      : <Empty>Nothing scheduled. Add a task with a time, like “kal 10 baje bank jaana”.</Empty>)}
+      : !recurring.length && <Empty>Nothing scheduled. Add a task with a time, like “kal 10 baje bank jaana”.</Empty>)}
     {tab === 'nodate' && (anytime.length ? <Section title="Whenever you get to it">{anytime.map((t) => <TaskRow key={t.id} t={t} onOpen={() => e.open(t)} />)}</Section>
       : <Empty>No tasks without a date. Tasks you add without a time land here.</Empty>)}
     {tab === 'done' && (done.length ? <Section title="Completed">{done.slice(0, 100).map((t) => <TaskRow key={t.id} t={t} onOpen={() => e.open(t)} />)}</Section>
@@ -67,6 +70,7 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: () => void }) {
       className={cx('grid size-7 shrink-0 place-items-center rounded-full border-2 transition-colors', t.done ? 'border-sage bg-sage text-neutral-950' : t.priority === 'high' ? 'border-orange-400 text-transparent hover:text-orange-400' : 'border-neutral-600 text-transparent hover:border-sage hover:text-sage')}><Check size={14} /></button>
     <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}>
       <span className={cx('block truncate', t.done && 'text-neutral-500 line-through')}>{t.title}</span>
+      {t.every && !t.done && <span className="flex items-center gap-1.5 text-sm text-neutral-400"><Repeat size={12} aria-hidden />{everyLabel(t.every)}{t.every.from ? '' : '. Open to choose the hours'}</span>}
       {(t.due || t.repeat !== 'none') && <span className={cx('flex items-center gap-1.5 text-sm', overdue ? 'text-kiln' : 'text-neutral-400')}>
         {t.due && dueLabel(t.due)}
         {t.repeat !== 'none' && <><Repeat size={12} aria-hidden />{t.repeat}</>}

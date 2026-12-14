@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false }, registerPlugin: () => ({}) }))
-import { alertsFor, newlySyncedDueTasks, type Alert } from './reminders'
+import { alertsFor, dueNow, newlySyncedDueTasks, type Alert } from './reminders'
 import { nextOccurrence } from './actions'
 import type { AnyRecord } from '../types'
 
@@ -8,6 +8,18 @@ const NOW = new Date(2026, 11, 13, 10, 0).getTime()
 const base = { createdAt: NOW - 864e5 * 10, updatedAt: NOW }
 
 describe('reminders', () => {
+  it('interval reminders: one alert per slot in the window, only the current one counts as ringing, acked ones are quiet', () => {
+    const water = { ...base, id: 'w', type: 'task', title: 'Paani peena', remind: true, repeat: 'none', priority: 'normal', done: false,
+      every: { minutes: 60, from: '09:00', to: '21:00' } } as AnyRecord
+    const day = alertsFor([water], NOW, NOW + 864e5)
+    expect(day.map((a) => new Date(a.at).getHours())).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 9])
+    expect(day[0]).toMatchObject({ title: 'Paani peena', body: 'Every 1 hour, 9 am–9 pm', every: 3600e3 })
+    const at1030 = NOW + 30 * 60e3
+    expect(dueNow([water], at1030).map((a) => new Date(a.at).getHours())).toEqual([10])
+    expect(dueNow([{ ...water, every: { ...(water as { every: object }).every, lastAck: NOW } } as AnyRecord], at1030)).toEqual([])
+    expect(alertsFor([{ ...water, done: true } as AnyRecord], NOW, NOW + 864e5)).toEqual([])
+    expect(alertsFor([{ ...water, every: { minutes: 60 } } as AnyRecord], NOW, NOW + 864e5)).toEqual([]) // hours not chosen yet
+  })
   it('catches up only newly synced tasks that were due a few minutes ago', () => {
     const alert = (id: string, type: string, age: number): Alert => ({ key: `${type}:${id}`, recId: id, title: id, body: '', at: NOW - age })
     const late = alert('late', 'task', 60_000)
