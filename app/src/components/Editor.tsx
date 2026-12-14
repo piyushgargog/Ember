@@ -45,6 +45,7 @@ const FIELDS: Record<RecordType, Field[]> = {
     { k: 'kind', l: 'Type', kind: 'select', opts: [{ v: 'login', l: 'Login / password' }, { v: 'id', l: 'ID number' }, { v: 'document', l: 'Document' }, { v: 'other', l: 'Other' }] },
     { k: 'username', l: 'Username / email', kind: 'text' }, { k: 'password', l: 'Password', kind: 'password' },
     { k: 'url', l: 'Website / app', kind: 'text' }, { k: 'number', l: 'ID / account number', kind: 'secretText' },
+    { k: 'expires', l: 'Expires on (passport, licence, insurance)', kind: 'date' }, { k: 'expiryNoticeDays', l: 'Remind this many days before (default 30)', kind: 'number' },
     { k: 'notes', l: 'Notes', kind: 'textarea' }, { k: 'attachments', l: 'Document photos / PDFs', kind: 'attachments' },
   ],
   item: [

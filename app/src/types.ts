@@ -39,6 +39,7 @@ export interface VaultItem extends Base {
   type: 'vault'; title: string; kind: 'login' | 'id' | 'document' | 'other'; username?: string
   password?: string; url?: string; number?: string; notes?: string; attachments: Attachment[]
   secureSpace?: { v: 1; entryId: string; box: Box }
+  expires?: number; expiryNoticeDays?: number; expiryAckedFor?: number // passport, licence, insurance renewals
 }
 export interface Item extends Base { type: 'item'; title: string; place: string; notes?: string; attachments: Attachment[] }
 export interface Expense extends Base {

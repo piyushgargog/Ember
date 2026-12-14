@@ -15,6 +15,7 @@ const DAY = 864e5
 import { getMeta, setMeta } from '../db/db'
 import { everyLabel, everySlots } from './every'
 import { applyRepayment, isUdhaar, remaining, udhaarDueAt } from './udhaar'
+import { expiresIn, expiryReminderAt, type Expiring } from './expiry'
 
 /** Home-screen widget: shows only when the next reminder rings, never its title. */
 const EmberWidget = registerPlugin<{ setNext(o: { at: number }): Promise<void> }>('EmberWidget')
@@ -50,6 +51,10 @@ export function alertsFor(records: AnyRecord[], from: number, to: number): Alert
       if (d.ackedFor === occ) continue
       const at = Math.max(occ - d.remindDaysBefore * DAY + 9 * 3600e3, snoozed)
       out.push({ key: `date:${d.id}:${occ}`, recId: d.id, title: d.title, body: `${d.kind[0].toUpperCase() + d.kind.slice(1)} on ${new Date(occ).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`, at })
+    } else if (r.type === 'vault' && typeof r.expires === 'number' && !r.secureSpace) {
+      const v = r as Expiring
+      if (v.expiryAckedFor === v.expires) continue
+      out.push({ key: `expiry:${v.id}:${v.expires}`, recId: v.id, title: `${v.title} ${expiresIn(v.expires, from + DAY)}`, body: 'Document expiry', at: Math.max(expiryReminderAt(v), snoozed) })
     } else if (isUdhaar(r)) {
       const left = remaining(r)
       if (left <= 0) continue
@@ -92,6 +97,7 @@ export async function act(alert: Alert, action: 'done' | 'snooze15' | 'snooze60'
   if (action !== 'done') return snooze(r, action === 'snooze15' ? 15 : 60)
   if (r.type === 'task') return completeTask(r)
   if (r.type === 'bill') return payBill(r)
+  if (r.type === 'vault' && r.expires) return useVault.getState().save({ ...r, expiryAckedFor: r.expires })
   if (isUdhaar(r)) { const [settled] = applyRepayment([r], remaining(r)); return settled && useVault.getState().save(settled) }
   if (r.type === 'date') return ackDate(r)
   if (r.type === 'med' && alert.slot) return takeMed(r, alert.slot)

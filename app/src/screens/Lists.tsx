@@ -11,6 +11,7 @@ import { TYPE_LABEL } from '../types'
 import { SecureSpace } from './SecureSpace'
 import { passwordIssues, type PasswordIssue } from '../lib/passwordHealth'
 import { everyLabel } from '../lib/every'
+import { expiresIn } from '../lib/expiry'
 import { applyRepayment, balances, remaining, type Balance } from '../lib/udhaar'
 
 const DAY = 864e5
@@ -239,7 +240,7 @@ function VaultRow({ v, onOpen, issues }: { v: VaultItem; onOpen: () => void; iss
   return <Card>
     <div className="flex items-center gap-2">
       <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}><span className="block truncate">{v.title}</span>
-        <span className="block text-sm text-neutral-400">{v.username || v.kind}{v.attachments.length ? `, ${v.attachments.length} file${v.attachments.length > 1 ? 's' : ''}` : ''}{issues && <span className="text-orange-300">{`, ${issues.join(' and ')} password`}</span>}</span></button>
+        <span className="block text-sm text-neutral-400">{v.username || v.kind}{v.attachments.length ? `, ${v.attachments.length} file${v.attachments.length > 1 ? 's' : ''}` : ''}{issues && <span className="text-orange-300">{`, ${issues.join(' and ')} password`}</span>}{v.expires && <span className={v.expires - Date.now() < (v.expiryNoticeDays ?? 30) * DAY ? 'text-orange-300' : ''}>{`, ${expiresIn(v.expires)}`}</span>}</span></button>
       {secret && <><Btn variant="ghost" className="px-2" aria-label={show ? 'Hide' : 'Show'} onClick={() => setShow(!show)}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</Btn><CopyBtn text={secret} /></>}
     </div>
     {show && <div className="mt-2 break-all rounded-lg bg-neutral-950 p-2.5 font-mono text-sm">{secret}</div>}
