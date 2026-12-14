@@ -7,15 +7,23 @@ export function nextOccurrence(ms: number, repeat: Repeat, after = Date.now(), a
   const base = new Date(ms)
   // Step from the original date each time so "31st" stays the 31st (or the month's last day),
   // instead of drifting to the 3rd after February.
+  // new Date(y, …) turns years 0–99 into 1900–1999; setFullYear does not.
+  const local = (y: number, mo: number, d: number) => { const x = new Date(0); x.setFullYear(y, mo, d); x.setHours(base.getHours(), base.getMinutes(), 0, 0); return x }
   const at = (n: number) => {
-    if (repeat === 'daily') return new Date(base.getFullYear(), base.getMonth(), base.getDate() + n, base.getHours(), base.getMinutes())
-    if (repeat === 'weekly') return new Date(base.getFullYear(), base.getMonth(), base.getDate() + 7 * n, base.getHours(), base.getMinutes())
+    if (repeat === 'daily') return local(base.getFullYear(), base.getMonth(), base.getDate() + n)
+    if (repeat === 'weekly') return local(base.getFullYear(), base.getMonth(), base.getDate() + 7 * n)
     const y = base.getFullYear() + (repeat === 'yearly' ? n : 0), mo = base.getMonth() + (repeat === 'monthly' ? n : 0)
-    const last = new Date(y, mo + 1, 0).getDate()
-    return new Date(y, mo, Math.min(anchorDay ?? base.getDate(), last), base.getHours(), base.getMinutes())
+    const last = local(y, mo + 1, 0).getDate()
+    return local(y, mo, Math.min(anchorDay ?? base.getDate(), last))
   }
-  let n = 1
-  while (at(n).getTime() <= after) n++
+  // Jump near `after` first (one step short, for DST and month lengths), so a date from long ago cannot freeze the app.
+  const A = new Date(after)
+  const gap = repeat === 'daily' ? Math.floor((after - ms) / 864e5)
+    : repeat === 'weekly' ? Math.floor((after - ms) / (7 * 864e5))
+      : repeat === 'monthly' ? (A.getFullYear() - base.getFullYear()) * 12 + A.getMonth() - base.getMonth()
+        : A.getFullYear() - base.getFullYear()
+  let n = Number.isFinite(gap) ? Math.max(1, gap - 1) : 1
+  while (at(n).getTime() <= after && n < 1e7) n++
   return at(n).getTime()
 }
 

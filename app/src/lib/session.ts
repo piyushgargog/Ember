@@ -84,7 +84,15 @@ async function pinUnlockCurrent() {
   return Number.isFinite(last) && last! <= now && now - last! <= FULL_UNLOCK_EVERY
 }
 
-async function checkPin(pin: string) {
+let pinQueue: Promise<unknown> = Promise.resolve()
+/** PIN checks run one after another: a burst of calls can never evaluate more guesses than the limit allows. */
+function checkPin(pin: string): Promise<Uint8Array> {
+  const run = pinQueue.then(() => checkPinNow(pin))
+  pinQueue = run.catch(() => null)
+  return run
+}
+
+async function checkPinNow(pin: string) {
   await ready()
   if (!(await pinUnlockCurrent())) throw new Error('Unlock with your password and passkey to use the PIN again.')
   const m = await readPin()
