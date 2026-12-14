@@ -13,6 +13,8 @@ export interface Settings {
   calLastPush?: number
   lastDriveSync?: number
   lastBackup?: number
+  phoneBackup?: boolean // daily encrypted backup into Documents/Ember on the phone; on unless turned off
+  lastPhoneBackup?: number
   lastExport?: number // last encrypted backup file saved or shared off the device
   backupNudgeSnoozed?: number
   monthlyBudget?: number // rupees; spending target for the Money screen

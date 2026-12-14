@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
@@ -56,11 +57,15 @@ class SpeechPlugin : Plugin() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
                 putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf("hi-IN", "en-IN"))
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Words people say to Ember, so the on-device model prefers them over look-alikes.
+                putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, BIASING)
             }
         }
         try {
@@ -77,8 +82,8 @@ class SpeechPlugin : Plugin() {
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
                 override fun onResults(results: Bundle?) {
                     if (recognizer !== service) return
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-                    if (text.isNullOrEmpty()) finish(error = "Awaaz samajh nahi aayi. Dobara bolo.") else finish(text)
+                    val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    if (guesses.isEmpty()) finish(error = "Awaaz samajh nahi aayi. Dobara bolo.") else finish(guesses.first(), alternatives = guesses.drop(1))
                 }
                 override fun onError(error: Int) {
                     if (recognizer !== service) return
@@ -104,14 +109,21 @@ class SpeechPlugin : Plugin() {
         }
     }
 
-    private fun finish(text: String? = null, error: String? = null, cancel: Boolean = false) {
+    private fun finish(text: String? = null, error: String? = null, cancel: Boolean = false, alternatives: List<String> = emptyList()) {
         val call = pending
         val current = recognizer
         pending = null
         recognizer = null
         if (cancel) current?.cancel()
         current?.destroy()
-        if (text != null) call?.resolve(JSObject().put("text", text))
+        if (text != null) call?.resolve(JSObject().put("text", text).put("alternatives", JSArray(alternatives)))
         if (error != null) call?.reject(error)
+    }
+
+    private companion object {
+        val BIASING = arrayListOf(
+            "याद दिलाना", "बजे", "कल", "परसों", "सुबह", "शाम", "रात", "मिनट", "घंटे", "हर", "बाद", "उधार", "वापस", "रुपये",
+            "कॉल", "मीटिंग", "बिल", "रिचार्ज", "दवाई", "नोट", "yaad dilana", "baje", "remind me", "meeting", "bill",
+        )
     }
 }

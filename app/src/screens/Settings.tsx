@@ -7,7 +7,7 @@ import { removeBrowserUnlock } from '../lib/browserUnlock'
 import { rescheduleNative } from '../lib/reminders'
 import { delMeta } from '../db/db'
 import { dataKey } from '../store/vault'
-import { downloadBackup, importBackupFile, folderBackupSupported, backupNowToFolder } from '../sync/backup'
+import { downloadBackup, importBackupFile, folderBackupSupported, backupNowToFolder, maybeDailyPhoneBackup } from '../sync/backup'
 import { DriveVaultMismatchError, syncDrive } from '../sync/drive'
 import { syncCalendar } from '../sync/calendar'
 import { DEFAULT_REMINDER_RELAY, pairReminderPush, refreshBrowserReminderBinding, reminderPushPaired, removeReminderPush } from '../sync/reminderPush'
@@ -149,6 +149,10 @@ export default function Settings() {
           <label className="cursor-pointer rounded-xl bg-neutral-800 px-4 py-2.5 text-sm"><Upload size={14} className="mr-1 inline" />Import<input type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && run(async () => toast(`${await importBackupFile(e.target.files![0])} items merged`))} /></label>
           {folderBackupSupported() && <Btn variant="soft" onClick={() => run(async () => toast(`Backed up to ${await backupNowToFolder()}`))}><FolderDown size={14} className="mr-1 inline" />Weekly backup folder (Windows PC)</Btn>}
         </div>
+        {Capacitor.isNativePlatform() && <div className="mt-3 border-t border-neutral-800 pt-3">
+          <Toggle on={settings.phoneBackup !== false} label="Daily backup on this phone" onChange={(v) => run(async () => { await useVault.getState().updateSettings({ phoneBackup: v }); if (v) await maybeDailyPhoneBackup(true) })} />
+          <p className="text-xs text-neutral-500">Saved in Documents/Ember, last 7 days kept. Last: {settings.lastPhoneBackup ? new Date(settings.lastPhoneBackup).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'not yet'}. It stays even if Ember is removed, but not if the phone is lost.</p>
+        </div>}
         <p className="mt-3 text-sm text-neutral-400">Once a month, save a backup off this device, on a laptop or USB drive. On a new device, that file and your Recovery Code bring everything back, even without Drive.</p>
         <p className="mt-1 text-xs text-neutral-500">Last folder backup: {settings.lastBackup ? new Date(settings.lastBackup).toLocaleDateString('en-IN') : 'never'}. Backup files are encrypted and useless without your keys.</p>
       </Card>

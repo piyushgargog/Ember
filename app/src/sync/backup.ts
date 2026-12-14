@@ -188,6 +188,35 @@ export async function importBackupFile(file: File) {
   return n
 }
 
+// ---------- Daily backup on the phone: Documents/Ember, newest 7 kept ----------
+const PHONE_DIR = 'Ember'
+const PHONE_KEEP = 7
+const localDay = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+
+/** Names of older phone backups to delete so only the newest `keep` remain. */
+export function phoneBackupsToDelete(names: string[], keep = PHONE_KEEP) {
+  const ours = names.filter((n) => /^ember-backup-\d{4}-\d{2}-\d{2}\.json$/.test(n)).sort()
+  return ours.slice(0, Math.max(0, ours.length - keep))
+}
+
+/**
+ * Called after unlock on Android: once a day, write the same encrypted file that "Export" makes. It stays in
+ * Documents/Ember even if the app is removed or its data cleared, and is useless without the user's keys.
+ */
+export async function maybeDailyPhoneBackup(force = false, now = Date.now()) {
+  const { Capacitor } = await import('@capacitor/core')
+  if (!Capacitor.isNativePlatform()) return false
+  const s = useVault.getState().settings
+  if (!force && (s.phoneBackup === false || localDay(s.lastPhoneBackup ?? 0) === localDay(now))) return false
+  if (Object.keys(useVault.getState().records).length === 0) return false
+  const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem')
+  await Filesystem.writeFile({ path: `${PHONE_DIR}/ember-backup-${localDay(now)}.json`, data: JSON.stringify(await makeBundle()), directory: Directory.Documents, encoding: Encoding.UTF8, recursive: true })
+  const { files } = await Filesystem.readdir({ path: PHONE_DIR, directory: Directory.Documents })
+  for (const name of phoneBackupsToDelete(files.map((f) => f.name))) await Filesystem.deleteFile({ path: `${PHONE_DIR}/${name}`, directory: Directory.Documents }).catch(() => null)
+  await useVault.getState().updateSettings({ lastPhoneBackup: now })
+  return true
+}
+
 // ---------- Weekly auto-backup to a folder on the Windows PC (File System Access API) ----------
 type DirHandle = FileSystemDirectoryHandle & { requestPermission?: (o: { mode: string }) => Promise<string>; queryPermission?: (o: { mode: string }) => Promise<string> }
 export const folderBackupSupported = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window

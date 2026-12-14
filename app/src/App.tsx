@@ -15,7 +15,7 @@ import { Calendar } from './screens/Calendar'
 import Settings from './screens/Settings'
 import { Tasks, Money, Vault, Notes, Dates, Items, Meds, Trash } from './screens/Lists'
 import { startWebReminderLoop, setupNative, rescheduleNative, flushPending, setReplyHandler } from './lib/reminders'
-import { applyPendingRestore, maybeWeeklyBackup } from './sync/backup'
+import { applyPendingRestore, maybeDailyPhoneBackup, maybeWeeklyBackup } from './sync/backup'
 import { getMeta } from './db/db'
 import { syncDrive } from './sync/drive'
 import { completeDriveSignIn } from './sync/google'
@@ -74,6 +74,7 @@ async function afterUnlock() {
   await flushPending()
   await rescheduleNative()
   maybeWeeklyBackup().catch(() => null)
+  maybeDailyPhoneBackup().catch((e) => logCrash('phone backup', e))
   if (Capacitor.isNativePlatform() && (await getMeta('smsAuto'))) importSms().catch(() => null)
   scheduleSummaryNotifications()
 }

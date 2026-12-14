@@ -16,6 +16,7 @@ import app.yaad.plugins.GoogleAuthPlugin;
 import app.yaad.plugins.PasskeyPlugin;
 import app.yaad.plugins.PinProtectionPlugin;
 import app.yaad.plugins.QuickAddWidget;
+import app.yaad.plugins.EmberShortcuts;
 import app.yaad.plugins.ReminderPushPlugin;
 import app.yaad.plugins.SecureClipboardPlugin;
 import app.yaad.plugins.SmsPlugin;
@@ -72,6 +73,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         setIntent(guardLinks(shareAsLink(getIntent())));
+        EmberShortcuts.publish(this);
         registerPlugin(GemmaPlugin.class);
         registerPlugin(PasskeyPlugin.class);
         registerPlugin(PinProtectionPlugin.class);
