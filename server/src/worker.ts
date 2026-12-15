@@ -243,7 +243,9 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1'
-    if (url.protocol === 'http:' && !local) return Response.redirect(`https://${url.host}${url.pathname}${url.search}`, 301)
+    // Behind a proxy or tunnel the request may arrive as http although the visitor used https.
+    const viaHttps = request.headers.get('X-Forwarded-Proto') === 'https'
+    if (url.protocol === 'http:' && !local && !viaHttps) return Response.redirect(`https://${url.host}${url.pathname}${url.search}`, 301)
 
     if (url.pathname.startsWith(API)) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
