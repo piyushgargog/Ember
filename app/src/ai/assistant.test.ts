@@ -137,7 +137,7 @@ test('grounds a noisy model query in the record named by the user', async () => 
   }))
   const reply = await ask('Bank timings wale note me Closed on Monday jod do', recs)
   expect(reply.recordPlan?.matches.map(({ id }) => id)).toEqual(['2'])
-  expect(llm).toHaveBeenCalledWith(expect.any(String), expect.not.stringContaining('10 to 4'), 512, false)
+  expect(llm).toHaveBeenCalledWith(expect.any(String), expect.not.stringContaining('10 to 4'), 512, false, expect.objectContaining({ type: 'object' }))
 })
 
 test('ignores an unsolicited trash action and invalid tool payloads', async () => {
@@ -153,7 +153,7 @@ test('replaces a model claim of success with the actual status when no action wa
   const reply = await ask('Agent test wale note mein second line jod do', recs)
   expect(reply).toMatchObject({ text: expect.stringMatching(/^Koi change save nahi hua/), proposals: [] })
   expect(reply.recordPlan).toBeUndefined()
-  expect(llm).toHaveBeenCalledWith(expect.stringContaining('"change"'), expect.any(String), 512, false)
+  expect(llm).toHaveBeenCalledWith(expect.stringContaining('"change"'), expect.any(String), 512, false, expect.objectContaining({ type: 'object' }))
 })
 
 test('weekly review counts the last 7 days and looks 7 days ahead', () => {

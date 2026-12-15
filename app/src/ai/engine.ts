@@ -10,7 +10,7 @@ interface GemmaPlugin {
   pickModel(): Promise<{ path: string }>
   deleteModel(): Promise<void>
   load(o: { path: string; backend: 'cpu' | 'gpu' }): Promise<{ backend: string }>
-  generate(o: { system: string; prompt: string; maxTokens?: number; tools?: boolean }): Promise<{ text: string }>
+  generate(o: { system: string; prompt: string; maxTokens?: number; tools?: boolean; schema?: string }): Promise<{ text: string }>
   cancel(): Promise<void>
   addListener(event: 'downloadProgress', cb: (p: { received: number; total: number }) => void): Promise<PluginListenerHandle>
   addListener(event: 'token', cb: (p: { text: string }) => void): Promise<PluginListenerHandle>
@@ -49,8 +49,9 @@ export async function ensureLoaded(): Promise<boolean> {
 
 // One answer at a time: Gemma reading SMS in the background must not collide with the assistant.
 let queue: Promise<unknown> = Promise.resolve()
-export function llm(system: string, prompt: string, maxTokens = 512, tools = false): Promise<string | null> {
-  const run = queue.then(() => generate(system, prompt, maxTokens, tools))
+/** `schema`: a JSON schema the phone engine holds Gemma's answer to (constrained decoding). The browser ignores it. */
+export function llm(system: string, prompt: string, maxTokens = 512, tools = false, schema?: object): Promise<string | null> {
+  const run = queue.then(() => generate(system, prompt, maxTokens, tools, schema))
   queue = run.catch(() => null)
   return run
 }
@@ -61,11 +62,11 @@ export async function modelOnDevice(): Promise<boolean> {
   try { return (await Gemma.status()).available } catch { return false }
 }
 
-async function generate(system: string, prompt: string, maxTokens: number, tools: boolean): Promise<string | null> {
+async function generate(system: string, prompt: string, maxTokens: number, tools: boolean, schema?: object): Promise<string | null> {
   if (!(await ensureLoaded())) return null
   // Record text, shared text and SMS can contain the model's own turn markers; remove them so data can never open a new "system" turn.
   system = stripTurnMarkers(system); prompt = stripTurnMarkers(prompt)
   if (!isNative()) return webGenerate(system, prompt)
-  const r = await Gemma.generate({ system, prompt, maxTokens, tools })
+  const r = await Gemma.generate({ system, prompt, maxTokens, tools, ...(schema ? { schema: JSON.stringify(schema) } : {}) })
   return r.text
 }

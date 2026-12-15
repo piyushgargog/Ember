@@ -15,6 +15,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.OpenApiTool
+import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.tool
 import android.content.Context
@@ -188,16 +189,26 @@ class GemmaPlugin : Plugin() {
         val prompt = call.getString("prompt") ?: return call.reject("prompt required")
         val maxTokens = call.getInt("maxTokens") ?: 512
         val useTools = call.getBoolean("tools") == true
+        // A JSON schema: the engine lets Gemma write only answers that fit it (constrained decoding),
+        // so a small model cannot break the format. Agent turns are also sampled near-greedy, for the same answer every time.
+        val schema = call.getString("schema")?.takeIf { it.isNotBlank() }
         io.execute {
             try {
-                val cfg = ConversationConfig(
-                    systemInstruction = Contents.of(system),
-                    samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.3),
-                    maxOutputToken = maxTokens,
-                    tools = if (useTools) assistantTools else emptyList(),
-                    automaticToolCalling = false,
-                )
-                val message = e.createConversation(cfg).use { conversation -> conversation.sendMessage(prompt) }
+                fun ask(strict: Boolean): com.google.ai.edge.litertlm.Message {
+                    val cfg = ConversationConfig(
+                        systemInstruction = Contents.of(system),
+                        samplerConfig = if (schema != null) SamplerConfig(topK = 1, topP = 1.0, temperature = 0.1) else SamplerConfig(topK = 40, topP = 0.95, temperature = 0.3),
+                        maxOutputToken = maxTokens,
+                        tools = if (useTools) assistantTools else emptyList(),
+                        automaticToolCalling = false,
+                        enableResponseFormat = strict,
+                    )
+                    return e.createConversation(cfg).use { conversation ->
+                        if (strict) conversation.sendMessage(prompt, responseFormat = ResponseFormat.json(schema!!)) else conversation.sendMessage(prompt)
+                    }
+                }
+                // If this engine or model can't constrain, answer the old way: JS still checks every answer.
+                val message = if (schema != null) try { ask(true) } catch (t: Throwable) { android.util.Log.w("Gemma", "constrained decoding unavailable: ${t.message}"); ask(false) } else ask(false)
                 val invocation = message.toolCalls.singleOrNull()
                 val key = when (invocation?.name) {
                     "manage_record" -> "action"

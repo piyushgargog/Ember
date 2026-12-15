@@ -7,7 +7,7 @@ import { dateOccurrence } from '../lib/actions'
 import { parseQuick, fmtWhen, type Proposal } from '../lib/parse'
 import { describe, search } from './assistant'
 import { recordName } from './recordActions'
-import { FIELD_HELP, setField } from './fields'
+import { FIELD_HELP, FIELDS, setField } from './fields'
 
 type ActionRecord = Exclude<AnyRecord, { type: 'vault' }>
 const KINDS = ['task', 'bill', 'note', 'date', 'item', 'expense', 'med'] as const
@@ -19,6 +19,34 @@ export type Run = typeof RUNS[number]
 export type SettingKey = typeof SETTING_KEYS[number]
 type Kind = typeof KINDS[number]
 type When = typeof WHENS[number]
+
+/** The answer's exact shape. On the phone the engine holds Gemma to it while it writes. */
+export const AGENT_SCHEMA = {
+  type: 'object',
+  properties: {
+    reply: { type: 'string' },
+    look: { type: 'object', properties: { kind: { enum: [...KINDS] }, when: { enum: [...WHENS] }, query: { type: 'string' } }, additionalProperties: false },
+    add: { type: 'array', items: { type: 'string' } },
+    change: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          do: { enum: ['complete', 'move', 'rename', 'append', 'set', 'trash', 'settle'] },
+          ref: { type: 'string', pattern: '^r[0-9]{1,3}$' },
+          field: { enum: [...new Set(Object.values(FIELDS).flatMap((f) => Object.keys(f)))] },
+          value: { type: 'string' },
+          when: { type: 'string' },
+        },
+        required: ['do', 'ref'],
+        additionalProperties: false,
+      },
+    },
+    run: { type: 'array', items: { enum: ['sms_scan', 'backup', 'drive_backup', 'calendar_sync', 'open_today', 'open_tasks', 'open_money', 'open_notes', 'open_calendar', 'open_settings'] } },
+    setting: { type: 'array', items: { type: 'object', properties: { key: { enum: ['morningTime', 'nightTime', 'monthlyBudget', 'phoneBackup', 'smsAuto'] }, value: { type: 'string' } }, required: ['key', 'value'], additionalProperties: false } },
+  },
+  additionalProperties: false,
+} as const
 
 export interface Look { kind?: Kind; when?: When; query?: string }
 export interface Step { do: typeof DOS[number]; ref: string; when?: string; value?: string; field?: string }
@@ -80,7 +108,7 @@ export function parseAgentTurn(out: string): AgentTurn | null {
   for (const k of Object.keys(o)) {
     const as = (DOS as readonly string[]).includes(k) ? k : ({ done: 'complete', delete: 'trash', pay: 'settle', paid: 'settle' } as Record<string, string>)[k]
     if (!as || !Array.isArray(o[k])) continue
-    const steps = (o[k] as unknown[]).filter((x) => x && typeof x === 'object' && !Array.isArray(x)).map((x) => ({ do: as, ...(x as object) }))
+    const steps = (o[k] as unknown[]).map((x) => typeof x === 'string' ? { ref: x } : x).filter((x) => x && typeof x === 'object' && !Array.isArray(x)).map((x) => ({ do: as, ...(x as object) }))
     o.change = [...(Array.isArray(o.change) ? o.change : []), ...steps]; delete o[k]
   }
   // {"setting":[…,{"run":["open_money"]}]}: a job put among the settings.
@@ -116,6 +144,7 @@ export function parseAgentTurn(out: string): AgentTurn | null {
       for (const k of ['when', 'value', 'field'] as const) if (s[k] === '' || s[k] === null) delete s[k]
       // {"do":"set","priority":"High"}: a field written as its own key.
       for (const k of Object.keys(s)) {
+        if (!k.trim()) { delete s[k]; continue }
         if (['do', 'ref', 'when', 'value', 'field'].includes(k)) continue
         const v = s[k]
         if (s.field === undefined && s.value === undefined && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) { s.field = k; s.value = v }
@@ -126,7 +155,9 @@ export function parseAgentTurn(out: string): AgentTurn | null {
       if (said === 'pin' || said === 'unpin') { s.field = 'pinned'; s.value = said === 'pin' ? 'true' : 'false' }
       s.do = ({ pin: 'set', unpin: 'set', change: 'set', update: 'set', edit: 'set', modify: 'set', add: s.field ? 'set' : 'append', done: 'complete', finish: 'complete', delete: 'trash', remove: 'trash', paid: 'settle', pay: 'settle' } as Record<string, string>)[said as string] ?? said
       // A field and a value mean "set that field", whatever verb came with it: "amount 700" on udhaar is never "settled".
-      if (s.field !== undefined && s.value !== undefined && (s.do === 'settle' || s.do === 'complete' || (s.do === 'rename' && !/^(?:title|name)$/i.test(String(s.field))))) s.do = 'set'
+      // {"field":"due","when":"Dec 25"}: the time is the value.
+      if (s.field !== undefined && s.value === undefined && typeof s.when === 'string') s.value = s.when
+      if (s.field !== undefined && s.value !== undefined && (s.do === 'settle' || s.do === 'complete' || s.do === 'move' || (s.do === 'rename' && !/^(?:title|name)$/i.test(String(s.field))))) s.do = 'set'
       if (!DOS.includes(s.do as Step['do']) || typeof s.ref !== 'string' || !/^r\d{1,3}$/.test(s.ref)) return null
       const step: Step = { do: s.do as Step['do'], ref: s.ref }
       if (s.when !== undefined) { const w = str(s.when, 80); if (!w) return null; step.when = w }
@@ -224,7 +255,7 @@ export function planChanges(steps: Step[], refs: Refs, input: string, now = new 
     if (seen.has(key)) continue
     seen.add(key)
     const skip = (why: string) => skipped.push(`${name}: ${why}`)
-    if (step.do === 'append' && record.type !== 'note' && step.value && 'notes' in record) step = { ...step, do: 'set', field: 'notes' }
+    if (step.do === 'append' && record.type !== 'note' && step.value && FIELDS[record.type]?.notes) step = { ...step, do: 'set', field: 'notes' }
     switch (step.do) {
       case 'complete':
         // "vitamin d band kar do": a medicine is finished by stopping it.

@@ -318,3 +318,30 @@ test('a new item Gemma made for a named note goes into that note', async () => {
   expect(r.agentPlan?.changes[0]).toMatchObject({ record: { type: 'note' } })
   expect(r.agentPlan?.changes[0].label).toMatch(/milk/)
 })
+
+test('the answer schema matches what the parser accepts', async () => {
+  const { AGENT_SCHEMA } = await import('./agent')
+  expect(AGENT_SCHEMA.properties.change.items.properties.do.enum).toEqual(['complete', 'move', 'rename', 'append', 'set', 'trash', 'settle'])
+  expect(AGENT_SCHEMA.properties.change.items.properties.field.enum).toEqual(expect.arrayContaining(['amount', 'due', 'notes', 'body', 'times', 'active', 'pinned', 'place']))
+  expect(vi.mocked(llm).getMockName).toBeDefined()
+})
+
+test('more slips: trash refs as strings, empty keys, a time given as when, a place via move', () => {
+  expect(parseAgentTurn('{"reply":"x","trash":["r1"]}')?.change).toEqual([{ do: 'trash', ref: 'r1' }])
+  expect(parseAgentTurn('{"change":[{"do":"trash","ref":"r1","when":"","":"r1"}]}')?.change).toEqual([{ do: 'trash', ref: 'r1' }])
+  expect(parseAgentTurn('{"change":[{"do":"set","ref":"r1","when":"Thu Dec 25 2026","field":"due"}]}')?.change).toEqual([{ do: 'set', ref: 'r1', when: 'Thu Dec 25 2026', field: 'due', value: 'Thu Dec 25 2026' }])
+  expect(parseAgentTurn('{"change":[{"do":"move","ref":"r1","field":"place","value":"almari"}]}')?.change).toMatchObject([{ do: 'set', field: 'place' }])
+})
+
+test('asked to change, Gemma changing nothing is reminded once', async () => {
+  replies({ reply: 'Gym weekly kar diya.', change: [] }, { reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'repeat', value: 'weekly' }] })
+  const r = await ask('gym ko weekly repeat kar do', records)
+  expect(r.agentPlan?.changes[0]).toMatchObject({ patch: { repeat: 'weekly' } })
+  expect(vi.mocked(llm)).toHaveBeenCalledTimes(2)
+})
+
+test('where a named thing is kept is read from its record', async () => {
+  const r = await ask('yaar mera passport kidhar rakha tha', [...records, rec('note', { id: 'pass', title: 'Passport', body: 'in the blue file' })])
+  expect(r.text).toMatch(/Passport: in the blue file/)
+  expect(vi.mocked(llm)).not.toHaveBeenCalled()
+})

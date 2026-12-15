@@ -9,7 +9,7 @@ import { planTaskChange, type TaskPlan } from './taskCommands'
 import { parseModelReply } from '../crypto/rust'
 import { directRecordAction, explicitRecordChange, planRecordAction, recordName, type RecordActionPlan } from './recordActions'
 import { spokenHinglish } from './voice'
-import { AGENT_SYSTEM, asProposals, lookUp, namedIn, parseAgentTurn, planChanges, Refs, RUNS, sounds, type AgentPlan, type Run, type SettingKey, type Step } from './agent'
+import { AGENT_SCHEMA, AGENT_SYSTEM, asProposals, lookUp, namedIn, parseAgentTurn, planChanges, Refs, RUNS, sounds, type AgentPlan, type Run, type SettingKey, type Step } from './agent'
 import { parseSetting } from './fields'
 
 export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; runs?: Run[]; settings?: { key: SettingKey; value: string }[] }
@@ -272,6 +272,11 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   const f = facts(records)
   // Who owes whom is exact data: answered from the records, never in the model's words.
   if (isQ && UDHAAR_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: udhaarAnswer(f), proposals: [], usedModel: false }
+  // "chabi kahan hai?": where a named thing is kept is in its own record; read it out exactly.
+  if (isQ && /\b(?:kahan|kahaan|kaha|kidhar|kidhr|where)\b/i.test(input)) {
+    const kept = hits.filter((r): r is Item | Note => (r.type === 'item' || r.type === 'note') && namedIn(r, input)).slice(0, 3)
+    if (kept.length) return { text: kept.map((r) => r.type === 'item' ? `📍 ${r.title}: ${r.place}` : `📝 ${r.title}: ${r.body.slice(0, 300)}`).join('\n'), proposals: [], usedModel: false }
+  }
   // Spending totals are sums: counted here, never guessed by the model.
   if (isQ && SPEND_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: ruleAnswer(input, [], f), proposals: [], usedModel: false }
   // Only a setting or an app job, said plainly: done here at once, no model needed.
@@ -292,10 +297,10 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   let prompt = `Today is ${now.toString().slice(0, 21)}.\nDATA:\n${factsText(f)}\n${given.length ? 'Records for this request:\n' + shown : ''}\n\n${convo ? 'Recent chat:\n' + convo + '\n\n' : ''}User: ${input}`
 
   try {
-    let lastLook = '', retried = false
+    let lastLook = '', retried = false, nudged = false
     // Gemma may look at records up to three times before it answers.
     for (let round = 0; round < 4; round++) {
-      const out = await llm(AGENT_SYSTEM, prompt, 512, false)
+      const out = await llm(AGENT_SYSTEM, prompt, 512, false, AGENT_SCHEMA)
       if (!out) break
       const turn = parseAgentTurn(out)
       // A small model sometimes slips out of the format: tell it once and let it answer again.
@@ -305,6 +310,12 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         continue
       }
       if (!turn) return legacyReply(out, input, isQ, changeRequested, original, records, now)
+      // Asked to change something, Gemma said "done" but changed nothing: remind it once.
+      if (changeRequested && !nudged && !turn.look && !turn.change?.length && !turn.add?.length && !turn.setting?.length && !turn.run?.length) {
+        nudged = true; round--
+        prompt += `\n${out.slice(0, 300)}\nYou changed nothing, but the user asked to change a record listed above. Put that step in "change" (for a field use {"do":"set","ref":"r1","field":"…","value":"…"}). Answer again with ONE JSON object.`
+        continue
+      }
       if (turn.look) {
         if (round === 3) break
         lastLook = refs.show(lookUp(records, turn.look), changeRequested)
