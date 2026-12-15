@@ -57,6 +57,7 @@ async function writeDriveBackup(force: boolean, now: number, interactive: boolea
   if (!force && localDay(s.lastDriveBackup ?? 0) === localDay(now)) return false
   const existing = await listDriveBackups(interactive)
   const name = backupName(now)
+  const signature = vaultSignature()
   const body = JSON.stringify(await makeBundle())
   const sameDay = existing.filter((b) => b.name === name)
   const today = sameDay[0]
@@ -73,6 +74,7 @@ async function writeDriveBackup(force: boolean, now: number, interactive: boolea
   }
   for (const old of driveBackupsToDelete(existing.filter((b) => b.name !== name || b === today || !b.id))) if (old.id) await gfetch(`${API}/${old.id}`, { method: 'DELETE' }, interactive).catch(() => null)
   await useVault.getState().updateSettings({ lastDriveBackup: now })
+  await setMeta(SIGNATURE, signature)
   return true
 }
 
@@ -84,6 +86,13 @@ export async function restoreDriveBackup(id: string) {
 
 // ---------- Instant: every change reaches Drive about 20 s later ----------
 const DIRTY = 'driveBackupDirty'
+const SIGNATURE = 'driveBackupSignature'
+/** Changes whenever a record is added, edited or removed: the newest edit time and the record count. */
+export function vaultSignature(records = useVault.getState().records) {
+  let newest = 0, count = 0
+  for (const r of Object.values(records)) { count++; if (r.updatedAt > newest) newest = r.updatedAt }
+  return `${count}:${newest}`
+}
 let running: Promise<void> | undefined
 let again = false
 
@@ -102,7 +111,7 @@ async function backupChanges() {
 /**
  * While the vault is open, each change (made here or synced in from another device) updates today's Drive
  * backup about `delay` ms after the last edit, and at once when the app goes to the background.
- * A change that could not be uploaded (offline, app closed) is sent on the next unlock.
+ * A change that could not be uploaded (offline, app closed), or that arrived while Ember was closed, is sent on the next unlock.
  */
 export function startInstantDriveBackup(delay = 20_000) {
   if (!driveBackupAvailable()) return () => {}
@@ -117,6 +126,12 @@ export function startInstantDriveBackup(delay = 20_000) {
   })
   const hidden = () => { if (document.visibilityState === 'hidden' && timer) flush() }
   document.addEventListener('visibilitychange', hidden)
-  void getMeta<boolean>(DIRTY).then((dirty) => { if (dirty) flush() })
+  // Changes that arrived while Ember was closed are merged during unlock, before this watcher starts:
+  // compare with what the last backup held, and send them now.
+  // (Later edits are the subscription's job, so compare the vault as it was when the watcher started.)
+  const atStart = vaultSignature()
+  void Promise.all([getMeta<boolean>(DIRTY), getMeta<string>(SIGNATURE)]).then(([dirty, saved]) => {
+    if (dirty || saved !== atStart) flush()
+  })
   return () => { stop(); document.removeEventListener('visibilitychange', hidden); clearTimeout(timer) }
 }

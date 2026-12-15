@@ -28,7 +28,7 @@ vi.mock('./google', () => ({
 const { driveBackupsToDelete, listDriveBackups, maybeDailyDriveBackup, restoreDriveBackup, startInstantDriveBackup } = await import('./driveBackup')
 const day = (d: string) => new Date(`${d}T10:00:00`).getTime()
 
-beforeEach(() => { calls.length = 0; files = []; for (const k of Object.keys(settings)) delete settings[k]; for (const k of Object.keys(meta)) delete meta[k]; vault.status = 'unlocked' })
+beforeEach(() => { calls.length = 0; files = []; for (const k of Object.keys(settings)) delete settings[k]; for (const k of Object.keys(meta)) delete meta[k]; vault.status = 'unlocked'; vault.records = {}; meta.driveBackupSignature = '0:0' })
 
 test('keeps the newest 30 days and ignores files that are not backups', async () => {
   files = Array.from({ length: 32 }, (_, i) => ({ id: `f${i}`, name: `ember-backup-2026-11-${String(i + 1).padStart(2, '0')}.json`, size: '10' }))
@@ -132,4 +132,21 @@ test('a duplicate file for the same day is removed', async () => {
   await maybeDailyDriveBackup(true, day('2026-12-17'))
   expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual([expect.stringContaining('/two')])
   expect(calls.find((c) => c.method === 'PATCH')?.url).toContain('/one?')
+})
+
+test('changes merged during unlock, while no watcher ran, are backed up when the watcher starts', async () => {
+  const { vaultSignature } = await import('./driveBackup')
+  vault.records = { a: { updatedAt: 5 } }
+  meta.driveBackupSignature = vaultSignature()
+  let stop = startInstantDriveBackup(20_000)
+  await new Promise((r) => setTimeout(r, 20))
+  stop()
+  expect(uploads()).toBe(0) // nothing new since the last backup
+
+  vault.records = { a: { updatedAt: 5 }, b: { updatedAt: 9 } } // synced in while Ember was closed
+  stop = startInstantDriveBackup(20_000)
+  try {
+    await vi.waitFor(() => expect(uploads()).toBe(1))
+    await vi.waitFor(() => expect(meta.driveBackupSignature).toBe('2:9'))
+  } finally { stop() }
 })
