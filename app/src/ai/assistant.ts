@@ -107,8 +107,8 @@ export function factsText(f: ReturnType<typeof facts>) {
   if (f.dates.length) L.push(`Coming up: ${f.dates.map((d) => `${d.title} (${d.kind}) ${new Date(dateOccurrence(d)).toDateString()}`).join('; ')}`)
   if (f.medsMissed.length) L.push(`Medicines not marked taken today: ${f.medsMissed.join('; ')}`)
   L.push(`Spent today ₹${f.todaySpent}, this month ₹${f.monthSpent}${Object.keys(f.byCat).length ? ' (' + Object.entries(f.byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${c} ₹${v}`).join(', ') + ')' : ''}`)
-  if (f.lentOpen.length) L.push(`Money others owe you: ${f.lentOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
-  if (f.borrowedOpen.length) L.push(`You owe: ${f.borrowedOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
+  if (f.lentOpen.length) L.push(`Money others owe the user (user lent it; say "X se lene hain"): ${f.lentOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
+  if (f.borrowedOpen.length) L.push(`Money the user owes (user borrowed it; say "X ko dene hain"): ${f.borrowedOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
   return L.join('\n')
 }
 
@@ -134,6 +134,15 @@ const COMPOUND = /,|\b(?:aur|and|phir|then|also)\b/i
 // Changing something that already exists.
 const CHANGE_WORDS = /\b(?:done|complete|completed|ho gaya|ho gya|kar liya|kr liya|paid kar\w*|mark|bhar diya|bhar diye|bhar di|hata\w*|delete|remove|badal\w*|badl\w*|change|move|shift|reschedule|postpone|cancel|settle|(?:theek|thik|sahi) kar\w*|fix|update|rename)\b/i
 
+const UDHAAR_Q = /\b(?:udhaar|udhar|udhari|owe|owes|lena|dena|lene|dene)\b/i
+function udhaarAnswer(f: ReturnType<typeof facts>) {
+  const a = f.lentOpen.map((e) => `• ${e.person} se lene hain ₹${e.amount}`), b = f.borrowedOpen.map((e) => `• ${e.person} ko dene hain ₹${e.amount}`)
+  return [...a, ...b].join('\n') || 'Koi udhaar pending nahi hai.'
+}
+// "passport wale note mein likh do …": text added to a note that exists.
+const NOTE_APPEND = /\bnotes?\s+(?:mein|me|main|men|par|pe|mai)\s+(?:likh|jod|add|daal|dal)\w*/i
+// A setting by name: Gemma must change it, never turn it into a task.
+const SETTING_NAMED = /\b(?:night review|morning brief|monthly budget|budget|auto[- ]?read sms|phone backup)\b/i
 // "rent ka amount 16000 kar do": a field of something that already exists, not a new bill.
 const FIELD_WORDS = /\b(?:ka|ki|ke)\s+(?:amount|date|time|din|naam|name|title|category|repeat|priority|jagah|place|dose|due|reminder|person|kind|note|notes|body)\b/i
 // Jobs and settings of the app itself, never a capture.
@@ -163,8 +172,9 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
     }
   }
   const plan = isQ ? undefined : planTaskChange(input, records, now)
-  if (typeof plan === 'string') return { text: plan, proposals: [], usedModel: false }
-  if (plan) return { text: plan.choices.length > 1 ? 'Ek se zyada tasks mile. Sahi task choose karo.' : 'Ho gaya.', proposals: [], usedModel: false, taskPlan: plan }
+  // The parser couldn't place it ("gym wala task"): Gemma looks for itself; the parser's hint is the offline answer.
+  const parserHint = typeof plan === 'string' ? plan : undefined
+  if (plan && typeof plan !== 'string') return { text: plan.choices.length > 1 ? 'Ek se zyada tasks mile. Sahi task choose karo.' : 'Ho gaya.', proposals: [], usedModel: false, taskPlan: plan }
   const note = explicitNote(input)
   if (note) return { text: 'Note ka preview ready hai.', proposals: [note], usedModel: false }
   const explicitAction = directRecordAction(input.trim())
@@ -173,7 +183,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   // Preserve the user's amounts, dates and wording for structured non-task captures.
   const original = isQ ? undefined : parseQuick(input, now)
   // Several things in one sentence, or a change to something that exists: Gemma plans it (the parser card stays the fallback).
-  const forGemma = isQ || COMPOUND.test(input) || CHANGE_WORDS.test(input) || APP_WORDS.test(input) || editsExisting(input, records)
+  const forGemma = isQ || COMPOUND.test(input) || CHANGE_WORDS.test(input) || APP_WORDS.test(input) || NOTE_APPEND.test(input) || editsExisting(input, records)
   if (original && original.type !== 'task' && !forGemma) return { text: 'Details check karke save karo.', proposals: [original], usedModel: false }
   // "har 1 ghante …" has no single time, so it never matched the check below and went to the model,
   // which answers in words: the user got no card and no reminder.
@@ -187,7 +197,9 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   }
   const hits = search(records, input)
   const f = facts(records)
-  const changeRequested = !isQ && (explicitRecordChange(input) || editsExisting(input, records)) && !REMINDER_REQUEST.test(input)
+  // Who owes whom is exact data: answered from the records, never in the model's words.
+  if (isQ && UDHAAR_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: udhaarAnswer(f), proposals: [], usedModel: false }
+  const changeRequested = !isQ && (explicitRecordChange(input) || NOTE_APPEND.test(input) || editsExisting(input, records)) && !REMINDER_REQUEST.test(input)
   const refs = new Refs()
   const shown = refs.show(hits.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault'), changeRequested)
   const convo = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Ember'}: ${m.text}`).join('\n')
@@ -213,7 +225,11 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         prompt += `\n${JSON.stringify({ look: turn.look })}\nRESULT:\n${lastLook}`
         continue
       }
-      const proposals = isQ ? [] : asProposals(turn.add ?? [], now)
+      let proposals = isQ ? [] : asProposals(turn.add ?? [], now)
+      // "night review 10 baje kar do" is a setting; a new task in its place would be wrong.
+      if (SETTING_NAMED.test(input) && !turn.setting?.length && proposals.length && !turn.change?.length) {
+        return { text: 'Ye setting samajh nahi aayi. Aise bolo: "night review 22:00 kar do", ya Settings mein badal do.', proposals: [], usedModel: true }
+      }
       // A single missing time can be recovered from the original request; with several adds we can't tell whose it is.
       const one = proposals.length === 1 ? proposals[0] : undefined
       if (one?.type === 'task' && !one.fields.due && original?.type === 'task' && typeof original.fields.due === 'number') {
@@ -238,6 +254,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   } catch (e) { console.warn('LLM failed, using rules', e) }
 
   // ---- Offline rules fallback (web, or model not downloaded) ----
+  if (parserHint) return { text: parserHint, proposals: [], usedModel: false }
   if (changeRequested) return noAction(false)
   if (!isQ) {
     const p = parseQuick(input, now)
@@ -268,12 +285,9 @@ function ruleAnswer(q: string, hits: AnyRecord[], f: ReturnType<typeof facts>): 
     const items = hits.filter((r): r is Item => r.type === 'item')
     if (items.length) return items.map((i) => `📍 ${i.title}: ${i.place}`).join('\n')
   }
+  if (UDHAAR_Q.test(s)) return udhaarAnswer(f)
   if (/kharch|spent|spend|paisa|paise|money|kitna/.test(s)) {
     return `Aaj ₹${f.todaySpent}, is mahine ₹${f.monthSpent} kharch hue.` + (Object.keys(f.byCat).length ? '\n' + Object.entries(f.byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `• ${c}: ₹${v}`).join('\n') : '')
-  }
-  if (/udhaar|udhar|owe|lena|dena/.test(s)) {
-    const a = f.lentOpen.map((e) => `• ${e.person} se lene hai ₹${e.amount}`), b = f.borrowedOpen.map((e) => `• ${e.person} ko dene hai ₹${e.amount}`)
-    return [...a, ...b].join('\n') || 'Koi udhaar pending nahi hai.'
   }
   if (/bill|due|bharna/.test(s)) return f.bills.length ? f.bills.map((b) => `• ${b.title}${b.amount ? ' ₹' + b.amount : ''} — ${fmtWhen(b.due)}`).join('\n') : 'Is hafte koi bill due nahi.'
   if (/aaj|today|summary|kya karna/.test(s)) return summaryText(f, 'morning')

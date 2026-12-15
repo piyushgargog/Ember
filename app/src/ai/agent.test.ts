@@ -117,3 +117,40 @@ test('unknown app jobs, settings and fields make the whole answer invalid', () =
   expect(parseAgentTurn('{"reply":"x","change":[{"do":"set","ref":"r1","value":"5"}]}')).toBeNull()
   expect(parseAgentTurn('{"reply":"x","run":["backup"],"setting":[{"key":"nightTime","value":"22:00"}]}')).toMatchObject({ run: ['backup'], setting: [{ key: 'nightTime', value: '22:00' }] })
 })
+
+test('"wala task" names and a task the parser cannot place go to Gemma', async () => {
+  replies({ look: { kind: 'task', query: 'gym' } }, { reply: 'ok', change: [{ do: 'complete', ref: 'r1' }] })
+  const r = await ask('gym wala task done kar do', records)
+  expect(r.taskPlan?.choices.map((c) => c.id) ?? r.agentPlan?.changes.map((c) => c.record.id)).toEqual(['gym'])
+  vi.mocked(llm).mockReset()
+  replies({ look: { kind: 'task', query: 'evening' } }, { reply: 'ok', change: [{ do: 'complete', ref: 'r1' }] })
+  const r2 = await ask('evning jym done kar do', [...records, rec('task', { id: 'jim', title: 'Evening gym' })])
+  expect(vi.mocked(llm)).toHaveBeenCalled()
+  expect(r2.agentPlan?.changes.map((c) => c.record.id)).toEqual(['jim'])
+})
+
+test('adding to a note goes to Gemma, not into a new card', async () => {
+  const withNote = [...records, rec('note', { id: 'pass', title: 'Passport', body: 'in the blue file' })]
+  replies({ look: { kind: 'note', query: 'passport' } }, { reply: 'Likh diya.', change: [{ do: 'append', ref: 'r1', value: 'renewal 2030 mein hai' }] })
+  const r = await ask('passport wale note mein likh do ki renewal 2030 mein hai', withNote)
+  expect(r.proposals).toEqual([])
+  expect(r.agentPlan?.changes).toMatchObject([{ record: { id: 'pass' }, step: { do: 'append' } }])
+})
+
+test('who owes whom is answered from the records, never by the model', async () => {
+  const withUdhaar = [...records, rec('expense', { id: 'u1', title: 'Rahul', person: 'Rahul', amount: 500, kind: 'lent', category: 'Udhaar', at: now }),
+    rec('expense', { id: 'u2', title: 'Ramesh', person: 'Ramesh', amount: 300, kind: 'borrowed', category: 'Udhaar', at: now })]
+  const r = await ask('mera kitna udhaar baaki hai?', withUdhaar)
+  expect(r.text).toBe('• Rahul se lene hain ₹500\n• Ramesh ko dene hain ₹300')
+  expect(vi.mocked(llm)).not.toHaveBeenCalled()
+})
+
+test('a setting by name is never turned into a task', async () => {
+  replies({ reply: 'Night review 10 baje set kar diya.', add: ['कल रात 10 बजे Night review'] })
+  const r = await ask('night review 10 baje kar do', records)
+  expect(r.proposals).toEqual([])
+  expect(r.text).toMatch(/setting samajh nahi aayi/)
+  vi.mocked(llm).mockReset()
+  replies({ reply: 'ok', setting: [{ key: 'nightTime', value: '22:00' }] })
+  expect((await ask('night review 10 baje kar do', records)).settings).toEqual([{ key: 'nightTime', value: '22:00' }])
+})

@@ -30,7 +30,8 @@ export function planTaskChange(input: string, records: AnyRecord[], now: Date): 
     return 'Task ka naam aur naya time batao. Jaise “Move gym to tomorrow at 7 am”.'
   } else return
 
-  const query = normalize(name)
+  // "gym wala task", "dentist waali": the name is the part before these words.
+  const query = normalize(name).replace(/(?:\s+(?:wala|waala|wali|waali|wale|waale|vala|wali))?(?:\s+(?:task|kaam|reminder))?$/, '').trim()
   if (!query) return 'Kaunsa task? Uska naam batao.'
   const tasks = records.filter((row): row is Task => row.type === 'task' && !row.secret && !row.deletedAt && !row.done)
   const exact = tasks.filter((task) => normalize(task.title) === query)
