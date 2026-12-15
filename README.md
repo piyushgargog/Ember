@@ -24,14 +24,18 @@ Every person runs Ember on their own: the app on the phone, plus a small server 
 
 New things are saved at once and the card offers **Undo** and **Edit**.
 
-**The assistant uses the app for you.** With the offline Gemma model, Ember can look through your records and act on them:
+**The assistant uses the app for you.** With the offline Gemma model, Ember looks through your records and acts on them at once, with one **Undo**:
 
-- `gym wala task done kar do` → finds the task and asks you to confirm.
-- `is hafte ke bill dikhao aur wifi wala paid kar do` → lists the week's bills, then shows one plan to confirm.
+- `gym wala task done kar do` → finds the task and marks it done.
+- `is hafte ke bill dikhao aur wifi wala paid kar do` → lists the week's bills and marks Wifi paid.
+- `rent ka amount 16000 kar do aur 3 din pehle yaad dilana` → changes those two fields of the Rent bill.
+- `budget 20000 kar do aur sms check karke money dikhao` → changes the setting, reads bank SMS, opens Money.
 - `kal 5 baje dentist aur 300 chai pe kharch` → adds both.
 - `mera kitna udhaar baaki hai?` → answers from your records.
 
-Gemma sees only the records Ember picks for the request, never Secure Space or secret items. It cannot change or delete anything until you tap **Confirm**, and it deletes only when you said "delete" yourself.
+Gemma can change any everyday field of a task, bill, money entry, note, date, item or medicine; run Ember's jobs (read SMS, backup, Drive backup, Calendar sync, open a screen); and change a few plain settings (brief times, budget, phone backup, Auto-read SMS). It never sees Secure Space, the vault or secret items, and never touches passwords, passkeys, the server or the Google connection. Moving something to Trash always waits for your yes, and only when you said "delete" yourself.
+
+**On its own**, while Ember is open: Gemma reads the bank SMS the parser couldn't, checks SMS-made entries against their SMS and fixes wrong ones (never ones you edited), marks a bill paid when the SMS shows that payment, and once a day says what is overdue. Everything it did shows in one message with **Undo**.
 
 **Every day**
 
@@ -43,7 +47,7 @@ Gemma sees only the records Ember picks for the request, never Secure Space or s
 - **Daily brief and weekly review**: plan in the morning, review at night, look back on Sunday.
 - **Vault** for logins, cards and ID documents (with expiry dates), and **Secure Space** for passwords and keys behind a second passphrase.
 - **Voice** works offline on Android and understands Hinglish.
-- **Android extras**: home-screen widget, long-press shortcuts (Add, Voice, Search), a Quick Settings tile, **Share to Ember** from any app, and bank SMS reading (optional, on device). SMS from the common Indian banks and UPI apps become expenses with the real payee. OTPs, collect requests, failed payments and scheduled autopays are skipped, and anything unreadable can be handed to Gemma. **Settings → Bank SMS** shows when Ember last checked and what it added.
+- **Android extras**: home-screen widget, long-press shortcuts (Add, Voice, Search), a Quick Settings tile, **Share to Ember** from any app, and bank SMS reading (optional, on device). SMS from the common Indian banks and UPI apps become expenses with the real payee. OTPs, collect requests, failed payments and scheduled autopays are skipped, and Gemma reads the rest by itself. **Settings → Bank SMS** shows when Ember last checked and what it added.
 
 ## Your data
 
