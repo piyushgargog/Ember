@@ -1,6 +1,6 @@
 import { For, Show, createSignal, onMount, type Accessor } from 'solid-js'
 import { Capacitor } from '@capacitor/core'
-import { Server, RefreshCw, Bell, CalendarDays, Copy } from 'lucide-solid'
+import { Server, RefreshCw, Bell, CalendarDays, Copy, Fingerprint } from 'lucide-solid'
 import { Btn, Card, Input, Label, toast, useBusy } from './ui'
 import {
   forgetServer, pairServer, parseGoogleServices, probeServer, serverConfig, serverDevices, serverGoogleDisconnect, serverGoogleStart,
@@ -9,6 +9,8 @@ import {
 import { disableServerBackground } from '../sync/serverNative'
 import { ensureServerPush } from '../sync/reminderPush'
 import { DriveVaultMismatchError, syncDrive } from '../sync/drive'
+import { getRpId } from '../crypto/passkey'
+import { addPasskey } from '../lib/session'
 
 export const SETUP_GUIDE = 'https://github.com/piyushgargog/Ember/blob/main/docs/SELF-HOSTING.md'
 
@@ -103,9 +105,41 @@ export function ServerSyncCard(props: { deviceName: string }) {
         </li>}</For></ul>
         <p class="mt-2 text-xs text-neutral-500">Lost a device? Remove it here, or change the setup code in Cloudflare to disconnect every device at once.</p>
       </div>}</Show>
+      <Show when={Capacitor.isNativePlatform()}><PasskeyHome host={serverHost(current().url)} /></Show>
       <ServerGoogleCard />
     </>}</Show>
   </Card></Show>
+}
+
+/**
+ * Android: a vault made before the server used another domain for its passkey. This moves the phone's passkey to
+ * the server's domain, so unlocking depends on nothing but the owner's own server.
+ */
+function PasskeyHome(props: { host: string }) {
+  const [rpId, setRpId] = createSignal<string>()
+  const [open, setOpen] = createSignal(false)
+  const [password, setPassword] = createSignal('')
+  const [busy, run] = useBusy()
+  onMount(() => { void getRpId().then((v) => setRpId(v ?? '')) })
+  const move = () => run(async () => {
+    await addPasskey(password(), 'Phone', false, undefined, props.host)
+    setPassword(''); setOpen(false); setRpId(props.host)
+    toast(`Passkey moved to ${props.host}. Unlock with it from now on.`)
+  })
+  return <Show when={rpId() !== undefined && rpId() !== props.host}>
+    <div class="mt-3 border-t border-neutral-800 pt-3">
+      <p class="flex items-center gap-2 text-sm font-medium"><Fingerprint size={14} />Passkey home</p>
+      <p class="mt-1 text-sm text-neutral-400">This phone’s passkey belongs to <b class="text-neutral-200">{rpId() || 'no domain'}</b>. Move it to <b class="text-neutral-200">{props.host}</b> so unlocking depends only on your own server. Your old passkey confirms it first; your data does not change.</p>
+      <Show when={open()} fallback={<Btn variant="soft" class="mt-2" onClick={() => setOpen(true)}>Move passkey to {props.host}</Btn>}>
+        <Label>Vault password</Label>
+        <Input type="password" aria-label="Vault password" value={password()} onInput={(e) => setPassword(e.currentTarget.value)} autocomplete="current-password" />
+        <div class="mt-2 flex gap-2">
+          <Btn disabled={busy() || !password()} onClick={move}>{busy() ? 'Waiting for passkey…' : 'Move passkey'}</Btn>
+          <Btn variant="ghost" disabled={busy()} onClick={() => { setOpen(false); setPassword('') }}>Cancel</Btn>
+        </div>
+      </Show>
+    </div>
+  </Show>
 }
 
 /** Phone alerts (Firebase) and Google Calendar, both through the owner's own Google project. */

@@ -248,8 +248,12 @@ export async function addSitePasskeyFromRecovery(code: string, secretKeyInput: s
   }
 }
 
-/** Register another passkey (new phone, backup security key). Needs the password again. */
-export async function addPasskey(password: string, label: string, onThisDevice = false, onCreate?: () => void) {
+/**
+ * Register another passkey (new phone, backup security key). Needs the password again.
+ * With moveToRpId (Android only), the new passkey is made for that domain, the phone's own server, and the
+ * phone then unlocks with it. The old passkey proves the factors first, so the move needs no Recovery Code.
+ */
+export async function addPasskey(password: string, label: string, onThisDevice = false, onCreate?: () => void, moveToRpId?: string) {
   await ready()
   const h = (await getMeta<VaultHeader>('header'))!
   const sk = parseSecretKey((await getMeta<string>('secretKey'))!)
@@ -259,7 +263,7 @@ export async function addPasskey(password: string, label: string, onThisDevice =
   let newPrf: Uint8Array | undefined
   try {
     onCreate?.()
-    const pk = await createPasskey(label, onThisDevice)
+    const pk = await createPasskey(label, onThisDevice, moveToRpId)
     newPrf = pk.prf
     const nh = rewrap(h, dk, password, sk, pk.prf, pk.credId, pk.prfSalt, label, true)
     await db.transaction('rw', db.meta, async () => {
@@ -270,6 +274,7 @@ export async function addPasskey(password: string, label: string, onThisDevice =
         passkeys: [...current.passkeys.filter((key) => key.credId !== pk.credId), nh.passkeys.find((key) => key.credId === pk.credId)!],
       })
       if (onThisDevice) await setMeta(LOCAL_WEB_PASSKEY, pk.credId)
+      if (moveToRpId) await setMeta('rpId', moveToRpId)
     })
     return await publishPasskeyRegistration(pk.credId)
   } finally { dk.fill(0); sk.fill(0); newPrf?.fill(0) }
