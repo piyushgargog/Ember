@@ -202,8 +202,10 @@ function parseInner(input: string, now: Date): Proposal {
     const t = clean(s.replace(/\b(rakha|rakhi|rakhe|kept|placed|hai|maine)\b/g, ' '))
     return { type: 'item', fields: { title: cap(t), place: '' }, summary: 'Where is it' }
   }
-  const lent = s.match(/\b(\w+) ko\b.*\b(udhaar|udhar|diye|diya|di|lent|de diye)\b/) || s.match(/\b(?:lent|gave|given)\b.* to (\w+)/)
-  const borrowed = s.match(/\b(\w+) se\b.*\b(udhaar|udhar|liye|liya|li|borrowed|le liye)\b/) || s.match(/\bborrowed\b.* from (\w+)/)
+  // "ramesh ko 300 dene hain" = the user owes Ramesh; "rahul se 500 lene hain" = Rahul owes the user.
+  const owes = s.match(/\b(\w+) ko\b.*\b(?:dene|dena)(?: hain| hai| he| h)?\b/), owed = s.match(/\b(\w+) se\b.*\b(?:lene|lena)(?: hain| hai| he| h)?\b/)
+  const lent = owed ?? (owes ? null : s.match(/\b(\w+) ko\b.*\b(udhaar|udhar|diye|diya|di|lent|de diye)\b/) || s.match(/\b(?:lent|gave|given)\b.* to (\w+)/))
+  const borrowed = owes ?? (owed ? null : s.match(/\b(\w+) se\b.*\b(udhaar|udhar|liye|liya|li|borrowed|le liye)\b/) || s.match(/\bborrowed\b.* from (\w+)/))
   if ((lent || borrowed) && amount) {
     const kind = lent ? 'lent' : 'borrowed'
     const person = cap((lent ?? borrowed)![1])

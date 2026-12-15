@@ -154,3 +154,36 @@ test('a setting by name is never turned into a task', async () => {
   replies({ reply: 'ok', setting: [{ key: 'nightTime', value: '22:00' }] })
   expect((await ask('night review 10 baje kar do', records)).settings).toEqual([{ key: 'nightTime', value: '22:00' }])
 })
+
+test('a time Gemma dropped from one of several adds comes back from the user words', async () => {
+  replies({ reply: 'ok', add: ['milk', 'Papa ko call'] })
+  const r = await ask('buy milk and call papa at 8pm', records)
+  expect(r.proposals.map((p) => new Date(p.fields.due as number).getHours() || null)).toEqual([null, 20])
+})
+
+test('an English field edit goes to Gemma instead of making a new bill', async () => {
+  replies({ look: { kind: 'bill', query: 'rent' } }, { reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'amount', value: '15500' }] })
+  const r = await ask('set rent amount to 15500', records)
+  expect(r.proposals).toEqual([])
+  expect(r.agentPlan?.changes[0].patch).toEqual({ amount: 15500 })
+})
+
+test('nothing changed means no "done" reply', async () => {
+  replies({ look: { kind: 'task', query: 'gym' } }, { reply: 'Kal ka gym cancel kar diya.', change: [{ do: 'trash', ref: 'r1' }] })
+  const r = await ask('kal ka gym cancel kar do', records)
+  expect(r.agentPlan).toBeUndefined()
+  expect(r.text).toMatch(/^Kuch nahi badla/)
+})
+
+test('a delete asks plainly, without claiming it is already done', async () => {
+  replies({ look: { kind: 'bill', query: 'rent' } }, { reply: 'Rent delete kar diya.', change: [{ do: 'trash', ref: 'r1' }] })
+  const r = await ask('rent wala bill delete kar do', records)
+  expect(r.text).toBe('Delete karna hai? Neeche confirm karo.')
+})
+
+test('screens open by name, not by searching records', async () => {
+  replies({ reply: 'Settings khol raha hoon.', run: 'open_settings' })
+  const r = await ask('open settings', records)
+  expect(r.runs).toEqual(['open_settings'])
+  expect(r.recordPlan).toBeUndefined()
+})

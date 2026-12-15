@@ -134,6 +134,19 @@ const COMPOUND = /,|\b(?:aur|and|phir|then|also)\b/i
 // Changing something that already exists.
 const CHANGE_WORDS = /\b(?:done|complete|completed|ho gaya|ho gya|kar liya|kr liya|paid kar\w*|mark|bhar diya|bhar diye|bhar di|hata\w*|delete|remove|badal\w*|badl\w*|change|move|shift|reschedule|postpone|cancel|settle|(?:theek|thik|sahi) kar\w*|fix|update|rename)\b/i
 
+/** For each add without a time, the part of the user's sentence about it ("call papa at 8pm") gives the time. */
+function recoverTimes(proposals: Proposal[], input: string, now: Date) {
+  const parts = input.split(/\s*(?:,|\band\b|\baur\b|\bphir\b)\s*/i).filter(Boolean)
+  const words = (s: string) => new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3))
+  for (const p of proposals) {
+    if (p.type !== 'task' || p.fields.due) continue
+    const mine = words(String(p.fields.title ?? ''))
+    // A time at the very start ("2:20 pe padhna aur walk") may be for every item: not guessed.
+    const part = parts.slice(1).find((x) => [...words(x)].some((w) => mine.has(w)))
+    const due = part ? parseQuick(part, now).fields.due : undefined
+    if (typeof due === 'number') { p.fields.due = due; p.fields.remind = true; p.summary = `Task — remind ${fmtWhen(due)}` }
+  }
+}
 const UDHAAR_Q = /\b(?:udhaar|udhar|udhari|owe|owes|lena|dena|lene|dene)\b/i
 function udhaarAnswer(f: ReturnType<typeof facts>) {
   const a = f.lentOpen.map((e) => `• ${e.person} se lene hain ₹${e.amount}`), b = f.borrowedOpen.map((e) => `• ${e.person} ko dene hain ₹${e.amount}`)
@@ -144,7 +157,7 @@ const NOTE_APPEND = /\bnotes?\s+(?:mein|me|main|men|par|pe|mai)\s+(?:likh|jod|ad
 // A setting by name: Gemma must change it, never turn it into a task.
 const SETTING_NAMED = /\b(?:night review|morning brief|monthly budget|budget|auto[- ]?read sms|phone backup)\b/i
 // "rent ka amount 16000 kar do": a field of something that already exists, not a new bill.
-const FIELD_WORDS = /\b(?:ka|ki|ke)\s+(?:amount|date|time|din|naam|name|title|category|repeat|priority|jagah|place|dose|due|reminder|person|kind|note|notes|body)\b/i
+const FIELD_WORDS = /\b(?:ka|ki|ke)\s+(?:amount|date|time|din|naam|name|title|category|repeat|priority|jagah|place|dose|due|reminder|person|kind|note|notes|body)\b|\b(?:set|change|update|make)\b.*\b(?:amount|date|time|name|title|category|repeat|priority|place|dose|due|reminder|notes?)\b.*\bto\b/i
 // Jobs and settings of the app itself, never a capture.
 const APP_WORDS = /\b(?:backup|sync|scan|sms\s+(?:check|padh\w*|dekh\w*)|budget|setting\w*|morning brief|night review|(?:money|tasks?|notes?|calendar|settings|today)\s+(?:dikha\w*|khol\w*|open))\b|\bopen\s+(?:money|tasks?|notes?|calendar|settings|today)\b/i
 /** The user names an existing record and one of its fields. */
@@ -163,7 +176,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   if (repay) {
     const left = repay.open - repay.amount
     const said = repay.kind === 'lent' ? `${repay.person} ne ₹${repay.amount} wapas kiye.` : `Tumne ${repay.person} ko ₹${repay.amount} wapas kiye.`
-    return { text: `${said} ${left > 0 ? `Baaki ₹${left} rahega.` : 'Hisaab poora ho jayega.'} Check karke save karo.`, proposals: [], usedModel: false, repayPlan: repay }
+    return { text: `${said} ${left > 0 ? `Baaki ₹${left}.` : 'Hisaab poora ho gaya.'}`, proposals: [], usedModel: false, repayPlan: repay }
   }
   if (!isQ && !explicitNote(input)) {
     const parts = input.split(/\s*(?:\n|;|\b(?:and then|aur phir)\b)\s*/i).map((part) => part.trim()).filter(Boolean)
@@ -177,7 +190,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   if (plan && typeof plan !== 'string') return { text: plan.choices.length > 1 ? 'Ek se zyada tasks mile. Sahi task choose karo.' : 'Ho gaya.', proposals: [], usedModel: false, taskPlan: plan }
   const note = explicitNote(input)
   if (note) return { text: 'Note ka preview ready hai.', proposals: [note], usedModel: false }
-  const explicitAction = directRecordAction(input.trim())
+  // "open settings" is a screen; "notes dikhao" still lists notes here.
+  const explicitAction = APP_WORDS.test(input) && !/\bdikha\w*/i.test(input) ? undefined : directRecordAction(input.trim())
   const direct = explicitAction && planRecordAction(explicitAction, records, input)
   if (direct) return actionReply(direct, false)
   // Preserve the user's amounts, dates and wording for structured non-task captures.
@@ -231,6 +245,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         return { text: 'Ye setting samajh nahi aayi. Aise bolo: "night review 22:00 kar do", ya Settings mein badal do.', proposals: [], usedModel: true }
       }
       // A single missing time can be recovered from the original request; with several adds we can't tell whose it is.
+      // Several adds: a time Gemma dropped ("call papa at 8pm") is taken back from the user's own words for that item.
+      if (proposals.length > 1) recoverTimes(proposals, input, now)
       const one = proposals.length === 1 ? proposals[0] : undefined
       if (one?.type === 'task' && !one.fields.due && original?.type === 'task' && typeof original.fields.due === 'number') {
         one.fields.due = original.fields.due; one.fields.remind = true
@@ -247,8 +263,9 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         return { text: 'Check karke Save dabao.', proposals: [original], usedModel: true }
       }
       // Never let a "done!" stand when nothing was actually proposed.
-      if (changeRequested && !agentPlan && !proposals.length && !settings) return skipped ? { ...noAction(true), text: `Kuch nahi badla.${skipped}` } : noAction(true)
-      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? `${turn.reply ? `${turn.reply} ` : ''}Delete se pehle confirm karo.` : turn.reply || 'Ho gaya.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
+      // Never let "done!" stand when nothing was changed.
+      if (!agentPlan && !proposals.length && !settings && !runs && !isQ && (changeRequested || turn.change?.length)) return skipped ? { ...noAction(true), text: `Kuch nahi badla.${skipped}` } : noAction(true)
+      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? 'Delete karna hai? Neeche confirm karo.' : turn.reply || 'Ho gaya.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
     }
     if (lastLook) return { text: `Ye mila:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
   } catch (e) { console.warn('LLM failed, using rules', e) }

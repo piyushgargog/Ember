@@ -55,3 +55,10 @@ describe('parseQuick', () => {
     expect(hm(r.fields.due)).toEqual([18, 15, 0])
   })
 })
+
+it('who owes whom, in plain Hinglish', () => {
+  expect(parseQuick('mujhe ramesh ko 300 dene hain')).toMatchObject({ type: 'expense', fields: { kind: 'borrowed', person: 'Ramesh', amount: 300 } })
+  expect(parseQuick('rahul se 500 lene hain')).toMatchObject({ type: 'expense', fields: { kind: 'lent', person: 'Rahul', amount: 500 } })
+  expect(parseQuick('rahul ko 500 udhaar diye')).toMatchObject({ fields: { kind: 'lent', person: 'Rahul' } })
+  expect(parseQuick('ramesh se 200 liye')).toMatchObject({ fields: { kind: 'borrowed', person: 'Ramesh' } })
+})
