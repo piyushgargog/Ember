@@ -45,7 +45,7 @@ export interface Item extends Base { type: 'item'; title: string; place: string;
 export interface Expense extends Base {
   type: 'expense'; title: string; amount: number; at: number; category: string
   kind: 'spent' | 'income' | 'lent' | 'borrowed'; person?: string; settled?: boolean; dueBy?: number
-  source?: 'manual' | 'sms' | 'ai'; smsHash?: string
+  source?: 'manual' | 'sms' | 'ai'; smsHash?: string; smsAt?: number // when Ember last wrote it from an SMS
   repaid?: { at: number; amount: number }[] // part-payments of money lent or borrowed
 }
 export interface Med extends Base {

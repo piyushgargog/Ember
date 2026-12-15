@@ -51,7 +51,12 @@ export async function smsAllowed() {
   try { return (await Sms.checkPermissions()).sms === 'granted' } catch { return false }
 }
 
-const REPAIR = 2
+const REPAIR = 3
+// The first correction (0.1.5.2, from 15 Dec 2026) saved entries without marking them as its own;
+// those must not count as edited by the user.
+const FIRST_REPAIR_FROM = Date.UTC(2026, 11, 15, 13, 0)
+const editedByUser = (r: { createdAt: number; updatedAt: number; smsAt?: number }) =>
+  r.updatedAt - (r.smsAt ?? r.createdAt) > 5000 && !(r.smsAt === undefined && r.updatedAt >= FIRST_REPAIR_FROM)
 /**
  * Once: entries an older parser saved from SMS are read again from the phone's inbox (last 60 days)
  * and corrected: the real payee, spent or income, the amount. Scheduled autopays, offers and failed
@@ -64,14 +69,15 @@ export async function repairOldSmsEntries(): Promise<number> {
   const byKey = new Map(messages.map((m) => [`${m.address}|${m.date}`, m]))
   let fixed = 0
   for (const r of live(v.records, 'expense')) {
-    if (r.source !== 'sms' || !r.smsHash || r.updatedAt - r.createdAt > 5000) continue
+    if (r.source !== 'sms' || !r.smsHash || editedByUser(r)) continue
     const m = byKey.get(r.smsHash.slice(0, r.smsHash.lastIndexOf('|')))
     if (!m) continue
     let e: SmsExpense | null
     try { e = parseSms({ ...m, body: String(m.body ?? '') }) } catch { continue }
     if (!e) { await useVault.getState().trash(r.id); fixed++; continue }
     if (e.title === r.title && e.kind === r.kind && e.amount === r.amount) continue
-    await useVault.getState().save({ ...r, title: e.title, kind: e.kind, amount: e.amount, category: e.category, smsHash: e.hash })
+    const now = Date.now()
+    await useVault.getState().save({ ...r, title: e.title, kind: e.kind, amount: e.amount, category: e.category, smsHash: e.hash, smsAt: now, updatedAt: now - 1 })
     fixed++
   }
   await useVault.getState().updateSettings({ smsRepaired: REPAIR })

@@ -71,7 +71,7 @@ test('entries an older parser saved are corrected once from the inbox; edited on
   expect(await scanSms()).toEqual({ added: 0, fixed: 2 })
   expect(trashed).toEqual(['a'])
   expect(saved).toMatchObject([{ id: 'b', title: 'RAMESH KUMAR', amount: 45, kind: 'spent' }])
-  expect(settings.smsRepaired).toBe(2)
+  expect(settings.smsRepaired).toBe(3)
   saved.length = 0; trashed.length = 0
   expect(await scanSms()).toEqual({ added: 0, fixed: 0 })
 })
@@ -88,4 +88,20 @@ test('a last-read time stuck in the future heals, and today\'s payments are adde
   records.x = { id: 'x', type: 'expense', smsHash: `JK-CANBNK-S|${today}|45`, deletedAt: 1 }
   records.y = { id: 'y', type: 'expense', smsHash: `JK-CANBNK-S|${wrongDate}|99` }
   expect(await importSms()).toBe(0)
+})
+
+test('entries the first correction saved are corrected again; the user\'s own edits stay', async () => {
+  settings.smsLastRead = Date.now()
+  settings.smsRepaired = 2
+  const at = Date.now() - 864e5
+  const limit = { id: '20', address: 'AX-SSFBNK-S', body: 'Dear Customer, You can initiate your first transaction with max limit of Rs.5000 After the freeze period of 24 hours,', date: at }
+  const promo = { id: '21', address: 'AD-MOBIKW-P', body: "DON'T LET THIS CASHBACK GO! Get up to Rs.100 Cashback on your next UPI transaction.", date: at + 1 }
+  inbox.push(limit, promo)
+  // Saved by the first correction this evening: later than created, no mark of its own.
+  records.l = { id: 'l', type: 'expense', title: 'SSFBNK', amount: 5000, kind: 'spent', source: 'sms', smsHash: `AX-SSFBNK-S|${at}|5000`, createdAt: 1000, updatedAt: Date.now() - 60_000 }
+  records.p = { id: 'p', type: 'expense', title: 'Rs.100 Cashback', amount: 100, kind: 'spent', source: 'sms', smsHash: `AD-MOBIKW-P|${at + 1}|100`, createdAt: 1000, updatedAt: Date.now() - 60_000, smsAt: Date.now() - 60_000 }
+  // Edited by the user after Ember wrote it.
+  records.u = { id: 'u', type: 'expense', title: 'Rent', amount: 5000, kind: 'spent', source: 'sms', smsHash: `AX-SSFBNK-S|${at}|5000`, createdAt: 1000, updatedAt: Date.now(), smsAt: Date.now() - 3600_000 }
+  expect(await scanSms()).toEqual({ added: 0, fixed: 2 })
+  expect(trashed.sort()).toEqual(['l', 'p'])
 })
