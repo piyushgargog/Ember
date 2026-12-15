@@ -362,3 +362,18 @@ test('a correction never also adds a copy of the record', async () => {
   expect(r.proposals).toEqual([])
   expect(r.agentPlan?.changes[0]).toMatchObject({ patch: { amount: 150 } })
 })
+
+test('wrongly closed brackets from a small model are mended', async () => {
+  const { balanceBrackets } = await import('./agent')
+  expect(parseAgentTurn('```json { "add":[], "change":[{"do":"set","ref":"r1","field":"category","value":"Snacks"} }, "run":[], "reply":"ok" } ```')?.change).toEqual([{ do: 'set', ref: 'r1', field: 'category', value: 'Snacks' }])
+  expect(parseAgentTurn('{ "reply":"ok","add":[],"change":[{"do":"pin","ref":"r1","field":"note"}]} }')?.change).toEqual([{ do: 'set', ref: 'r1', field: 'pinned', value: 'true' }])
+  expect(parseAgentTurn('{ "reply":"x","setting":[{"key":"monthlyBudget","value":"15000"},{"run":["open_money"]],"add":[],"change":[]} }')).toMatchObject({ setting: [{ key: 'monthlyBudget', value: '15000' }], run: ['open_money'] })
+  expect(parseAgentTurn('{ "reply":"x","setting":[{"key":"monthlyBudget","value":"15000"},{"run":["open_money"]} }')).toMatchObject({ run: ['open_money'] })
+  expect(balanceBrackets('{"reply":"a ] } [ text"}')).toBe('{"reply":"a ] } [ text"}')
+})
+
+test('"reminder band" put on repeat still turns the reminder off', async () => {
+  replies({ reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'repeat', value: 'off' }] })
+  const r = await ask('gym ka reminder band kar do', records)
+  expect(r.agentPlan?.changes[0]).toMatchObject({ patch: { remind: false } })
+})

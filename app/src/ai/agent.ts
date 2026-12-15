@@ -87,11 +87,38 @@ const str = (v: unknown, max: number) => typeof v === 'string' && v.trim().lengt
 const only = (o: object, keys: string[]) => Object.keys(o).every((k) => keys.includes(k))
 
 /** Strict reading of one model turn; anything unexpected makes it invalid instead of half-applied. */
+/** Mends brackets only (never text inside strings): a wrong closer becomes the right one, a stray one is dropped, open ones are closed. */
+export function balanceBrackets(s: string): string {
+  let out = '', inStr = false, esc = false
+  const stack: string[] = []
+  for (const ch of s) {
+    if (inStr) { out += ch; if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue }
+    if (ch === '"') { inStr = true; out += ch; continue }
+    if (ch === '{' || ch === '[') { stack.push(ch); out += ch; continue }
+    if (ch === '}' || ch === ']') {
+      if (!stack.length) continue
+      const want = stack[stack.length - 1] === '{' ? '}' : ']'
+      // "[{…} }": a '}' where the list should close is that list's ']'.
+      if (ch !== want && ch === '}' && want === ']') { stack.pop(); out += ']'; if (!stack.length) break; continue }
+      // "{"run":[…]]": a ']' where the object should close: close the object, then the list.
+      if (ch !== want) { stack.pop(); out += '}'; if (stack[stack.length - 1] === '[') { stack.pop(); out += ']' } if (!stack.length) break; continue }
+      stack.pop(); out += ch
+      if (!stack.length) break
+      continue
+    }
+    out += ch
+  }
+  return out + stack.reverse().map((c) => c === '{' ? '}' : ']').join('')
+}
+
 export function parseAgentTurn(out: string): AgentTurn | null {
   const start = out.indexOf('{'), end = out.lastIndexOf('}')
   if (start < 0 || end <= start) return null
   let j: unknown
-  try { j = JSON.parse(out.slice(start, end + 1)) } catch { return null }
+  try { j = JSON.parse(out.slice(start, end + 1)) } catch {
+    // A small model sometimes closes a bracket with the wrong one or adds a stray one: balance them and try once more.
+    try { j = JSON.parse(balanceBrackets(out.slice(start))) } catch { return null }
+  }
   if (!j || typeof j !== 'object' || Array.isArray(j)) return null
   const o = j as Record<string, unknown>
   if (o.look !== undefined) {
@@ -281,6 +308,8 @@ export function planChanges(steps: Step[], refs: Refs, input: string, now = new 
           if (/^(?:remind|active|pinned|pin|reminder)$/i.test(step.field!) && off !== on) step = { ...step, value: off ? 'false' : 'true' }
           else { skip(`${step.field} ki nayi value nahi mili`); continue }
         }
+        // "reminder band kar do" said to the wrong field ("repeat": "off") still means the reminder.
+        if (/^repeat$/i.test(step.field!) && /^(?:off|band|no|false|nahi)$/i.test(step.value!.trim()) && /\breminder\b/i.test(input) && record.type === 'task') step = { ...step, field: 'remind', value: 'false' }
         const out = setField(record, step.field!, step.value!, now)
         if (typeof out === 'string') { skip(out); continue }
         // Text already written is added to, never wiped, unless the user said to replace it.
