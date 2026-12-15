@@ -26,6 +26,7 @@ Optional: **Settings → Offline AI** downloads Gemma (about 2.6 GB) once, from 
 | It stores | It never gets |
 | --- | --- |
 | Sealed sync files (random names, padded sizes), the times they change, the device names you type, and a hash of each device's token | Your password, Secret Key, passkey, Recovery Code, vault key, or any record in readable form |
+| Only if you connect Google (below): your OAuth client and its secret, Google's refresh token, each phone's push address, and which Drive file holds which sealed file | Reminder contents (they arrive already sealed) |
 
 Cloudflare runs the server, so Cloudflare can see the same things plus IP addresses, as any host would. Someone who learns your setup code can connect a device and delete or replace sealed files; they still cannot read them, and a replaced file fails its authentication check. Ten wrong setup codes lock pairing for 15 minutes.
 
@@ -35,7 +36,7 @@ Cloudflare runs the server, so Cloudflare can see the same things plus IP addres
 - **Limits:** the free Cloudflare plan allows 100,000 requests a day and 5 GB of storage, far more than one person needs. Ember keeps the server at 900 MB at most.
 - **Updates:** the web app version is pinned in `web.json` in your copy of the repository, with its SHA-256. To update, copy the newer `server/web.json` from this repository into yours; Cloudflare redeploys by itself.
 - **Delete everything:** delete the `ember` Worker in Cloudflare and the repository in GitHub. Your devices keep their own copies.
-- **Your own domain:** in Cloudflare, add a custom domain to the Worker. Passkeys are bound to the address you used when creating the vault, so pick the address before you create the vault, or move the vault with a backup file (below).
+- **Your own domain:** in Cloudflare, add a custom domain to the Worker. Passkeys are bound to the address you used when creating the vault, so pick the address before you create the vault. If you change it later, connect the phone to the new address and use **Settings → Your Ember server → Move passkey**; each computer then unlocks once with the Recovery Code and adds a new passkey in **Settings**. You can also move the vault with a backup file (below).
 - **Your own APK:** add it to `ANDROID_APPS` in `wrangler.jsonc` as `your.package=AA:BB:…` (your signing certificate's SHA-256), separated from the existing entry by `;`.
 
 ### Phone alerts and Google Calendar (optional, about 15 minutes)
