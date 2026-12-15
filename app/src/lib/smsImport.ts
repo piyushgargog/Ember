@@ -17,8 +17,9 @@ export async function importSms(): Promise<number> {
   const { messages } = await Sms.inbox({ since, limit: 500 })
   const seen = new Set(live(v.records, 'expense').map((e) => e.smsHash).filter(Boolean))
   let added = 0, newest = since
-  const unread: SmsMsg[] = [...(v.settings.smsUnread ?? [])]
-  for (const m of messages) {
+  // Messages an older parser couldn't read wait in "unread": try them again with today's parser.
+  const unread: SmsMsg[] = []
+  for (const m of [...(v.settings.smsUnread ?? []), ...messages]) {
     newest = Math.max(newest, m.date)
     const e = parseSms(m)
     if (!e && looksLikeMoney(m.body) && !unread.some((u) => u.id === m.id)) unread.push(m)
