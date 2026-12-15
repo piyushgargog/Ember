@@ -13,7 +13,7 @@ import { startWebReminderLoop, rescheduleNative, flushPending, setReplyHandler }
 import { applyPendingRestore, maybeDailyPhoneBackup, maybeWeeklyBackup } from './sync/backup'
 import { getMeta } from './db/db'
 import { startDriveSync } from './sync/autoSync'
-import { scanSms, smsAutoOn } from './lib/smsImport'
+import { gemmaSmsPass, scanSms, smsAutoOn } from './lib/smsImport'
 import { listen } from './ai/voice'
 
 type Tab = 'today' | 'tasks' | 'money' | 'vault' | 'more'
@@ -57,6 +57,12 @@ async function readNewSms() {
   lastSmsRead = Date.now()
   if (!(await smsAutoOn(await getMeta<boolean>('smsAuto')))) return
   await scanSms().catch(() => null)
+  // Then Gemma, on its own: SMS the parser couldn't read, and a few older entries checked against their SMS.
+  const r = await gemmaSmsPass().catch(() => null)
+  if (r && (r.added || r.fixed)) {
+    const parts = [r.added && `${r.added} naye kharche`, r.fixed && `${r.fixed} entries theek ki`].filter(Boolean)
+    toast(`Gemma ne SMS padhe: ${parts.join(', ')}`, false, { label: 'Undo', run: () => { void r.undo().then(() => toast('Pehle jaisa kar diya')) } })
+  }
 }
 
 /** Prompt for the on-device brief without passing its contents to the OS. */

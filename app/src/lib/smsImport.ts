@@ -1,10 +1,11 @@
 // Reads bank SMS through the native SmsPlugin.kt (Android only) and adds expenses.
 import { registerPlugin } from '@capacitor/core'
 import { isPromotional, looksLikeMoney, parseSms, type SmsExpense, type SmsMsg } from './sms'
-import { llm } from '../ai/engine'
+import { llm, modelOnDevice } from '../ai/engine'
 import { guessCategory } from './parse'
 import { useVault, live } from '../store/vault'
 import { blank } from './blank'
+import type { AnyRecord } from '../types'
 
 interface SmsPlugin { checkPermissions(): Promise<{ sms: string }>; requestPermission(): Promise<{ granted: boolean }>; inbox(o: { since: number; limit: number }): Promise<{ messages: SmsMsg[] }> }
 const Sms = registerPlugin<SmsPlugin>('Sms')
@@ -108,10 +109,12 @@ export async function askGemmaAboutSms(): Promise<{ msg: SmsMsg; e: SmsExpense |
   return out
 }
 
-export async function saveSmsExpense(e: SmsExpense) {
+export async function saveSmsExpense(e: SmsExpense): Promise<string | undefined> {
   const v = useVault.getState()
-  if (!live(v.records, 'expense').some((x) => x.smsHash === e.hash))
-    await v.save(blank('expense', { title: e.title, amount: e.amount, kind: e.kind, category: e.category, at: e.at, source: 'sms', smsHash: e.hash }))
+  if (live(v.records, 'expense').some((x) => x.smsHash === e.hash)) return
+  const rec = blank('expense', { title: e.title, amount: e.amount, kind: e.kind, category: e.category, at: e.at, source: 'sms', smsHash: e.hash, smsAt: Date.now() })
+  await v.save(rec)
+  return rec.id
 }
 export async function dismissUnreadSms(ids: string[]) {
   const v = useVault.getState()
@@ -132,4 +135,93 @@ export async function scanSms(): Promise<{ added: number; fixed: number }> {
 /** Auto-read is on unless the user turned it off; before they ever chose, it follows the SMS permission. */
 export async function smsAutoOn(stored: boolean | undefined) {
   return stored ?? (await smsAllowed())
+}
+
+const DECIDE_SYSTEM = `You read one Indian bank or UPI SMS and decide what really happened to the user's money. Reply with ONLY JSON: {"payment": true or false, "amount": number, "kind": "spent" or "income", "merchant": string}.
+"payment" is true only when money actually left or reached the user's account or card. It is false for OTPs, ads and offers, cashback promises, reminders, bills due, scheduled or failed payments, balance or limit messages, and cards being activated.
+"merchant" is the shop or person paid (or who paid), never the bank, an account number or a phone number. Use "" when the SMS names nobody.`
+
+interface Decision { payment: boolean; amount: number; kind: 'spent' | 'income'; merchant: string }
+
+/** Gemma's answer, kept only if the amount really is written in the SMS: the model may decide, never invent money. */
+export function readDecision(text: string | null, body: string): Decision | null {
+  if (!text) return null
+  try {
+    const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
+    if (typeof j.payment !== 'boolean') return null
+    if (!j.payment) return { payment: false, amount: 0, kind: 'spent', merchant: '' }
+    const amount = Number(j.amount)
+    const written = body.replace(/,/g, '').match(/\d+(?:\.\d+)?/g)?.map(Number) ?? []
+    if (!(amount > 0) || !written.includes(amount)) return null
+    const merchant = typeof j.merchant === 'string' ? j.merchant.trim().slice(0, 60) : ''
+    return { payment: true, amount, kind: j.kind === 'income' ? 'income' : 'spent', merchant: /\d{5,}|bank\b/i.test(merchant) ? '' : merchant }
+  } catch { return null }
+}
+
+class ModelNotReady extends Error {}
+const decide = async (m: SmsMsg) => {
+  const text = await llm(DECIDE_SYSTEM, `Sender: ${m.address}\nSMS: ${m.body}`, 128)
+  if (text === null) throw new ModelNotReady()
+  return readDecision(text, m.body)
+}
+
+/**
+ * Gemma's own pass while Ember is open: it reads the bank SMS the parser could not (and saves the
+ * payments itself), then checks entries made from SMS against their SMS and fixes or trashes wrong
+ * ones. A few at a time, so the phone stays quick. Entries the user edited are never touched.
+ */
+export interface GemmaSmsResult { added: number; fixed: number; undo: () => Promise<void> }
+export async function gemmaSmsPass(limit = 6): Promise<GemmaSmsResult> {
+  // Only Gemma's own changes are undone, never something the user did meanwhile.
+  const before = new Map<string, AnyRecord | undefined>()
+  const result: GemmaSmsResult = { added: 0, fixed: 0, undo: async () => {
+    const v = useVault.getState()
+    for (const [id, old] of before) { if (old) await v.save(old); else if (v.records[id]) await v.trash(id) }
+  } }
+  if (!(await modelOnDevice())) return result
+  try { await pass(limit, before, result) } catch (e) { if (!(e instanceof ModelNotReady)) throw e }
+  return result
+}
+
+async function pass(limit: number, before: Map<string, AnyRecord | undefined>, result: GemmaSmsResult) {
+  let left = limit
+  const unread = [...(useVault.getState().settings.smsUnread ?? [])]
+  for (const m of unread.slice(0, left)) {
+    const d = await decide(m)
+    left--
+    if (d?.payment) {
+      const title = d.merchant || m.address.replace(/^[A-Z]{2}-/, '').replace(/-[A-Z]$/, '')
+      const id = await saveSmsExpense({ amount: d.amount, kind: d.kind, title, category: d.kind === 'income' ? 'Income' : guessCategory(title), at: m.date, hash: `${m.address}|${m.date}|${d.amount}` })
+      if (id) { before.set(id, undefined); result.added++ }
+    }
+    // Decided either way (or unreadable even for Gemma): it leaves the waiting list.
+    await dismissUnreadSms([m.id])
+  }
+  if (left <= 0) return
+  const v = useVault.getState()
+  const checked = new Set(v.settings.smsAiChecked ?? [])
+  const todo = live(v.records, 'expense').filter((r) => r.source === 'sms' && r.smsHash && !checked.has(r.smsHash) && !editedByUser(r)).sort((a, b) => b.at - a.at)
+  if (!todo.length) return
+  const { messages } = await Sms.inbox({ since: Date.now() - 60 * 864e5, limit: 3000 })
+  const byKey = new Map(messages.map((m) => [`${m.address}|${m.date}`, m]))
+  for (const r of todo) {
+    if (left <= 0) break
+    const m = byKey.get(r.smsHash!.slice(0, r.smsHash!.lastIndexOf('|')))
+    checked.add(r.smsHash!)
+    if (!m) continue
+    left--
+    const d = await decide({ ...m, body: String(m.body ?? '') })
+    if (!d) continue
+    const current = useVault.getState().records[r.id] as typeof r | undefined
+    if (!current || current.deletedAt || editedByUser(current)) continue
+    if (!before.has(r.id)) before.set(r.id, current)
+    if (!d.payment) { await useVault.getState().trash(r.id); result.fixed++; continue }
+    const title = d.merchant || current.title
+    if (d.amount === current.amount && d.kind === current.kind && title === current.title) continue
+    const now = Date.now()
+    await useVault.getState().save({ ...current, amount: d.amount, kind: d.kind, title, category: d.kind === 'income' ? 'Income' : guessCategory(title), smsHash: `${m.address}|${m.date}|${d.amount}`, smsAt: now, updatedAt: now - 1 })
+    checked.add(`${m.address}|${m.date}|${d.amount}`)
+    result.fixed++
+  }
+  await useVault.getState().updateSettings({ smsAiChecked: [...checked].slice(-1500) })
 }

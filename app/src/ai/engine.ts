@@ -47,7 +47,21 @@ export async function ensureLoaded(): Promise<boolean> {
   return loading
 }
 
-export async function llm(system: string, prompt: string, maxTokens = 512, tools = false): Promise<string | null> {
+// One answer at a time: Gemma reading SMS in the background must not collide with the assistant.
+let queue: Promise<unknown> = Promise.resolve()
+export function llm(system: string, prompt: string, maxTokens = 512, tools = false): Promise<string | null> {
+  const run = queue.then(() => generate(system, prompt, maxTokens, tools))
+  queue = run.catch(() => null)
+  return run
+}
+
+/** True when a Gemma model is on this device (it may not be loaded yet). */
+export async function modelOnDevice(): Promise<boolean> {
+  if (!isNative()) return false
+  try { return (await Gemma.status()).available } catch { return false }
+}
+
+async function generate(system: string, prompt: string, maxTokens: number, tools: boolean): Promise<string | null> {
   if (!(await ensureLoaded())) return null
   // Record text, shared text and SMS can contain the model's own turn markers; remove them so data can never open a new "system" turn.
   system = stripTurnMarkers(system); prompt = stripTurnMarkers(prompt)

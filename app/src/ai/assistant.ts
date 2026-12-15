@@ -121,7 +121,9 @@ const noAction = (usedModel: boolean): AssistantReply => ({
 
 function actionReply(recordPlan: RecordActionPlan, usedModel: boolean): AssistantReply {
   const text = !recordPlan.total ? 'Koi matching record nahi mila.'
-    : recordPlan.action.operation === 'find' ? `${recordPlan.total} matching records mile.` : 'Record aur change check karo.'
+    : recordPlan.action.operation === 'find' ? `${recordPlan.total} matching records mile.`
+    : recordPlan.matches.length > 1 ? 'Ek se zyada mile. Kaunsa?'
+    : recordPlan.action.operation === 'trash' ? 'Trash mein daalne se pehle confirm karo.' : 'Ho gaya.'
   return { text, proposals: [], recordPlan, usedModel }
 }
 
@@ -155,7 +157,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   }
   const plan = isQ ? undefined : planTaskChange(input, records, now)
   if (typeof plan === 'string') return { text: plan, proposals: [], usedModel: false }
-  if (plan) return { text: plan.choices.length > 1 ? 'Ek se zyada tasks mile. Sahi task choose karo.' : 'Change check karke confirm karo.', proposals: [], usedModel: false, taskPlan: plan }
+  if (plan) return { text: plan.choices.length > 1 ? 'Ek se zyada tasks mile. Sahi task choose karo.' : 'Ho gaya.', proposals: [], usedModel: false, taskPlan: plan }
   const note = explicitNote(input)
   if (note) return { text: 'Note ka preview ready hai.', proposals: [note], usedModel: false }
   const explicitAction = directRecordAction(input.trim())
@@ -215,7 +217,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       }
       // Never let a "done!" stand when nothing was actually proposed.
       if (changeRequested && !agentPlan && !proposals.length) return noAction(true)
-      return { text: (turn.reply || (agentPlan ? 'Ye changes confirm karo.' : 'Ho gaya.')) + skipped, proposals, usedModel: true, agentPlan }
+      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? `${turn.reply ? `${turn.reply} ` : ''}Delete se pehle confirm karo.` : turn.reply || 'Ho gaya.') + skipped, proposals, usedModel: true, agentPlan }
     }
     if (lastLook) return { text: `Ye mila:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
   } catch (e) { console.warn('LLM failed, using rules', e) }

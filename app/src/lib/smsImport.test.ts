@@ -5,7 +5,8 @@ vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true },
   registerPlugin: () => ({ checkPermissions: async () => ({ sms: 'granted' }), requestPermission: async () => ({ granted: true }), inbox: async ({ since }: { since: number }) => ({ messages: inbox.filter((m) => m.date > since) }) }),
 }))
-vi.mock('../ai/engine', () => ({ llm: vi.fn(async () => null) }))
+const answers: (string | null)[] = []
+vi.mock('../ai/engine', () => ({ llm: vi.fn(async () => answers.shift() ?? null), modelOnDevice: async () => true }))
 const saved: { title: string; amount: number; kind: string }[] = []
 const records: Record<string, Record<string, unknown>> = {}
 const trashed: string[] = []
@@ -20,10 +21,10 @@ vi.mock('../store/vault', () => ({
     updateSettings: async (p: Record<string, unknown>) => { Object.assign(settings, p) },
   }) },
 }))
-const { importSms, scanSms } = await import('./smsImport')
+const { importSms, scanSms, gemmaSmsPass, readDecision } = await import('./smsImport')
 
 beforeEach(() => {
-  inbox.length = 0; saved.length = 0; trashed.length = 0
+  inbox.length = 0; saved.length = 0; trashed.length = 0; answers.length = 0
   for (const k of Object.keys(settings)) delete settings[k]
   for (const k of Object.keys(records)) delete records[k]
 })
@@ -104,4 +105,42 @@ test('entries the first correction saved are corrected again; the user\'s own ed
   records.u = { id: 'u', type: 'expense', title: 'Rent', amount: 5000, kind: 'spent', source: 'sms', smsHash: `AX-SSFBNK-S|${at}|5000`, createdAt: 1000, updatedAt: Date.now(), smsAt: Date.now() - 3600_000 }
   expect(await scanSms()).toEqual({ added: 0, fixed: 2 })
   expect(trashed.sort()).toEqual(['l', 'p'])
+})
+
+test('Gemma decides, but an amount that is not written in the SMS is never taken', () => {
+  const body = 'Paid Rs 1,250.50 to CHAI POINT'
+  expect(readDecision('{"payment":true,"amount":1250.5,"kind":"spent","merchant":"Chai Point"}', body)).toMatchObject({ amount: 1250.5, merchant: 'Chai Point' })
+  expect(readDecision('{"payment":true,"amount":9999,"kind":"spent","merchant":"x"}', body)).toBeNull()
+  expect(readDecision('{"payment":false}', body)).toMatchObject({ payment: false })
+  expect(readDecision('sorry', body)).toBeNull()
+  expect(readDecision('{"payment":true,"amount":1250.5,"kind":"spent","merchant":"9876543210"}', body)?.merchant).toBe('')
+})
+
+test('Gemma reads what the parser could not, fixes older entries itself, leaves edited ones, and Undo restores all', async () => {
+  settings.smsRepaired = 3
+  const at = Date.now() - 864e5
+  settings.smsUnread = [{ id: '30', address: 'JK-ODDBNK-S', body: 'Amt Rs 75 gone to MOMO STALL via upi', date: at }]
+  inbox.push({ id: '31', address: 'AD-SHOPXX-S', body: 'Get Rs 100 back on your next order', date: at + 1 })
+  inbox.push({ id: '32', address: 'JK-CANBNK-S', body: 'Acct debited INR 40 for TEA', date: at + 2 })
+  records.ad = { id: 'ad', type: 'expense', title: 'SHOPXX', amount: 100, kind: 'spent', source: 'sms', smsHash: `AD-SHOPXX-S|${at + 1}|100`, createdAt: 1000, updatedAt: 1000, at: at + 1 }
+  records.mine = { id: 'mine', type: 'expense', title: 'My tea', amount: 40, kind: 'spent', source: 'sms', smsHash: `JK-CANBNK-S|${at + 2}|40`, createdAt: 1000, updatedAt: Date.now(), smsAt: 2000, at: at + 2 }
+  answers.push('{"payment":true,"amount":75,"kind":"spent","merchant":"Momo Stall"}', '{"payment":false}')
+  const r = await gemmaSmsPass()
+  expect(r).toMatchObject({ added: 1, fixed: 1 })
+  expect(saved.map((e) => [e.title, e.amount])).toEqual([['Momo Stall', 75]])
+  expect(trashed).toEqual(['ad'])
+  expect(settings.smsUnread).toEqual([])
+  expect(answers).toEqual([]) // the edited entry was not even shown to Gemma
+  const momo = saved[0] as unknown as { id: string }
+  records[momo.id] = { ...momo }
+  saved.length = 0
+  await r.undo()
+  expect(saved).toMatchObject([{ id: 'ad', title: 'SHOPXX' }])
+  expect(trashed).toEqual(['ad', momo.id])
+})
+
+test('when Gemma cannot load, nothing is dismissed or changed', async () => {
+  settings.smsUnread = [{ id: '40', address: 'JK-ODDBNK-S', body: 'Amt Rs 75 gone to MOMO STALL', date: 1 }]
+  expect(await gemmaSmsPass()).toMatchObject({ added: 0, fixed: 0 })
+  expect((settings.smsUnread as unknown[]).length).toBe(1)
 })

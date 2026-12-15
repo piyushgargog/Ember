@@ -26,6 +26,7 @@ export interface Settings {
   smsUnread?: { id: string; address: string; body: string; date: number }[] // bank SMS our parsers couldn't read
   smsScan?: { at: number; read?: number; added?: number; skipped?: number; error?: string } // the last SMS check, shown in Settings
   smsRepaired?: number // version of the one-time fix of entries an older parser saved
+  smsAiChecked?: string[] // SMS entries Gemma has already checked against their SMS (their smsHash)
 }
 const DEFAULT_SETTINGS: Settings = { morningTime: '08:00', nightTime: '21:30' }
 

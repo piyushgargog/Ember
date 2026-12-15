@@ -10,11 +10,14 @@ import { ALL_DAY, DAY_WINDOW, everyLabel, type Every } from '../lib/every'
 import { applyRepayment, type RepayPlan } from '../lib/udhaar'
 import { applyPlan, type AgentPlan } from '../ai/agent'
 import { blank, Editor } from '../components/Editor'
+import { withUndo } from '../lib/undo'
 import { Btn, Card, cx, toast, toastErr } from '../components/ui'
 import type { AnyRecord } from '../types'
 import { TYPE_LABEL } from '../types'
 
-interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; usedModel?: boolean; savedIdx?: number[]; savedIds?: Record<number, string>; undone?: number[] }
+interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; usedModel?: boolean; savedIdx?: number[]; savedIds?: Record<number, string>; undone?: number[]
+  /** Changes Ember made by itself for this reply, with one Undo for all of them. */
+  done?: { labels: string[]; undo: () => Promise<void>; undone?: boolean } }
 
 /** `initial` is sent at once (voice, notification reply); `draft` is only placed in the box for review (shared text). */
 export default function Assistant(props: { initial?: string; draft?: string }) {
@@ -51,7 +54,38 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
         savedIds[pi] = rec.id
       }
       const ids = Object.values(savedIds)
-      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan, usedModel: r.usedModel, savedIdx: Object.keys(savedIds).map(Number), savedIds, undone: [] }])
+      // Changes to existing records are made at once, with Undo. Only moving things to Trash waits for a yes.
+      const rest = { taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan }
+      const acts: (() => Promise<unknown>)[] = [], labels: string[] = []
+      if (r.taskPlan?.choices.length === 1) {
+        const { choices: [task], change } = r.taskPlan
+        acts.push(() => applyTaskChange(task, change)); rest.taskPlan = undefined
+        labels.push(change.kind === 'reschedule' ? `${task.title} → ${fmtWhen(change.due)}` : `${task.title}: done`)
+      }
+      if (r.recordPlan?.matches.length === 1 && (r.recordPlan.action.operation === 'rename' || r.recordPlan.action.operation === 'append_note')) {
+        const { matches: [record], action } = r.recordPlan
+        acts.push(() => applyRecordAction(record, action)); rest.recordPlan = undefined
+        labels.push(action.operation === 'rename' ? `${recordName(record)} → ${action.value}` : `${recordName(record)}: note mein joda`)
+      }
+      if (r.repayPlan) {
+        const plan = r.repayPlan
+        acts.push(() => saveRepay(plan)); rest.repayPlan = undefined
+        labels.push(`${plan.kind === 'lent' ? `${plan.person} → tum` : `Tum → ${plan.person}`}: ₹${plan.amount}`)
+      }
+      if (r.agentPlan) {
+        const safe = r.agentPlan.changes.filter((c) => c.step.do !== 'trash')
+        const trash = r.agentPlan.changes.filter((c) => c.step.do === 'trash')
+        if (safe.length) { acts.push(() => applyPlan(safe)); labels.push(...safe.map((c) => c.label)) }
+        rest.agentPlan = trash.length ? { ...r.agentPlan, changes: trash } : undefined
+      }
+      let done: Msg['done']
+      if (acts.length) {
+        try {
+          done = { labels, undo: await withUndo(async () => { for (const act of acts) await act() }) }
+          toast(labels.length === 1 ? 'Ho gaya' : `${labels.length} badlaav ho gaye`, false, { label: 'Undo', run: () => { void undoDone(done!) } })
+        } catch (e) { toastErr(e); Object.assign(rest, { taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan }) }
+      }
+      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, ...rest, done, usedModel: r.usedModel, savedIdx: Object.keys(savedIds).map(Number), savedIds, undone: [] }])
       if (ids.length) toast(ids.length === 1 ? `${TYPE_LABEL[r.proposals[Number(Object.keys(savedIds)[0])].type]} saved` : `${ids.length} saved`, false, {
         label: 'Undo', run: () => { void Promise.all(ids.map((id) => useVault.getState().trash(id))).then(() => toast('Hata diya')) },
       })
@@ -97,12 +131,17 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
       if (!controller.signal.aborted) setVoiceStage(null)
     }
   }
+  const undoDone = async (d: NonNullable<Msg['done']>) => {
+    if (d.undone) return
+    d.undone = true
+    try { await d.undo(); setMsgs((m) => [...m]); toast('Pehle jaisa kar diya') } catch (e) { d.undone = false; toastErr(e) }
+  }
   const openSaved = (id: string) => { const rec = useVault.getState().records[id]; if (rec) { setEditExisting(true); setEdit(rec) } }
 
   return <div class="flex h-full flex-col">
     <div class="flex-1 space-y-3 overflow-y-auto pb-3">
       <Show when={!msgs().length}><div class="mx-auto grid max-w-sm gap-3 py-8">
-        <div><div class="font-display text-2xl font-bold">Aaj kya karna hai?</div><p class="mt-1 text-sm text-neutral-400">Task, kharcha, note ya sawaal, kuch bhi likho ya bolo. Naya cheez turant save hoti hai (Undo milta hai); kuch badalna ho to Ember pehle poochhega.</p></div>
+        <div><div class="font-display text-2xl font-bold">Aaj kya karna hai?</div><p class="mt-1 text-sm text-neutral-400">Task, kharcha, note ya sawaal, kuch bhi likho ya bolo. Ember khud kar deta hai: naya save, badlaav, done, sab turant (Undo milta hai). Sirf delete se pehle poochhta hai.</p></div>
         <div class="flex flex-wrap gap-2">
           <Index each={['Naya note', 'Notes dhoondo', 'Record edit karo', 'Task reschedule']}>{(label, index) => <Btn variant="soft" onClick={() => setText(['Note: ', 'Find ', 'Edit ', 'Move '][index])}>{label()}</Btn>}</Index>
         </div>
@@ -111,6 +150,11 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
         <div class={cx('max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm', m().role === 'user' ? 'bg-orange-400 text-neutral-950' : 'border border-neutral-800 bg-neutral-950')}>
           {m().text}
           <Show when={m().role === 'assistant'}><div class="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m().usedModel ? <><Cpu size={10} />Gemma · offline</> : <><Sparkles size={10} />offline rules</>}</div></Show>
+          <Show when={m().done}>{(d) => <Card class="mt-2 border-orange-400/30 bg-neutral-900">
+            <ul class="space-y-1 text-sm"><For each={d().labels}>{(label) => <li>{label}</li>}</For></ul>
+            {d().undone ? <div class="mt-2 text-sm text-neutral-500">Pehle jaisa kar diya</div>
+              : <div class="mt-2 flex items-center gap-2"><span class="flex-1 text-sm font-medium text-sage">✓ Ho gaya</span><Btn variant="ghost" class="px-2.5 py-1" onClick={() => undoDone(d())}>Undo</Btn></div>}
+          </Card>}</Show>
           <Show when={m().taskPlan} keyed>{(plan) => <TaskChangeCard plan={plan} />}</Show>
           <Show when={m().repayPlan} keyed>{(plan) => <RepayCard plan={plan} />}</Show>
           <Show when={m().agentPlan} keyed>{(plan) => <AgentPlanCard plan={plan} />}</Show>
@@ -183,7 +227,12 @@ function RecordActionCard(props: { plan: RecordActionPlan; onEdit: (record: AnyR
   </Show>
 }
 
-/** Changes Gemma planned on existing records: nothing is written until the user confirms. */
+async function saveRepay(plan: RepayPlan) {
+  const current = plan.entries.map((x) => useVault.getState().records[x.id] as typeof x)
+  for (const x of applyRepayment(current, plan.amount)) await useVault.getState().save(x)
+}
+
+/** What is left of Gemma's plan after Ember made the rest: moving to Trash, which waits for a yes. */
 function AgentPlanCard(props: { plan: AgentPlan }) {
   const [state, setState] = createSignal<'ask' | 'done' | 'cancelled'>('ask')
   let busy = false
@@ -213,8 +262,7 @@ function RepayCard(props: { plan: RepayPlan }) {
     if (busy) return
     busy = true
     try {
-      const current = plan.entries.map((x) => useVault.getState().records[x.id] as typeof x)
-      for (const x of applyRepayment(current, plan.amount)) await useVault.getState().save(x)
+      await saveRepay(plan)
       setSaved(true); toast('Hisaab update ho gaya')
     } catch (e) { toastErr(e) } finally { busy = false }
   }
