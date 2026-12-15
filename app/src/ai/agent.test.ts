@@ -211,3 +211,19 @@ test('a medicine marked done is stopped', async () => {
   const r = await ask('vitamin d band kar do', withMed)
   expect(r.agentPlan?.changes).toMatchObject([{ record: { id: 'd3' }, patch: { active: false } }])
 })
+
+test('naming a kind ("mere notes") hands Gemma those records even when no name matches', async () => {
+  const withNotes = [...records, rec('note', { id: 'n1', title: 'Ember test', body: 'gemma check' }), rec('note', { id: 'n2', title: 'Groceries', body: 'atta, doodh' })]
+  replies({ reply: 'Do notes hain: Ember test aur Groceries.' })
+  await ask('mere notes padh ke batao unme kya kya hai', withNotes)
+  const prompt = vi.mocked(llm).mock.calls[0][1]
+  expect(prompt).toContain('Ember test')
+  expect(prompt).toContain('atta, doodh')
+  expect(prompt).not.toContain('4471') // secret notes still never shown
+})
+
+test('a question where Gemma only searched gets an answer from the records', async () => {
+  replies({ look: { kind: 'bill', when: 'week', query: 'zzz' } }, { look: { kind: 'bill', query: 'zzz' } }, { look: { kind: 'bill', query: 'zzz' } }, { look: { kind: 'bill', query: 'zzz' } })
+  const r = await ask('is hafte kaunse bills due hain?', [])
+  expect(r.text).toBe('Is hafte koi bill due nahi.')
+})

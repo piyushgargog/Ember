@@ -147,6 +147,10 @@ function recoverTimes(proposals: Proposal[], input: string, now: Date) {
     if (typeof due === 'number') { p.fields.due = due; p.fields.remind = true; p.summary = `Task — remind ${fmtWhen(due)}` }
   }
 }
+const KIND_WORDS: [RegExp, 'note' | 'bill' | 'task' | 'expense' | 'date' | 'med' | 'item'][] = [
+  [/\bnotes?\b/i, 'note'], [/\bbills?\b/i, 'bill'], [/\b(?:tasks?|todos?|kaam)\b/i, 'task'], [/\b(?:kharch\w*|expenses?)\b/i, 'expense'],
+  [/\b(?:birthdays?|anniversar\w*|dates?|expiry)\b/i, 'date'], [/\b(?:dawai|dawa|dawaiyan|medicines?|meds?|goli)\b/i, 'med'], [/\b(?:items?|saman|samaan|cheezein)\b/i, 'item'],
+]
 const UDHAAR_Q = /\b(?:udhaar|udhar|udhari|owe|owes|lena|dena|lene|dene)\b/i
 function udhaarAnswer(f: ReturnType<typeof facts>) {
   const a = f.lentOpen.map((e) => `• ${e.person} se lene hain ₹${e.amount}`), b = f.borrowedOpen.map((e) => `• ${e.person} ko dene hain ₹${e.amount}`)
@@ -215,9 +219,12 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   if (isQ && UDHAAR_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: udhaarAnswer(f), proposals: [], usedModel: false }
   const changeRequested = !isQ && (explicitRecordChange(input) || NOTE_APPEND.test(input) || editsExisting(input, records)) && !REMINDER_REQUEST.test(input)
   const refs = new Refs()
-  const shown = refs.show(hits.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault'), changeRequested)
+  // "mere notes padh ke batao": the kind is named but no record is, so search finds nothing. Show that kind up front.
+  const kindRows = KIND_WORDS.filter(([re]) => re.test(input)).flatMap(([, kind]) => lookUp(records, { kind, when: kind === 'task' || kind === 'bill' ? 'open' : undefined }, now.getTime(), 12))
+  const given = [...new Map([...hits, ...kindRows].map((r) => [r.id, r])).values()]
+  const shown = refs.show(given.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault' && !r.secret), changeRequested)
   const convo = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Ember'}: ${m.text}`).join('\n')
-  let prompt = `Today is ${now.toString().slice(0, 21)}.\nDATA:\n${factsText(f)}\n${hits.length ? 'Records matching the request:\n' + shown : ''}\n\n${convo ? 'Recent chat:\n' + convo + '\n\n' : ''}User: ${input}`
+  let prompt = `Today is ${now.toString().slice(0, 21)}.\nDATA:\n${factsText(f)}\n${given.length ? 'Records for this request:\n' + shown : ''}\n\n${convo ? 'Recent chat:\n' + convo + '\n\n' : ''}User: ${input}`
 
   try {
     let lastLook = '', retried = false
@@ -270,7 +277,9 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       if (!agentPlan && !proposals.length && !settings && !runs && !isQ && (changeRequested || turn.change?.length)) return skipped ? { ...noAction(true), text: `Kuch nahi badla.${skipped}` } : noAction(true)
       return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? 'Delete karna hai? Neeche confirm karo.' : turn.reply || 'Ho gaya.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
     }
-    if (lastLook) return { text: `Ye mila:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
+    // Gemma only kept looking: a question is answered from the records, never with raw search lines.
+    if (lastLook && isQ) return { text: lastLook === 'nothing found' ? ruleAnswer(input, given, f) : `Ye mila:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
+    if (lastLook) return { text: lastLook === 'nothing found' ? 'Kuch nahi mila.' : `Ye mila:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
   } catch (e) { console.warn('LLM failed, using rules', e) }
 
   // ---- Offline rules fallback (web, or model not downloaded) ----
