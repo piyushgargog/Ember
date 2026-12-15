@@ -123,6 +123,8 @@ Google's "Testing" mode limits sign-in to the test users you added and asks you 
 
 Drive's app folder belongs to one Google Cloud project, so devices sync only when they use the same project. The release APK syncs only through an Ember server; for Drive on the phone, build your own APK (below).
 
+**Server sync plus Drive backup.** You can use both. Once a build with your Google project is linked to your Ember server, sync goes through the server, and Drive keeps encrypted backups instead: about 20 seconds after each change, Ember updates that day's backup (`ember-backup-YYYY-MM-DD.json` in the same hidden folder) and keeps the newest 30 days. **Settings → Google Drive backup** shows the last backup, backs up on demand, and restores any day. A restore only adds items back; it never deletes anything.
+
 ### Reminder relay (optional)
 
 Ember schedules reminders on each device, so they ring without any relay. A relay only wakes the phone for reminders and changes made on another device while Ember is closed. Two choices:
