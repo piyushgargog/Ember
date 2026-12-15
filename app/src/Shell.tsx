@@ -15,6 +15,7 @@ import { getMeta } from './db/db'
 import { startDriveSync } from './sync/autoSync'
 import { gemmaSmsPass, scanSms, smsAutoOn } from './lib/smsImport'
 import { OPEN_EVENT } from './ai/appActions'
+import { proactivePass } from './ai/proactive'
 import { listen } from './ai/voice'
 
 type Tab = 'today' | 'tasks' | 'money' | 'vault' | 'more'
@@ -56,13 +57,23 @@ let lastSmsRead = 0
 async function readNewSms() {
   if (!Capacitor.isNativePlatform() || Date.now() - lastSmsRead < 60_000) return
   lastSmsRead = Date.now()
-  if (!(await smsAutoOn(await getMeta<boolean>('smsAuto')))) return
-  await scanSms().catch(() => null)
-  // Then Gemma, on its own: SMS the parser couldn't read, and a few older entries checked against their SMS.
-  const r = await gemmaSmsPass().catch(() => null)
-  if (r && (r.added || r.fixed)) {
-    const parts = [r.added && `${r.added} naye kharche`, r.fixed && `${r.fixed} entries theek ki`].filter(Boolean)
-    toast(`Gemma ne SMS padhe: ${parts.join(', ')}`, false, { label: 'Undo', run: () => { void r.undo().then(() => toast('Pehle jaisa kar diya')) } })
+  const said: string[] = [], undos: (() => Promise<void>)[] = []
+  if (await smsAutoOn(await getMeta<boolean>('smsAuto'))) {
+    await scanSms().catch(() => null)
+    // Then Gemma, on its own: SMS the parser couldn't read, and a few older entries checked against their SMS.
+    const r = await gemmaSmsPass().catch(() => null)
+    if (r && (r.added || r.fixed)) {
+      said.push(...[r.added && `${r.added} naye kharche`, r.fixed && `${r.fixed} entries theek ki`].filter((x): x is string => !!x))
+      undos.push(r.undo)
+    }
+  }
+  // Gemma looks around: bills the SMS show as paid, and once a day what is overdue.
+  const p = await proactivePass().catch(() => null)
+  if (p?.paid.length) { said.push(`paid mark kiya: ${p.paid.join(', ')}`); undos.push(p.undo) }
+  if (said.length) {
+    toast(`Gemma: ${said.join('; ')}`, false, { label: 'Undo', run: () => { void (async () => { for (const u of undos.reverse()) await u() })().then(() => toast('Pehle jaisa kar diya')) } })
+  } else if (p?.nudge) {
+    toast(p.nudge, false, { label: 'Dekho', run: () => window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: 'tasks' })) })
   }
 }
 

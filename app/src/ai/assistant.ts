@@ -194,12 +194,18 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   let prompt = `Today is ${now.toString().slice(0, 21)}.\nDATA:\n${factsText(f)}\n${hits.length ? 'Records matching the request:\n' + shown : ''}\n\n${convo ? 'Recent chat:\n' + convo + '\n\n' : ''}User: ${input}`
 
   try {
-    let lastLook = ''
+    let lastLook = '', retried = false
     // Gemma may look at records up to three times before it answers.
     for (let round = 0; round < 4; round++) {
       const out = await llm(AGENT_SYSTEM, prompt, 512, false)
       if (!out) break
       const turn = parseAgentTurn(out)
+      // A small model sometimes slips out of the format: tell it once and let it answer again.
+      if (!turn && !retried) {
+        retried = true; round--
+        prompt += `\n${out.slice(0, 300)}\nThat answer could not be read. Answer again with ONE JSON object exactly in the format above, nothing else.`
+        continue
+      }
       if (!turn) return legacyReply(out, input, isQ, changeRequested, original, records, now)
       if (turn.look) {
         if (round === 3) break

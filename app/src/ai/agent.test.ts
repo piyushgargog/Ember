@@ -90,6 +90,14 @@ test('a field that does not exist or a wrong value is skipped, not guessed', asy
   expect(r.text).toMatch(/amount samajh nahi aaya/)
 })
 
+test('an answer out of format is sent back once, and the second try is used', async () => {
+  vi.mocked(llm).mockResolvedValueOnce('Sure! I will mark gym done.')
+  replies({ look: { kind: 'task', query: 'gym' } }, { reply: 'ok', change: [{ do: 'complete', ref: 'r1' }] })
+  const r = await ask('gym wala task done kar do yaar', records)
+  expect(r.agentPlan?.changes.map((c) => c.record.id)).toEqual(['gym'])
+  expect(vi.mocked(llm).mock.calls[1][1]).toMatch(/could not be read/)
+})
+
 test('two fields of one record change together', async () => {
   replies({ look: { kind: 'bill', query: 'rent' } }, { reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'amount', value: '16000' }, { do: 'set', ref: 'r1', field: 'remindDaysBefore', value: '3' }] })
   const r = await ask('rent ka amount 16000 aur reminder 3 din pehle kar do', records)

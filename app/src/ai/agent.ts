@@ -42,6 +42,14 @@ User: gym wala task done kar do
 {"look":{"kind":"task","query":"gym"}}
 RESULT: r1 Task: Gym, due Mon, 14 Dec, 7:00 pm
 {"reply":"Gym done kar diya.","add":[],"change":[{"do":"complete","ref":"r1"}]}
+User: rent ka amount 16000 kar do aur 3 din pehle yaad dilana
+{"look":{"kind":"bill","query":"rent"}}
+RESULT: r1 bill: Rent
+{"reply":"Rent ab ₹16000, 3 din pehle yaad dilaunga.","change":[{"do":"set","ref":"r1","field":"amount","value":"16000"},{"do":"set","ref":"r1","field":"remindDaysBefore","value":"3"}]}
+User: mera budget 20000 kar do aur sms check karke money dikhao
+{"reply":"Budget ₹20000 kar diya, SMS padh raha hoon.","setting":[{"key":"monthlyBudget","value":"20000"}],"run":["sms_scan","open_money"]}
+User: backup le lo
+{"reply":"Backup bana raha hoon.","run":["backup"]}
 User: is hafte ke bill dikhao aur jo bhar diye unhe paid kar do
 {"look":{"kind":"bill","when":"week"}}`
 
