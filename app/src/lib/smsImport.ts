@@ -13,9 +13,12 @@ export async function importSms(): Promise<number> {
   const p = await Sms.requestPermission()
   if (!p.granted) throw new Error('SMS permission denied')
   const v = useVault.getState()
-  const since = v.settings.smsLastRead ?? Date.now() - 30 * 864e5
+  // Always look back at least 3 days. A message with a wrong (future) date once pushed the
+  // last-read time ahead and every SMS after it was skipped; the hash check stops duplicates.
+  const since = Math.min(v.settings.smsLastRead ?? 0, Date.now() - 3 * 864e5) || Date.now() - 30 * 864e5
   const { messages } = await Sms.inbox({ since, limit: 500 })
-  const seen = new Set(live(v.records, 'expense').map((e) => e.smsHash).filter(Boolean))
+  // Trashed entries count as seen, so an expense the user deleted does not come back.
+  const seen = new Set(Object.values(v.records).filter((r) => r.type === 'expense').map((e) => (e as { smsHash?: string }).smsHash).filter(Boolean))
   let added = 0, skipped = 0, newest = since
   // Messages an older parser couldn't read wait in "unread": try them again with today's parser.
   const unread: SmsMsg[] = []
@@ -23,7 +26,7 @@ export async function importSms(): Promise<number> {
     // One odd message must never stop the rest, or the last-read time would never move on.
     try {
       const m = { ...raw, body: String(raw.body ?? ''), address: String(raw.address ?? '') }
-      if (Number.isFinite(m.date) && m.date <= Date.now() + 864e5) newest = Math.max(newest, m.date)
+      if (Number.isFinite(m.date) && m.date <= Date.now() + 60_000) newest = Math.max(newest, m.date)
       const e = parseSms(m)
       if (!e && looksLikeMoney(m.body) && !unread.some((u) => u.id === m.id)) unread.push(m)
       if (!e || seen.has(e.hash)) continue

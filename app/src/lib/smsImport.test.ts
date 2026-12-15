@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 const inbox: { id: string; address: string; body: string; date: number }[] = []
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true },
-  registerPlugin: () => ({ checkPermissions: async () => ({ sms: 'granted' }), requestPermission: async () => ({ granted: true }), inbox: async () => ({ messages: inbox }) }),
+  registerPlugin: () => ({ checkPermissions: async () => ({ sms: 'granted' }), requestPermission: async () => ({ granted: true }), inbox: async ({ since }: { since: number }) => ({ messages: inbox.filter((m) => m.date > since) }) }),
 }))
 vi.mock('../ai/engine', () => ({ llm: vi.fn(async () => null) }))
 const saved: { title: string; amount: number; kind: string }[] = []
@@ -74,4 +74,17 @@ test('entries an older parser saved are corrected once from the inbox; edited on
   expect(settings.smsRepaired).toBe(1)
   saved.length = 0; trashed.length = 0
   expect(await scanSms()).toEqual({ added: 0, fixed: 0 })
+})
+
+test('a last-read time stuck in the future heals, and today\'s payments are added', async () => {
+  settings.smsLastRead = Date.now() + 30 * 864e5 // set once by an SMS with a wrong date
+  const today = Date.now() - 3600_000
+  inbox.push({ id: '9', address: 'JK-CANBNK-S', body: 'Dear Customer, Acct XXX123 Dr. INR 45.00 on 15/12/26 to RAMESH KUMAR; UPI: 634512345678; Bal INR 812.50.Not you?SMS BLOCKUPI to 9901771222-CanaraBank', date: today })
+  inbox.push({ id: '10', address: 'JK-CANBNK-S', body: 'Dear Customer, Acct XXX123 Dr. INR 99.00 on 15/12/26 to FUTURE SHOP; UPI: 634512345679; Bal INR 700.50.Not you?SMS BLOCKUPI to 9901771222-CanaraBank', date: Date.now() + 864e5 })
+  expect(await importSms()).toBe(2)
+  expect(settings.smsLastRead).toBe(today)
+  saved.length = 0
+  records.x = { id: 'x', type: 'expense', smsHash: `JK-CANBNK-S|${today}|45`, deletedAt: 1 }
+  records.y = { id: 'y', type: 'expense', smsHash: `JK-CANBNK-S|${Date.now() + 864e5}|99` }
+  expect(await importSms()).toBe(0)
 })
