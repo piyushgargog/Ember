@@ -71,7 +71,7 @@ test('strict reading of model turns', () => {
   expect(parseAgentTurn('{"look":{"kind":"vault"}}')).toBeNull()
   expect(parseAgentTurn('{"reply":"x","change":[{"do":"purge","ref":"r1"}]}')).toBeNull()
   expect(parseAgentTurn('{"reply":"x","change":[{"do":"trash","ref":"gym"}]}')).toBeNull()
-  expect(parseAgentTurn('{"reply":"x","extra":1}')).toBeNull()
+  expect(parseAgentTurn('{"reply":"x","extra":1}')).toEqual({ reply: 'x', add: [], change: [] }) // stray keys are ignored, never acted on
   expect(parseAgentTurn('sure! {"reply":"ok","add":["buy milk"]}')).toEqual({ reply: 'ok', add: ['buy milk'], change: [] })
 })
 
@@ -236,4 +236,40 @@ test('replies never show the short refs, only record names', async () => {
 test('empty or null fields from a small model are read as not given', () => {
   expect(parseAgentTurn('{"reply":"ok","add":[],"change":[{"do":"trash","ref":"r1","when":"","value":"","field":null}],"run":null,"setting":null}'))
     .toMatchObject({ change: [{ do: 'trash', ref: 'r1' }] })
+})
+
+test('clear slips of a small model are read the way they were meant', () => {
+  // amount with "settle" is a field change, never "settled"
+  expect(parseAgentTurn('{"reply":"ok","change":[{"do":"settle","ref":"r1","when":"today","field":"amount","value":"700"}]}')?.change).toEqual([{ do: 'set', ref: 'r1', when: 'today', field: 'amount', value: '700' }])
+  expect(parseAgentTurn('{"change":[{"do":"change","ref":"r1","field":"category","value":"Snacks"}]}')?.change).toMatchObject([{ do: 'set', field: 'category' }])
+  expect(parseAgentTurn('{"change":[{"do":"set","ref":"r1","priority":"High"},{"do":"add","ref":"r1","notes":"pan card"}]}')?.change).toMatchObject([{ do: 'set', field: 'priority', value: 'High' }, { do: 'set', field: 'notes', value: 'pan card' }])
+  expect(parseAgentTurn('{"reply":"ok","open_money":[],"add":[]}')).toMatchObject({ run: ['open_money'] })
+  expect(parseAgentTurn('{"change":[{"do":"explode","ref":"r1"}]}')).toBeNull()
+})
+
+test('a task time asked as "remind", clock times and exact dates are understood', async () => {
+  const { setField } = await import('./fields')
+  const at = new Date(2026, 11, 15, 10)
+  const task = rec('task', { id: 't', title: 'KYC', due: at.getTime() + 864e5 }) as never
+  expect(new Date((setField(task, 'remind', 'kal 10 baje', at) as { patch: { due: number } }).patch.due).getHours()).toBe(10)
+  expect(setField(rec('med', { id: 'm', name: 'D3', times: ['09:00'], active: true, taken: {} }) as never, 'times', '9 AM, 9 PM', at)).toMatchObject({ patch: { times: ['09:00', '21:00'] } })
+  const bill = rec('bill', { id: 'b', title: 'Wifi', due: new Date(2026, 11, 17, 18, 30).getTime() }) as never
+  const d = new Date((setField(bill, 'due date', '2026-12-25', at) as { patch: { due: number } }).patch.due)
+  expect([d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()]).toEqual([11, 25, 18, 30])
+})
+
+test('spending totals are counted, not guessed, and raw JSON is never shown', async () => {
+  const r = await ask('aaj kitna kharcha hua?', records)
+  expect(r.text).toMatch(/^Aaj ₹\d+, is mahine ₹\d+ kharch hue/)
+  expect(vi.mocked(llm)).not.toHaveBeenCalled()
+  vi.mocked(llm).mockResolvedValue('```json {"reply":"x","open_money" } }```')
+  const r2 = await ask('kuch batao yaar mujhe', records)
+  expect(r2.text).not.toMatch(/[{}`]/)
+})
+
+test('a setting Gemma did not set never becomes a task card', async () => {
+  replies({ reply: 'Morning brief 7:30 kar diya.', run: ['open_tasks'] })
+  const r = await ask('morning brief 7:30 kar do', records)
+  expect(r.proposals).toEqual([])
+  expect(r.text).toMatch(/setting samajh nahi aayi/)
 })

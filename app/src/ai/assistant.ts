@@ -151,6 +151,7 @@ const KIND_WORDS: [RegExp, 'note' | 'bill' | 'task' | 'expense' | 'date' | 'med'
   [/\bnotes?\b/i, 'note'], [/\bbills?\b/i, 'bill'], [/\b(?:tasks?|todos?|kaam)\b/i, 'task'], [/\b(?:kharch\w*|expenses?)\b/i, 'expense'],
   [/\b(?:birthdays?|anniversar\w*|dates?|expiry)\b/i, 'date'], [/\b(?:dawai|dawa|dawaiyan|medicines?|meds?|goli)\b/i, 'med'], [/\b(?:items?|saman|samaan|cheezein)\b/i, 'item'],
 ]
+const SPEND_Q = /\b(?:kitna|kitne|how much|total)\b.*\b(?:kharch\w*|spent|spend)\b|\b(?:kharch\w*|spent|spend\w*)\b.*\b(?:kitna|kitne|how much)\b/i
 const UDHAAR_Q = /\b(?:udhaar|udhar|udhari|owe|owes|lena|dena|lene|dene)\b/i
 function udhaarAnswer(f: ReturnType<typeof facts>) {
   const a = f.lentOpen.map((e) => `• ${e.person} se lene hain ₹${e.amount}`), b = f.borrowedOpen.map((e) => `• ${e.person} ko dene hain ₹${e.amount}`)
@@ -217,6 +218,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   const f = facts(records)
   // Who owes whom is exact data: answered from the records, never in the model's words.
   if (isQ && UDHAAR_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: udhaarAnswer(f), proposals: [], usedModel: false }
+  // Spending totals are sums: counted here, never guessed by the model.
+  if (isQ && SPEND_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: ruleAnswer(input, [], f), proposals: [], usedModel: false }
   const changeRequested = !isQ && (explicitRecordChange(input) || NOTE_APPEND.test(input) || editsExisting(input, records)) && !REMINDER_REQUEST.test(input)
   const refs = new Refs()
   // "mere notes padh ke batao": the kind is named but no record is, so search finds nothing. Show that kind up front.
@@ -269,6 +272,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       const wanted = turn.run?.filter(asked) ?? []
       const runs = wanted.length ? wanted : undefined
       const settings = !isQ && turn.setting?.length ? turn.setting : undefined
+      // A setting by name that Gemma didn't set is never turned into a task card.
+      if (SETTING_NAMED.test(input) && !settings && !agentPlan && !isQ) return { text: 'Ye setting samajh nahi aayi. Aise bolo: "night review 22:00 kar do", ya Settings mein badal do.', proposals: [], usedModel: true, runs }
       // Gemma only chatted: fall back to the parser's card for anything that clearly is a capture.
       if (!proposals.length && !agentPlan && !runs && !settings && !isQ && original && !changeRequested && !CHANGE_WORDS.test(input)
         && (TODO_WORDS.test(input) || original.type !== 'task' || original.fields.due !== undefined || original.fields.every)) {
@@ -297,7 +302,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
 /** Replies in the older format ({"add":…,"action":…,"reminder":…}) or plain text. */
 function legacyReply(out: string, input: string, isQ: boolean, changeRequested: boolean, original: Proposal | undefined, records: AnyRecord[], now: Date): AssistantReply {
   const j = parseModelReply(out)
-  if (!j) return changeRequested ? noAction(true) : { text: out.trim(), proposals: isQ ? [] : [parseQuick(input, now)], usedModel: true }
+  // Unreadable JSON is never shown to the user as the answer.
+  if (!j) return changeRequested || /[{}`]/.test(out) ? (changeRequested ? noAction(true) : { text: 'Samajh nahi aaya. Thoda alag shabdon mein bolo.', proposals: [], usedModel: true }) : { text: out.trim(), proposals: isQ ? [] : [parseQuick(input, now)], usedModel: true }
   if (j.reminder && !isQ && DURATION_HINT.test(input)) {
     const due = Date.now() + j.reminder.afterSeconds * 1000
     return { text: 'Reminder ka time check karke Save dabao.', proposals: [{ type: 'task', fields: { title: j.reminder.title.trim(), due, remind: true, repeat: 'none' }, summary: `Task — remind ${fmtWhen(due)}` }], usedModel: true }

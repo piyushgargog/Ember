@@ -75,7 +75,11 @@ export function parseAgentTurn(out: string): AgentTurn | null {
     if (l.query !== undefined && l.query !== '') { const q = str(l.query, 120); if (!q) return null; look.query = q }
     return { look }
   }
-  if (!only(o, ['reply', 'add', 'change', 'run', 'setting'])) return null
+  // A job written as its own key ({"open_money":[]}) is that job; other stray keys are ignored.
+  for (const k of Object.keys(o)) {
+    if (RUNS.includes(k as Run)) { o.run = [...(Array.isArray(o.run) ? o.run : typeof o.run === 'string' ? [o.run] : []), k]; delete o[k] }
+    else if (!['reply', 'add', 'change', 'run', 'setting'].includes(k)) delete o[k]
+  }
   for (const k of ['reply', 'add', 'change', 'run', 'setting'] as const) if (o[k] === null) delete o[k]
   if (o.reply !== undefined && typeof o.reply !== 'string') return null
   const add: string[] = []
@@ -92,10 +96,22 @@ export function parseAgentTurn(out: string): AgentTurn | null {
   if (o.change !== undefined) {
     if (!Array.isArray(o.change) || o.change.length > 12) return null
     for (const c of o.change) {
-      if (!c || typeof c !== 'object' || Array.isArray(c) || !only(c, ['do', 'ref', 'when', 'value', 'field'])) return null
-      const s = c as Record<string, unknown>
+      if (!c || typeof c !== 'object' || Array.isArray(c)) return null
+      const s = { ...(c as Record<string, unknown>) }
       // Small models fill unused fields with "" or null: that means "not given", not a bad answer.
       for (const k of ['when', 'value', 'field'] as const) if (s[k] === '' || s[k] === null) delete s[k]
+      // {"do":"set","priority":"High"}: a field written as its own key.
+      for (const k of Object.keys(s)) {
+        if (['do', 'ref', 'when', 'value', 'field'].includes(k)) continue
+        const v = s[k]
+        if (s.field === undefined && s.value === undefined && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) { s.field = k; s.value = v }
+        delete s[k]
+      }
+      // Clear synonyms of the steps we know.
+      const said = typeof s.do === 'string' ? s.do.toLowerCase() : s.do
+      s.do = ({ change: 'set', update: 'set', edit: 'set', modify: 'set', add: s.field ? 'set' : 'append', done: 'complete', finish: 'complete', delete: 'trash', remove: 'trash', paid: 'settle', pay: 'settle' } as Record<string, string>)[said as string] ?? said
+      // A field and a value mean "set that field", whatever verb came with it: "amount 700" on udhaar is never "settled".
+      if (s.field !== undefined && s.value !== undefined && (s.do === 'settle' || s.do === 'complete' || (s.do === 'rename' && !/^(?:title|name)$/i.test(String(s.field))))) s.do = 'set'
       if (!DOS.includes(s.do as Step['do']) || typeof s.ref !== 'string' || !/^r\d{1,3}$/.test(s.ref)) return null
       const step: Step = { do: s.do as Step['do'], ref: s.ref }
       if (s.when !== undefined) { const w = str(s.when, 80); if (!w) return null; step.when = w }

@@ -34,14 +34,28 @@ const yesNo = (key: string): Coerce => (v) => {
   return 'haan ya nahi'
 }
 /** A time said in words ("kal 6 baje", "15 jan"); `future` refuses times already gone. */
-const when = (key: string, future: boolean): Coerce => (v, _r, now) => {
-  const at = parseQuick(`${v} reminder`, now).fields.due
+const when = (key: string, future: boolean): Coerce => (v, r, now) => {
+  // "2026-12-25" or "2026-12-25 18:00": an exact date keeps the record's old time when none is given.
+  const iso = v.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/)
+  const old = (r as unknown as Record<string, unknown>)[key]
+  const keep = typeof old === 'number' ? new Date(old) : undefined
+  const at = iso ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), iso[4] ? Number(iso[4]) : keep?.getHours() ?? 9, iso[5] ? Number(iso[5]) : keep?.getMinutes() ?? 0).getTime()
+    : parseQuick(`${v} reminder`, now).fields.due
   if (typeof at !== 'number') return 'time samajh nahi aaya'
   if (future && at <= now.getTime()) return 'ye time nikal chuka hai'
   return { patch: { [key]: at } as Partial<Editable>, shown: new Date(at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) }
 }
+/** "9 AM, 9 PM", "9am aur 21", "09:00" → ["09:00", "21:00"]. */
+const clock = (t: string) => {
+  const m = t.trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/)
+  if (!m) return
+  let h = Number(m[1]); const min = m[2] ?? '00'
+  if (m[3] === 'pm' && h < 12) h += 12
+  if (m[3] === 'am' && h === 12) h = 0
+  return h < 24 && Number(min) < 60 ? `${String(h).padStart(2, '0')}:${min}` : undefined
+}
 const times: Coerce = (v) => {
-  const list = v.split(/[,\s]+/).filter(Boolean)
+  const list = v.split(/\s*(?:,|\band\b|\baur\b|;)\s*/i).filter(Boolean).map(clock).filter((t): t is string => !!t)
   return list.length && list.length <= 8 && list.every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) ? { patch: { times: [...new Set(list)].sort() }, shown: list.join(', ') } : 'times jaise 09:00, 21:00'
 }
 
@@ -59,7 +73,22 @@ export const FIELDS: Record<Kind, Record<string, Coerce>> = {
 export const FIELD_HELP = (Object.keys(FIELDS) as Kind[]).map((k) => `${k}: ${Object.keys(FIELDS[k]).join(', ')}`).join('; ')
 
 /** Turns Gemma's "set field to value" into a change, or a short reason why not. */
+/** Names a small model uses for a field ("time" of a task is its due). */
+function alias(type: Kind, field: string, value: string): string {
+  const f = field.trim().toLowerCase().replace(/[\s_-]+/g, '')
+  const isYesNo = /^(true|false|yes|no|haan|nahi|on|off|1|0)$/i.test(value.trim())
+  const time = type === 'date' ? 'date' : type === 'expense' ? 'at' : 'due'
+  const map: Record<string, string> = {
+    time: time, date: time, when: time, duedate: time, deadline: time, remindat: time, reminder: type === 'bill' || type === 'date' ? 'remindDaysBefore' : time,
+    remind: type === 'task' && !isYesNo ? 'due' : 'remind', name: type === 'med' ? 'name' : 'title', title: type === 'med' ? 'name' : 'title',
+    note: type === 'note' ? 'body' : 'notes', notes: type === 'note' ? 'body' : 'notes', text: type === 'note' ? 'body' : 'notes', remindbefore: 'remindDaysBefore', reminddaysbefore: 'remindDaysBefore',
+    dose: 'dose', times: 'times', active: 'active', amount: 'amount', category: 'category', repeat: 'repeat', priority: 'priority', place: 'place', person: 'person', kind: 'kind', pinned: 'pinned', body: 'body', dueby: 'dueBy', due: time === 'due' ? 'due' : time, at: 'at',
+  }
+  return map[f] ?? field
+}
+
 export function setField(record: Editable, field: string, value: string, now = new Date()): { patch: Partial<Editable>; shown: string } | string {
+  field = alias(record.type, field, value)
   const coerce = FIELDS[record.type][field]
   if (!coerce) return `${record.type} mein "${field}" nahi badal sakte`
   const out = coerce(value, record, now)
