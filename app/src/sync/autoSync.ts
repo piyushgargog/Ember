@@ -3,7 +3,7 @@
 import { Capacitor } from '@capacitor/core'
 import { getMeta } from '../db/db'
 import { onRecordSaved, useVault } from '../store/vault'
-import { toast } from '../components/ui'
+import { toast } from '../lib/toast'
 import { DriveVaultMismatchError, stageAndroidDriveChanges, syncDrive } from './drive'
 import { createDriveChangePoller } from './driveChanges'
 import { signedIn } from './google'

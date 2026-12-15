@@ -4,7 +4,7 @@ import { looksLikeMoney, parseSms, type SmsExpense, type SmsMsg } from './sms'
 import { llm } from '../ai/engine'
 import { guessCategory } from './parse'
 import { useVault, live } from '../store/vault'
-import { blank } from '../components/Editor'
+import { blank } from './blank'
 
 interface SmsPlugin { requestPermission(): Promise<{ granted: boolean }>; inbox(o: { since: number; limit: number }): Promise<{ messages: SmsMsg[] }> }
 const Sms = registerPlugin<SmsPlugin>('Sms')

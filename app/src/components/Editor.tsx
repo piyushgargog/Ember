@@ -3,6 +3,8 @@ import { For, Index, Show, createEffect, createSignal, onCleanup, onMount, type 
 import { Copy, Eye, EyeOff, Paperclip, Mic, Square, Trash2, Wand2, Plus, X } from 'lucide-solid'
 import type { AnyRecord, Attachment, CheckItem, RecordType } from '../types'
 import { TYPE_LABEL } from '../types'
+import { blank, CATEGORIES } from '../lib/blank'
+export { blank, CATEGORIES }
 import { useVault, newId, saveFile, loadFile } from '../store/vault'
 import { generatePassword } from '../crypto/core'
 import { saveOrShare } from '../lib/files'
@@ -14,7 +16,6 @@ type Kind = 'text' | 'textarea' | 'number' | 'datetime' | 'date' | 'select' | 't
 interface Field { k: string; l: string; kind: Kind; opts?: { v: string; l: string }[]; ph?: string }
 
 const REPEAT = [{ v: 'none', l: 'Once' }, { v: 'daily', l: 'Daily' }, { v: 'weekly', l: 'Weekly' }, { v: 'monthly', l: 'Monthly' }, { v: 'yearly', l: 'Yearly' }]
-export const CATEGORIES = ['Food', 'Groceries', 'Travel', 'Bills', 'Shopping', 'Health', 'Fun', 'Udhaar', 'Income', 'Other']
 
 const FIELDS: Record<RecordType, Field[]> = {
   task: [
@@ -63,22 +64,6 @@ const FIELDS: Record<RecordType, Field[]> = {
     { k: 'name', l: 'Medicine', kind: 'text' }, { k: 'dose', l: 'Dose', kind: 'text', ph: '1 tablet after food' },
     { k: 'times', l: 'Times (daily)', kind: 'times', ph: '09:00, 21:00' }, { k: 'active', l: 'Active', kind: 'toggle' }, { k: 'notes', l: 'Notes / doctor', kind: 'textarea' },
   ],
-}
-
-export function blank(type: RecordType, fields: Record<string, unknown> = {}): AnyRecord {
-  const now = Date.now()
-  const base = { id: newId(), createdAt: now, updatedAt: now }
-  const d: Record<RecordType, object> = {
-    task: { title: '', remind: true, repeat: 'none', priority: 'normal', done: false },
-    note: { title: '', body: '', checklist: [], tags: [], attachments: [] },
-    bill: { title: '', due: now + 864e5, repeat: 'monthly', remindDaysBefore: 1, history: [] },
-    date: { title: '', date: now, kind: 'birthday', yearly: true, remindDaysBefore: 1 },
-    vault: { title: '', kind: 'login', attachments: [], secret: true },
-    item: { title: '', place: '', attachments: [] },
-    expense: { title: '', amount: undefined, kind: 'spent', category: 'Other', at: now, source: 'manual' },
-    med: { name: '', times: ['09:00'], active: true, taken: {} },
-  }
-  return { ...base, type, ...d[type], ...fields } as AnyRecord
 }
 
 /** Edit sheet for one record; nothing is shown while rec is null. A new rec starts a fresh draft. */

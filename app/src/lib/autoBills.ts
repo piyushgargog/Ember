@@ -1,7 +1,8 @@
 // Turns spotted monthly payments into bills on their own (the user chose this), with an Undo.
 import { useVault } from '../store/vault'
-import { blank } from '../components/Editor'
-import { money, toast } from '../components/ui'
+import { blank } from './blank'
+import { toast } from './toast'
+import { money } from './format'
 import { nextOccurrence } from './actions'
 import { billKeys, findSubscriptions, type SubscriptionGuess } from './subscriptions'
 import type { Bill } from '../types'

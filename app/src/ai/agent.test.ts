@@ -4,7 +4,7 @@ vi.mock('./engine', () => ({ llm: vi.fn(), stripTurnMarkers: (s: string) => s })
 import { ask } from './assistant'
 import { llm } from './engine'
 import { parseAgentTurn } from './agent'
-import { blank } from '../components/Editor'
+import { blank } from '../lib/blank'
 import { ready } from '../crypto/core'
 import type { AnyRecord } from '../types'
 

@@ -3,7 +3,7 @@ vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false }
 vi.mock('./engine', () => ({ llm: vi.fn() }))
 import { ask, search, facts, weekFacts, weekText } from './assistant'
 import { llm } from './engine'
-import { blank } from '../components/Editor'
+import { blank } from '../lib/blank'
 import { ready } from '../crypto/core'
 import { alertsFor } from '../lib/reminders'
 import type { AnyRecord, Task } from '../types'

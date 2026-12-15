@@ -1,6 +1,6 @@
 import type { AnyRecord, Bill, ImpDate, Med, Repeat, Task } from '../types'
 import { useVault } from '../store/vault'
-import { toast } from '../components/ui'
+import { toast } from './toast'
 
 export function nextOccurrence(ms: number, repeat: Repeat, after = Date.now(), anchorDay?: number): number {
   if (repeat === 'none') return ms

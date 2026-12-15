@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, mergeProps, onCleanup, splitProps, type JSX } from 'solid-js'
 import { X } from 'lucide-solid'
-import { create } from '../lib/store'
+import { dismissToast as dismiss, toastErr, toasts } from '../lib/toast'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -82,16 +82,7 @@ export function Chips<T extends string>(props: { value: T; options: { v: T; l: s
 }
 
 // ---------- toasts ----------
-export type ToastAction = { label: string; run: () => void }
-type ToastItem = { id: number; text: string; err?: boolean; action?: ToastAction }
-const toasts = create<{ list: ToastItem[] }>(() => ({ list: [] }))
-const dismiss = (id: number) => toasts.setState((s) => ({ list: s.list.filter((t) => t.id !== id) }))
-export function toast(text: string, err = false, action?: ToastAction) {
-  const id = Date.now() + Math.random()
-  toasts.setState((s) => ({ list: [...s.list.filter((t) => t.text !== text), { id, text, err, action }].slice(-2) }))
-  setTimeout(() => dismiss(id), action ? 6500 : 3500)
-}
-export const toastErr = (e: unknown) => toast(e instanceof Error ? e.message : String(e), true)
+export { toast, toastErr, type ToastAction } from '../lib/toast'
 export function Toasts() {
   const list = toasts((s) => s.list)
   return <div class="pointer-events-none fixed inset-x-0 top-4 z-[60] flex flex-col items-center gap-2 px-4"><For each={list()}>{(t) =>
@@ -108,6 +99,6 @@ export function useBusy() {
   return [busy, run] as const
 }
 
-export const money = (n: number) => '₹' + (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+export { money } from '../lib/format'
 export const toLocalInput = (ms?: number) => ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
 export const toLocalDate = (ms?: number) => ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : ''

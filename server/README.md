@@ -1,12 +1,14 @@
 # Your Ember server
 
-This is your own Ember server. It runs as one Cloudflare Worker in **your** Cloudflare account, and nobody else's setup is involved, including the developer's. It does three things:
+This is your own Ember server. It is written in Rust (compiled to WebAssembly with [workers-rs](https://github.com/cloudflare/workers-rs)) and runs as one Cloudflare Worker in **your** Cloudflare account. Nobody else's setup is involved, including the developer's. It does these things:
 
 | It gives you | How |
 | --- | --- |
 | Ember in any browser at your own address | Serves the Ember web app |
 | A home for your passkey | Publishes `/.well-known/assetlinks.json`, which tells Android that the Ember app may create passkeys for your address |
 | Encrypted sync between your devices | Stores sealed files in a Durable Object (SQLite) |
+| Live updates | Tells your other devices about a change within about a second (WebSocket in the browser, long-poll in the open phone app) |
+| Phone alerts and Google Calendar (optional) | Through your own Google project: see [the guide](https://github.com/piyushgargog/Ember/blob/main/docs/SELF-HOSTING.md#phone-alerts-and-google-calendar-optional-about-15-minutes) |
 
 Your devices seal every file before upload. The server never gets your password, Secret Key, passkey, Recovery Code or vault key.
 
@@ -38,6 +40,7 @@ To change the setup code: Cloudflare dashboard → **Workers & Pages → ember �
 | Sealed sync files (random names, sizes padded to 64 KB steps) and when they changed | Keys, passwords, passkeys, Recovery Codes, readable records |
 | Each device's name and a SHA-256 hash of its token | The device tokens themselves |
 | Times of wrong setup-code attempts (kept 15 minutes) | Your setup code |
+| If you set up phone alerts or Calendar: your OAuth client, its secret, Google's refresh token and each phone's push address | Reminder contents (they arrive already encrypted) |
 
 Cloudflare runs the Worker, so it can see what any host sees: IP addresses, request times and sizes. Workers logs (observability) are off in `wrangler.jsonc`.
 
@@ -52,7 +55,7 @@ Cloudflare runs the Worker, so it can see what any host sees: IP addresses, requ
 
 ## Update
 
-`web.json` names the Ember web version and its SHA-256. At deploy time, `scripts/fetch-web.mjs` downloads that release from GitHub and refuses it if the SHA-256 differs. To update, copy the newer `server/web.json` (and any changed files) from [the Ember repository](https://github.com/piyushgargog/Ember/tree/main/server) into your copy. Cloudflare redeploys on each push to your repository.
+`web.json` names the Ember web version and the prebuilt server, each with its SHA-256. At deploy time, `scripts/build.mjs` downloads both from GitHub Releases and refuses either one if its SHA-256 differs. Cloudflare then needs no Rust compiler. To build the server from source instead, set `EMBER_SERVER_FROM_SOURCE=1` (this needs Rust and `cargo install worker-build --version 0.9.0`). To update, copy the newer `server/web.json` (and any changed files) from [the Ember repository](https://github.com/piyushgargog/Ember/tree/main/server) into your copy. Cloudflare redeploys on each push to your repository.
 
 To serve your own web build instead, deploy from your computer:
 
@@ -71,7 +74,7 @@ Delete the `ember` Worker in the Cloudflare dashboard (this deletes its stored f
 npm install
 echo "EMBER_SETUP_CODE=local-test-code-123" > .dev.vars
 EMBER_WEB_DIR=../app/dist npx wrangler dev
-npm test   # needs ../app/dist (cd ../app && npm run build)
+EMBER_SERVER_FROM_SOURCE=1 npm test   # needs Rust, worker-build and ../app/dist (cd ../app && npm run build)
 ```
 
 `.dev.vars` is ignored by git. Never commit a real setup code.
