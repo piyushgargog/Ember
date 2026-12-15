@@ -76,6 +76,20 @@ export function parseAgentTurn(out: string): AgentTurn | null {
     return { look }
   }
   // A job written as its own key ({"open_money":[]}) is that job; other stray keys are ignored.
+  // {"settle":[{"ref":"r1"}]}: a step written as its own key.
+  for (const k of Object.keys(o)) {
+    const as = (DOS as readonly string[]).includes(k) ? k : ({ done: 'complete', delete: 'trash', pay: 'settle', paid: 'settle' } as Record<string, string>)[k]
+    if (!as || !Array.isArray(o[k])) continue
+    const steps = (o[k] as unknown[]).filter((x) => x && typeof x === 'object' && !Array.isArray(x)).map((x) => ({ do: as, ...(x as object) }))
+    o.change = [...(Array.isArray(o.change) ? o.change : []), ...steps]; delete o[k]
+  }
+  // {"setting":[…,{"run":["open_money"]}]}: a job put among the settings.
+  if (Array.isArray(o.setting)) o.setting = o.setting.filter((x) => {
+    const r = x && typeof x === 'object' ? (x as { run?: unknown }).run : undefined
+    if (r === undefined) return true
+    o.run = [...(Array.isArray(o.run) ? o.run : typeof o.run === 'string' ? [o.run] : []), ...(Array.isArray(r) ? r : [r])]
+    return false
+  })
   for (const k of Object.keys(o)) {
     if (RUNS.includes(k as Run)) { o.run = [...(Array.isArray(o.run) ? o.run : typeof o.run === 'string' ? [o.run] : []), k]; delete o[k] }
     else if (!['reply', 'add', 'change', 'run', 'setting'].includes(k)) delete o[k]
@@ -109,7 +123,8 @@ export function parseAgentTurn(out: string): AgentTurn | null {
       }
       // Clear synonyms of the steps we know.
       const said = typeof s.do === 'string' ? s.do.toLowerCase() : s.do
-      s.do = ({ change: 'set', update: 'set', edit: 'set', modify: 'set', add: s.field ? 'set' : 'append', done: 'complete', finish: 'complete', delete: 'trash', remove: 'trash', paid: 'settle', pay: 'settle' } as Record<string, string>)[said as string] ?? said
+      if (said === 'pin' || said === 'unpin') { s.field = 'pinned'; s.value = said === 'pin' ? 'true' : 'false' }
+      s.do = ({ pin: 'set', unpin: 'set', change: 'set', update: 'set', edit: 'set', modify: 'set', add: s.field ? 'set' : 'append', done: 'complete', finish: 'complete', delete: 'trash', remove: 'trash', paid: 'settle', pay: 'settle' } as Record<string, string>)[said as string] ?? said
       // A field and a value mean "set that field", whatever verb came with it: "amount 700" on udhaar is never "settled".
       if (s.field !== undefined && s.value !== undefined && (s.do === 'settle' || s.do === 'complete' || (s.do === 'rename' && !/^(?:title|name)$/i.test(String(s.field))))) s.do = 'set'
       if (!DOS.includes(s.do as Step['do']) || typeof s.ref !== 'string' || !/^r\d{1,3}$/.test(s.ref)) return null
@@ -182,6 +197,16 @@ export class Refs {
     }).join('\n')
   }
   get(ref: string) { return this.byRef.get(ref) }
+  refOf(r: ActionRecord) { return this.byId.get(r.id) }
+}
+
+/** Spelling-blind form for matching what people type: "gim"/"gym", "chaabii"/"chabi", "vala"/"wala". */
+export const sounds = (s: string) => s.toLowerCase().replace(/aa/g, 'a').replace(/ee|ii/g, 'i').replace(/oo|uu/g, 'u').replace(/y/g, 'i').replace(/w/g, 'v').replace(/ph/g, 'f').replace(/z/g, 'j').replace(/sh/g, 's').replace(/([a-z])\1+/g, '$1')
+const GENERIC = new Set(['bill', 'task', 'note', 'kaam', 'kharcha', 'expense', 'udhaar', 'dawai', 'lent', 'borrowed', 'from', 'the', 'wala', 'tablet', 'reminder', 'birthday'].map(sounds))
+/** The user named this record: one of its own words (not "bill", "task"…) is in what they said. */
+export function namedIn(r: ActionRecord, input: string): boolean {
+  const said = new Set(sounds(input).split(/[^\p{L}\p{N}]+/u))
+  return sounds(recordName(r)).split(/[^\p{L}\p{N}]+/u).some((w) => w.length >= 2 && !GENERIC.has(w) && !/^(?:to|ka|ki|ke)$/.test(w) && said.has(w))
 }
 
 const REPLACE_WORD = /\b(?:replace|badal|badlo|overwrite|naya likh|poora badal)\w*/i
@@ -191,7 +216,7 @@ const TRASH_WORD = /\b(?:trash|delete|remove|hata(?:o| do| de|na)?|mita(?:o| do|
 export function planChanges(steps: Step[], refs: Refs, input: string, now = new Date()): AgentPlan {
   const changes: PlannedChange[] = [], skipped: string[] = []
   const seen = new Set<string>()
-  for (const step of steps) {
+  for (let step of steps) {
     const record = refs.get(step.ref)
     if (!record) { skipped.push(`${step.ref}: record nahi mila`); continue }
     const name = recordName(record)
@@ -199,6 +224,7 @@ export function planChanges(steps: Step[], refs: Refs, input: string, now = new 
     if (seen.has(key)) continue
     seen.add(key)
     const skip = (why: string) => skipped.push(`${name}: ${why}`)
+    if (step.do === 'append' && record.type !== 'note' && step.value && 'notes' in record) step = { ...step, do: 'set', field: 'notes' }
     switch (step.do) {
       case 'complete':
         // "vitamin d band kar do": a medicine is finished by stopping it.
@@ -236,6 +262,17 @@ export function planChanges(steps: Step[], refs: Refs, input: string, now = new 
         if (record.type === 'bill') { changes.push({ step, record, label: `₹ Paid: ${name}${record.amount ? ` ₹${record.amount}` : ''}` }); break }
         if (record.type === 'expense' && (record.kind === 'lent' || record.kind === 'borrowed') && !record.settled) { changes.push({ step, record, label: `₹ Hisaab poora: ${name}` }); break }
         skip('ye bill ya udhaar nahi hai'); continue
+    }
+  }
+  // "bill paid kar do" with two bills: the same step on records the user didn't name is a guess. Ask instead.
+  if (!/\b(?:sab|sabhi|saare|sare|saari|sari|all|dono|both|teeno|every)\b/i.test(input)) {
+    for (const d of DOS) {
+      const group = changes.filter((c) => c.step.do === d)
+      if (new Set(group.map((c) => c.record.id)).size < 2) continue
+      const unnamed = group.filter((c) => !namedIn(c.record, input))
+      if (!unnamed.length) continue
+      for (const c of unnamed) changes.splice(changes.indexOf(c), 1)
+      skipped.push(`kaunsa? ${[...new Set(unnamed.map((c) => recordName(c.record)))].join(' ya ')}`)
     }
   }
   return { changes, skipped }

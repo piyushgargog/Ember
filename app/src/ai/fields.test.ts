@@ -36,3 +36,10 @@ test('wrong fields and values are refused with a reason', () => {
   expect(setField(r('med'), 'times', '25:00', now)).toMatch(/times/)
   expect(setField(r('note'), 'title', '', now)).toMatch(/khaali/)
 })
+
+test('amounts the way people say them', async () => {
+  const { rupees } = await import('./fields')
+  expect([rupees('16k'), rupees('₹16,000'), rupees('2 hazar'), rupees('1.5 lakh'), rupees('Rs. 499'), rupees('-500'), rupees('bahut')]).toEqual([16000, 16000, 2000, 150000, 499, -500, NaN])
+  expect(setField(r('bill'), 'amount', '-500', now)).toMatch(/amount/)
+  expect(setField(r('bill'), 'amount', '0', now)).toMatch(/amount/)
+})

@@ -26,7 +26,7 @@ test('looks first, then plans a change on what it saw', async () => {
   replies({ look: { kind: 'task', query: 'gym' } }, { reply: 'Confirm karo.', add: [], change: [{ do: 'complete', ref: 'r1' }] })
   const r = await ask('gym wala task done kar do yaar', records)
   expect(r.agentPlan?.changes.map((c) => [c.step.do, c.record.id])).toEqual([['complete', 'gym']])
-  expect(vi.mocked(llm).mock.calls[1][1]).toMatch(/RESULT:\nr1 Task: Gym/)
+  expect(vi.mocked(llm).mock.calls[1][1]).toMatch(/RESULT:\nr1 [Tt]ask: Gym/)
   expect(vi.mocked(llm).mock.calls[1][1]).not.toContain('4471') // secrets are never shown
 })
 
@@ -147,12 +147,22 @@ test('who owes whom is answered from the records, never by the model', async () 
 
 test('a setting by name is never turned into a task', async () => {
   replies({ reply: 'Night review 10 baje set kar diya.', add: ['कल रात 10 बजे Night review'] })
-  const r = await ask('night review 10 baje kar do', records)
+  const r = await ask('night review thoda late kar do', records)
   expect(r.proposals).toEqual([])
   expect(r.text).toMatch(/setting samajh nahi aayi/)
   vi.mocked(llm).mockReset()
-  replies({ reply: 'ok', setting: [{ key: 'nightTime', value: '22:00' }] })
-  expect((await ask('night review 10 baje kar do', records)).settings).toEqual([{ key: 'nightTime', value: '22:00' }])
+  // Said plainly, the setting is read from the words at once, without the model.
+  expect(await ask('night review 10 baje kar do', records)).toMatchObject({ settings: [{ key: 'nightTime', value: '22:00' }], usedModel: false })
+  expect(await ask('morning brief 7:30 kar do', records)).toMatchObject({ settings: [{ key: 'morningTime', value: '07:30' }] })
+  expect(await ask('budget 20k kar do', records)).toMatchObject({ settings: [{ key: 'monthlyBudget', value: '20k' }] })
+  expect(await ask('auto sms band kar do', records)).toMatchObject({ settings: [{ key: 'smsAuto', value: 'false' }] })
+  expect(await ask('phone backup off kar do', records)).toMatchObject({ settings: [{ key: 'phoneBackup', value: 'false' }] })
+  expect((await ask('phone backup off kar do', records)).runs).toBeUndefined()
+  // A wrong one is said, never applied.
+  const bad = await ask('night review 25 baje kar do', records)
+  expect(bad.settings).toBeUndefined()
+  expect(bad.text).toMatch(/nightTime: time jaise 08:00/)
+  expect(vi.mocked(llm)).not.toHaveBeenCalled()
 })
 
 test('a time Gemma dropped from one of several adds comes back from the user words', async () => {
@@ -268,8 +278,43 @@ test('spending totals are counted, not guessed, and raw JSON is never shown', as
 })
 
 test('a setting Gemma did not set never becomes a task card', async () => {
-  replies({ reply: 'Morning brief 7:30 kar diya.', run: ['open_tasks'] })
-  const r = await ask('morning brief 7:30 kar do', records)
+  replies({ reply: 'Morning brief kar diya.', run: ['open_tasks'] })
+  const r = await ask('morning brief jaldi kar do', records)
   expect(r.proposals).toEqual([])
   expect(r.text).toMatch(/setting samajh nahi aayi/)
+})
+
+test('jobs said plainly run at once; drive backup is not a phone backup', async () => {
+  expect(await ask('backup le lo', records)).toMatchObject({ runs: ['backup'], usedModel: false })
+  expect(await ask('drive pe backup kar do', records)).toMatchObject({ runs: ['drive_backup'] })
+  expect(await ask('money dikhao', records)).toMatchObject({ runs: ['open_money'] })
+  expect(await ask('calendar sync karo', records)).toMatchObject({ runs: ['calendar_sync'] })
+  expect(vi.mocked(llm)).not.toHaveBeenCalled()
+})
+
+test('Hindi script is read in its Roman form', async () => {
+  const r = await ask('बैकअप ले लो', records)
+  expect(r.runs).toEqual(['backup'])
+  expect((await ask('मेरा कितना उधार बाकी है?', records)).text).toMatch(/se lene hain|ko dene hain|Koi udhaar/)
+})
+
+test('a step said as its own key, a job among settings, pin, and a dotted field are read', () => {
+  expect(parseAgentTurn('{"reply":"ok","settle":[{"ref":"r1"}]}')?.change).toEqual([{ do: 'settle', ref: 'r1' }])
+  expect(parseAgentTurn('{"setting":[{"key":"monthlyBudget","value":"15000"},{"run":["open_money"]}]}')).toMatchObject({ setting: [{ key: 'monthlyBudget' }], run: ['open_money'] })
+  expect(parseAgentTurn('{"change":[{"do":"pin","ref":"r1","field":"pin","value":"true"}]}')?.change).toEqual([{ do: 'set', ref: 'r1', field: 'pinned', value: 'true' }])
+})
+
+test('the same step on records the user did not name asks which one', async () => {
+  replies({ reply: 'Bill pay kar diya.', change: [{ do: 'settle', ref: 'r1' }, { do: 'settle', ref: 'r2' }] })
+  const r = await ask('is hafte ke bill paid kar do', records)
+  expect(r.agentPlan).toBeUndefined()
+  expect(r.text).toMatch(/kaunsa\?/)
+})
+
+test('a new item Gemma made for a named note goes into that note', async () => {
+  replies({ reply: 'Add kar diya.', add: ['milk to passport'] })
+  const r = await ask('add milk to passport note', [...records, rec('note', { id: 'pass', title: 'Passport', body: 'in the blue file' })])
+  expect(r.proposals).toEqual([])
+  expect(r.agentPlan?.changes[0]).toMatchObject({ record: { type: 'note' } })
+  expect(r.agentPlan?.changes[0].label).toMatch(/milk/)
 })

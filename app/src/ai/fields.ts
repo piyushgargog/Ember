@@ -15,8 +15,15 @@ const text = (key: string, max = TEXT): Coerce => (v) => {
   const t = v.trim()
   return t && t.length <= max ? { patch: { [key]: t } as Partial<Editable>, shown: t.slice(0, 60) } : 'text khaali ya bahut lamba'
 }
+/** "₹16,000", "16k", "2 hazar", "1.5 lakh" → rupees; NaN when it isn't an amount. */
+export function rupees(v: string): number {
+  const m = v.toLowerCase().replace(/[₹,]|rs\.?|inr|rupees?|rupaye/g, '').trim().match(/^(-?\d+(?:\.\d+)?)\s*(k|hazar|hazaar|thousand|lakh|lac|l)?$/)
+  if (!m) return NaN
+  const mult = { k: 1e3, hazar: 1e3, hazaar: 1e3, thousand: 1e3, lakh: 1e5, lac: 1e5, l: 1e5 }[m[2] ?? ''] ?? 1
+  return Number(m[1]) * mult
+}
 const money = (key: string, zeroOk = false): Coerce => (v) => {
-  const n = Number(v.replace(/[₹,\s]|rs\.?|inr/gi, ''))
+  const n = rupees(v)
   return Number.isFinite(n) && (zeroOk ? n >= 0 : n > 0) && n <= 1e9 ? { patch: { [key]: Math.round(n * 100) / 100 } as Partial<Editable>, shown: `₹${n}` } : 'amount samajh nahi aaya'
 }
 const days = (key: string): Coerce => (v) => {
@@ -75,14 +82,14 @@ export const FIELD_HELP = (Object.keys(FIELDS) as Kind[]).map((k) => `${k}: ${Ob
 /** Turns Gemma's "set field to value" into a change, or a short reason why not. */
 /** Names a small model uses for a field ("time" of a task is its due). */
 function alias(type: Kind, field: string, value: string): string {
-  const f = field.trim().toLowerCase().replace(/[\s_-]+/g, '')
+  const f = field.trim().toLowerCase().replace(/^.*\./, '').replace(/[\s_-]+/g, '')
   const isYesNo = /^(true|false|yes|no|haan|nahi|on|off|1|0)$/i.test(value.trim())
   const time = type === 'date' ? 'date' : type === 'expense' ? 'at' : 'due'
   const map: Record<string, string> = {
     time: time, date: time, when: time, duedate: time, deadline: time, remindat: time, reminder: type === 'bill' || type === 'date' ? 'remindDaysBefore' : time,
     remind: type === 'task' && !isYesNo ? 'due' : 'remind', name: type === 'med' ? 'name' : 'title', title: type === 'med' ? 'name' : 'title',
     note: type === 'note' ? 'body' : 'notes', notes: type === 'note' ? 'body' : 'notes', text: type === 'note' ? 'body' : 'notes', remindbefore: 'remindDaysBefore', reminddaysbefore: 'remindDaysBefore',
-    dose: 'dose', times: 'times', active: 'active', amount: 'amount', category: 'category', repeat: 'repeat', priority: 'priority', place: 'place', person: 'person', kind: 'kind', pinned: 'pinned', body: 'body', dueby: 'dueBy', due: time === 'due' ? 'due' : time, at: 'at',
+    dose: 'dose', times: 'times', active: 'active', amount: 'amount', category: 'category', repeat: 'repeat', priority: 'priority', place: 'place', person: 'person', kind: 'kind', pinned: 'pinned', pin: 'pinned', body: 'body', dueby: 'dueBy', due: time === 'due' ? 'due' : time, at: 'at',
   }
   return map[f] ?? field
 }
@@ -97,3 +104,26 @@ export function setField(record: Editable, field: string, value: string, now = n
   if (field === 'due' && (record.type === 'task' || record.type === 'bill')) out.patch = { ...out.patch, snoozedUntil: undefined, anchorDay: undefined } as Partial<Editable>
   return out
 }
+
+// ---------- app settings Gemma may change (checked here, applied in appActions) ----------
+export type Parsed = { value: string | number | boolean; shown: string } | string
+
+export function parseSetting(key: 'morningTime' | 'nightTime' | 'monthlyBudget' | 'phoneBackup' | 'smsAuto', raw: string): Parsed {
+  const v = raw.trim().toLowerCase()
+  switch (key) {
+    case 'morningTime': case 'nightTime': {
+      const m = v.match(/^(\d{1,2}):(\d{2})$/)
+      const h = m ? Number(m[1]) : NaN, min = m ? Number(m[2]) : NaN
+      return h >= 0 && h < 24 && min >= 0 && min < 60 ? { value: `${String(h).padStart(2, '0')}:${m![2]}`, shown: `${String(h).padStart(2, '0')}:${m![2]}` } : 'time jaise 08:00'
+    }
+    case 'monthlyBudget': {
+      const n = rupees(v)
+      return Number.isFinite(n) && n >= 0 && n <= 1e8 ? { value: Math.round(n), shown: n ? `₹${Math.round(n)}` : 'hata diya' } : 'budget rupees mein'
+    }
+    case 'phoneBackup': case 'smsAuto':
+      if (/^(true|yes|haan|on|1)$/.test(v)) return { value: true, shown: 'on' }
+      if (/^(false|no|nahi|off|0)$/.test(v)) return { value: false, shown: 'off' }
+      return 'on ya off'
+  }
+}
+

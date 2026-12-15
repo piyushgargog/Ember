@@ -3,6 +3,7 @@
 import { getMeta, setMeta } from '../db/db'
 import { useVault } from '../store/vault'
 import type { Run, SettingKey } from './agent'
+import { parseSetting } from './fields'
 
 export const RUN_LABEL: Record<Run, string> = {
   sms_scan: 'Bank SMS padhe', backup: 'Backup banaya', drive_backup: 'Drive backup', calendar_sync: 'Calendar sync',
@@ -41,27 +42,6 @@ export async function runAppAction(run: Run): Promise<string> {
     }
   } catch (e) {
     return `${RUN_LABEL[run]} nahi ho paya: ${e instanceof Error ? e.message : String(e)}`
-  }
-}
-
-type Parsed = { value: string | number | boolean; shown: string } | string
-
-function parseSetting(key: SettingKey, raw: string): Parsed {
-  const v = raw.trim().toLowerCase()
-  switch (key) {
-    case 'morningTime': case 'nightTime': {
-      const m = v.match(/^(\d{1,2}):(\d{2})$/)
-      const h = m ? Number(m[1]) : NaN, min = m ? Number(m[2]) : NaN
-      return h >= 0 && h < 24 && min >= 0 && min < 60 ? { value: `${String(h).padStart(2, '0')}:${m![2]}`, shown: `${String(h).padStart(2, '0')}:${m![2]}` } : 'time jaise 08:00'
-    }
-    case 'monthlyBudget': {
-      const n = Number(v.replace(/[₹,\s]|rs\.?/g, ''))
-      return Number.isFinite(n) && n >= 0 && n <= 1e8 ? { value: Math.round(n), shown: n ? `₹${Math.round(n)}` : 'hata diya' } : 'budget rupees mein'
-    }
-    case 'phoneBackup': case 'smsAuto':
-      if (/^(true|yes|haan|on|1)$/.test(v)) return { value: true, shown: 'on' }
-      if (/^(false|no|nahi|off|0)$/.test(v)) return { value: false, shown: 'off' }
-      return 'on ya off'
   }
 }
 

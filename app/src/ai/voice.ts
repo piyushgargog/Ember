@@ -29,9 +29,13 @@ const commonWords: Record<string, string> = Object.fromEntries(Object.entries({
   ka: 'का', ki: 'की', ke: 'के', hai: 'है', hain: 'हैं', ko: 'को', mein: 'में', pe: 'पे', par: 'पर', aur: 'और', ne: 'ने', se: 'से',
   // English words said while speaking Hindi
   call: 'कॉल', phone: 'फोन फ़ोन', meeting: 'मीटिंग', office: 'ऑफिस ऑफ़िस', bill: 'बिल', bank: 'बैंक', gym: 'जिम', doctor: 'डॉक्टर डाक्टर',
+  backup: 'बैकअप बेकअप', night: 'नाइट', review: 'रिव्यू रिव्यु', morning: 'मॉर्निंग मोर्निंग', brief: 'ब्रीफ', budget: 'बजट', amount: 'अमाउंट अमाउन्ट',
+  notes: 'नोट्स', settings: 'सेटिंग्स सेटिंग', delete: 'डिलीट', pending: 'पेंडिंग', drive: 'ड्राइव', calendar: 'कैलेंडर कैलेन्डर',
+  sms: 'एसएमएस', money: 'मनी', done: 'डन', open: 'ओपन', sync: 'सिंक', d: 'डी',
+  wala: 'वाला', wale: 'वाले', wali: 'वाली', kitna: 'कितना', kitni: 'कितनी', kitne: 'कितने', kahan: 'कहाँ कहां', kidhar: 'किधर', baaki: 'बाकी बाक़ी',
   appointment: 'अपॉइंटमेंट अपॉइंटमेंट', password: 'पासवर्ड', timer: 'टाइमर', alarm: 'अलार्म', reminder: 'रिमाइंडर', recharge: 'रिचार्ज',
   birthday: 'बर्थडे', anniversary: 'एनिवर्सरी', party: 'पार्टी', laptop: 'लैपटॉप', charger: 'चार्जर', mobile: 'मोबाइल', emi: 'ईएमआई',
-  rent: 'रेंट', insurance: 'इंश्योरेंस', passport: 'पासपोर्ट', license: 'लाइसेंस', netflix: 'नेटफ्लिक्स', wifi: 'वाईफाई वाई-फाई',
+  rent: 'रेंट', insurance: 'इंश्योरेंस', passport: 'पासपोर्ट', license: 'लाइसेंस', netflix: 'नेटफ्लिक्स', wifi: 'वाईफाई वाई-फाई वाइफाई',
   dawai: 'दवाई', dawa: 'दवा', tablet: 'टैबलेट', goli: 'गोली', mummy: 'मम्मी', papa: 'पापा', note: 'नोट', task: 'टास्क', message: 'मैसेज',
   email: 'ईमेल', project: 'प्रोजेक्ट', client: 'क्लाइंट', payment: 'पेमेंट', salary: 'सैलरी', online: 'ऑनलाइन', order: 'ऑर्डर', class: 'क्लास',
 }).flatMap(([roman, spoken]) => spoken.split(' ').map((word) => [word, roman])))

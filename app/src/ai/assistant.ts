@@ -9,7 +9,8 @@ import { planTaskChange, type TaskPlan } from './taskCommands'
 import { parseModelReply } from '../crypto/rust'
 import { directRecordAction, explicitRecordChange, planRecordAction, recordName, type RecordActionPlan } from './recordActions'
 import { spokenHinglish } from './voice'
-import { AGENT_SYSTEM, asProposals, lookUp, parseAgentTurn, planChanges, Refs, type AgentPlan, type Run, type SettingKey } from './agent'
+import { AGENT_SYSTEM, asProposals, lookUp, namedIn, parseAgentTurn, planChanges, Refs, RUNS, sounds, type AgentPlan, type Run, type SettingKey, type Step } from './agent'
+import { parseSetting } from './fields'
 
 export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; runs?: Run[]; settings?: { key: SettingKey; value: string }[] }
 
@@ -28,7 +29,7 @@ export function isSmallTalk(input: string) {
 }
 export const SMALL_TALK_REPLY = 'Hi! Bolo kya yaad rakhna hai. Jaise “kal 10 baje bank jaana”, “250 lunch pe kharch hue” ya “passport kaha rakha hai?”'
 
-const isQuestion = (input: string) => QUESTION_START.test(input) || (input.includes('?') && !REMINDER_REQUEST.test(input))
+const isQuestion = (input: string) => QUESTION_START.test(input) || ((input.includes('?') || /\b(?:kidhar|kidhr|kahan|kahaan|where)\b/i.test(input)) && !REMINDER_REQUEST.test(input))
 const DURATION_HINT = /\b(?:\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten|half|ek|do|teen|chaar|paanch|das|aadha|aadhe|dedh)\b/i
 
 // ---------- retrieval ----------
@@ -62,10 +63,10 @@ export function describe(r: AnyRecord): string {
 }
 
 export function search(records: AnyRecord[], q: string, limit = 12): AnyRecord[] {
-  const qw = words(q).filter((w) => !STOP.has(w))
+  const qw = words(q).filter((w) => !STOP.has(w)).map(sounds)
   if (!qw.length) return []
   const scored = records.filter((r) => !r.deletedAt && !r.secret && r.type !== 'vault').map((r) => {
-    const t = recordText(r).toLowerCase()
+    const t = sounds(recordText(r))
     let s = 0
     for (const w of qw) if (t.includes(w)) s += w.length > 4 ? 2 : 1
     return { r, s }
@@ -166,14 +167,67 @@ const FIELD_WORDS = /\b(?:ka|ki|ke)\s+(?:amount|date|time|din|naam|name|title|ca
 // Jobs and settings of the app itself, never a capture.
 const APP_WORDS = /\b(?:backup|sync|scan|sms\s+(?:check|padh\w*|dekh\w*)|budget|setting\w*|morning brief|night review|(?:money|tasks?|notes?|calendar|settings|today)\s+(?:dikha\w*|khol\w*|open))\b|\bopen\s+(?:money|tasks?|notes?|calendar|settings|today)\b/i
 /** The user names an existing record and one of its fields. */
-const editsExisting = (input: string, records: AnyRecord[]) => FIELD_WORDS.test(input) && search(records, input, 3).some((r) => r.type !== 'vault' && !r.secret)
+const EDIT_VERB = /\b(?:kar\s*do|kardo|kr\s*do|krdo|kar\s*de|repeat|pin|unpin)\b|\bab\b.*\b(?:mein|me|par|pe)\b/i
+const editsExisting = (input: string, records: AnyRecord[]) => (FIELD_WORDS.test(input) && search(records, input, 3).some((r) => r.type !== 'vault' && !r.secret))
+  || (EDIT_VERB.test(input) && records.some((r) => r.type !== 'vault' && !r.secret && !r.deletedAt && namedIn(r, input)))
+
+/** Settings said plainly ("night review 10 baje", "budget 20k", "auto sms band"): read here, not guessed. */
+function ruleSettings(input: string): { key: SettingKey; value: string }[] {
+  const s = input.toLowerCase(), out: { key: SettingKey; value: string }[] = []
+  const clock = (from: number, night: boolean) => {
+    const m = s.slice(from).match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?/)
+    if (!m) return
+    let h = Number(m[1])
+    if (m[3] === 'pm' && h < 12) h += 12
+    if (m[3] === 'am' && h === 12) h = 0
+    if (night && !m[3] && h >= 1 && h <= 11) h += 12
+    return `${String(h).padStart(2, '0')}:${m[2] ?? '00'}`
+  }
+  const night = s.search(/\bnight review\b|\braat ka review\b/), morning = s.search(/\bmorning brief\b|\bsubah ka brief\b/)
+  if (night >= 0) { const v = clock(night, true); if (v) out.push({ key: 'nightTime', value: v }) }
+  if (morning >= 0) { const v = clock(morning, false); if (v) out.push({ key: 'morningTime', value: v }) }
+  const budget = s.match(/\bbudget\b\D{0,25}?(\d[\d,]*(?:\.\d+)?\s*(?:k|hazar|hazaar|lakh|lac)?)\b/)
+  if (budget) out.push({ key: 'monthlyBudget', value: budget[1].trim() })
+  const onOff = (at: RegExp, key: SettingKey) => {
+    if (!at.test(s)) return
+    if (/\b(?:band|bandh|off|stop|nahi|disable)\b/.test(s)) out.push({ key, value: 'false' })
+    else if (/\b(?:chalu|on|shuru|start|enable)\b/.test(s)) out.push({ key, value: 'true' })
+  }
+  onOff(/\bauto[- ]?(?:read )?sms\b|\bsms auto\b/, 'smsAuto')
+  onOff(/\bphone backup\b/, 'phoneBackup')
+  return out
+}
+
+const RULE_RUNS: [Run, RegExp][] = [
+  ['drive_backup', /\bdrive\b.*\bbackup\b|\bbackup\b.*\bdrive\b/i],
+  ['backup', /\bbackup\b.*\b(?:le|lo|lelo|kar|karo|bana|banao|now|abhi)\b|\btake a backup\b|\bbackup (?:now|karo|lo)\b/i],
+  ['sms_scan', /\b(?:sms|messages?)\b.*\b(?:check|scan|padh\w*|dekh\w*|read)\b|\b(?:check|scan|read)\b.*\b(?:sms|messages?)\b/i],
+  ['calendar_sync', /\bcalendar\b.*\bsync\b|\bsync\b.*\bcalendar\b/i],
+  ['open_money', /\bmoney\b.*\b(?:dikha\w*|khol\w*|open)\b|\b(?:open|show)\b.*\bmoney\b/i],
+  ['open_tasks', /\btasks?\b.*\b(?:khol\w*|open)\b|\bopen\b.*\btasks?\b/i],
+  ['open_calendar', /\bcalendar\b.*\b(?:khol\w*|open)\b|\bopen\b.*\bcalendar\b/i],
+  ['open_settings', /\bsettings?\b.*\b(?:khol\w*|open)\b|\bopen\b.*\bsettings?\b/i],
+  ['open_notes', /\bnotes\b.*\b(?:khol\w*|open)\b|\bopen\b.*\bnotes\b/i],
+  ['open_today', /\btoday\b.*\b(?:khol\w*|open)\b|\bopen\b.*\btoday\b/i],
+]
+function ruleRuns(input: string, settings: { key: SettingKey }[]): Run[] {
+  let out = RULE_RUNS.filter(([run, re]) => RUNS.includes(run) && re.test(input)).map(([run]) => run)
+  // "drive pe backup" is the Drive job; "phone backup off" is a setting, not a backup.
+  if (out.includes('drive_backup') || settings.some((x) => x.key === 'phoneBackup')) out = out.filter((r) => r !== 'backup')
+  return out
+}
+
+/** Settings are checked before they are shown as done; a bad one is said, never applied. */
+function checkSettings(list: { key: SettingKey; value: string }[]) {
+  const ok: { key: SettingKey; value: string }[] = [], bad: string[] = []
+  for (const x of list) { const p = parseSetting(x.key, x.value); if (typeof p === 'string') bad.push(`${x.key}: ${p}`); else ok.push(x) }
+  return { ok, bad }
+}
 
 export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = []): Promise<AssistantReply> {
   const now = new Date()
-  if (/\p{Script=Devanagari}/u.test(input)) {
-    const roman = await spokenHinglish(input)
-    if (REMINDER_REQUEST.test(roman)) input = roman
-  }
+  // Hindi script: Ember's rules and Gemma both work on the Roman form ("रेंट का अमाउंट" → "rent ka amount").
+  if (/\p{Script=Devanagari}/u.test(input)) input = (await spokenHinglish(input)) || input
   // Answer at once: nothing to save, and no need to wait for the model.
   if (isSmallTalk(input)) return { text: SMALL_TALK_REPLY, proposals: [], usedModel: false }
   const isQ = isQuestion(input)
@@ -220,6 +274,14 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   if (isQ && UDHAAR_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: udhaarAnswer(f), proposals: [], usedModel: false }
   // Spending totals are sums: counted here, never guessed by the model.
   if (isQ && SPEND_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: ruleAnswer(input, [], f), proposals: [], usedModel: false }
+  // Only a setting or an app job, said plainly: done here at once, no model needed.
+  const saidSettings = isQ ? [] : ruleSettings(input)
+  const saidRuns = isQ ? [] : ruleRuns(input, saidSettings)
+  if ((saidSettings.length || saidRuns.length) && !/\b(?:aur|and|then|phir)\b|,/i.test(input) && !records.some((r) => r.type !== 'vault' && !r.secret && !r.deletedAt && r.type !== 'task' && namedIn(r, input) && !/\b(?:backup|calendar|money|settings?|notes|tasks?|sms)\b/i.test(recordName(r)))) {
+    const { ok, bad } = checkSettings(saidSettings)
+    if (ok.length || saidRuns.length) return { text: 'Theek hai.' + (bad.length ? `\n(Nahi kiya: ${bad.join('; ')})` : ''), proposals: [], usedModel: false, ...(ok.length ? { settings: ok } : {}), ...(saidRuns.length ? { runs: saidRuns } : {}) }
+    return { text: `Ye setting nahi badli: ${bad.join('; ')}`, proposals: [], usedModel: false }
+  }
   const changeRequested = !isQ && (explicitRecordChange(input) || NOTE_APPEND.test(input) || editsExisting(input, records)) && !REMINDER_REQUEST.test(input)
   const refs = new Refs()
   // "mere notes padh ke batao": the kind is named but no record is, so search finds nothing. Show that kind up front.
@@ -264,14 +326,36 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         one.fields.due = original.fields.due; one.fields.remind = true
         one.summary = `Task — remind ${fmtWhen(original.fields.due)}`
       }
-      const plan = isQ ? undefined : planChanges(turn.change ?? [], refs, input, now)
+      let steps: Step[] = turn.change ?? []
+      if (!isQ && proposals.length && !steps.length) {
+        const named1 = given.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault' && !r.secret && namedIn(r, input))
+        const notes = named1.filter((r) => r.type === 'note')
+        const ref = (r: (typeof named1)[number]) => refs.refOf(r) ?? ''
+        // "add milk to groceries note": Gemma made a new item; it belongs in that note.
+        if (notes.length === 1 && /\bnotes?\b/i.test(input) && /\b(?:add|jod\w*|likh\w*|daal\w*|dal)\b/i.test(input) && ref(notes[0])) {
+          const title = sounds(recordName(notes[0]))
+          steps = (turn.add ?? []).map((a) => ({ do: 'append' as const, ref: ref(notes[0]), value: a.split(/\s+/).filter((w) => !['to', 'in', 'into', 'mein', 'me', 'note', title].includes(sounds(w))).join(' ') || a }))
+          proposals = []
+        } else if (changeRequested) {
+          // A change was asked, so a new card in its place would be wrong. A time for the one named task is a move.
+          const timed = named1.filter((r) => r.type === 'task' || r.type === 'bill')
+          if (timed.length === 1 && proposals.length === 1 && typeof proposals[0].fields.due === 'number' && ref(timed[0])) steps = [{ do: 'move', ref: ref(timed[0]), when: input }]
+          proposals = []
+        }
+      }
+      const plan = isQ ? undefined : planChanges(steps, refs, input, now)
       const agentPlan = plan?.changes.length ? plan : undefined
-      const skipped = plan?.skipped.length ? `\n(Nahi kiya: ${plan.skipped.join('; ')})` : ''
+      let skipped = plan?.skipped.length ? `\n(Nahi kiya: ${plan.skipped.join('; ')})` : ''
       // Jobs run only when the user named them: Gemma never starts a scan or backup on its own here.
       const asked = (r: Run) => ({ sms_scan: /\b(?:sms|message|bank)\w*/i, backup: /\bbackup\b/i, drive_backup: /\bdrive\b/i, calendar_sync: /\bcalendar\b/i }[r as string] ?? new RegExp(`\\b${r.slice(5).replace(/s$/, '')}`, 'i')).test(input)
-      const wanted = turn.run?.filter(asked) ?? []
+      const wanted = [...new Set([...(turn.run?.filter(asked) ?? []), ...saidRuns])]
       const runs = wanted.length ? wanted : undefined
-      const settings = !isQ && turn.setting?.length ? turn.setting : undefined
+      // Settings read from the user's own words win over Gemma's reading of them; every one is checked.
+      const merged = [...saidSettings, ...(isQ ? [] : turn.setting ?? []).filter((x) => !saidSettings.some((y) => y.key === x.key))]
+      const checked = checkSettings(merged)
+      const settings = checked.ok.length ? checked.ok : undefined
+      const badSettings = checked.bad.length ? `\n(Nahi kiya: ${checked.bad.join('; ')})` : ''
+      skipped += badSettings
       // A setting by name that Gemma didn't set is never turned into a task card.
       if (SETTING_NAMED.test(input) && !settings && !agentPlan && !isQ) return { text: 'Ye setting samajh nahi aayi. Aise bolo: "night review 22:00 kar do", ya Settings mein badal do.', proposals: [], usedModel: true, runs }
       // Gemma only chatted: fall back to the parser's card for anything that clearly is a capture.
@@ -318,7 +402,7 @@ function legacyReply(out: string, input: string, isQ: boolean, changeRequested: 
 
 function ruleAnswer(q: string, hits: AnyRecord[], f: ReturnType<typeof facts>): string {
   const s = q.toLowerCase()
-  if (/kaha|kahan|where|rakha|rakhi/.test(s)) {
+  if (/kaha|kahan|kidhar|where|rakha|rakhi/.test(s)) {
     const items = hits.filter((r): r is Item => r.type === 'item')
     if (items.length) return items.map((i) => `📍 ${i.title}: ${i.place}`).join('\n')
   }
