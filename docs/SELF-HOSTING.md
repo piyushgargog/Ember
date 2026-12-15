@@ -40,17 +40,17 @@ Cloudflare runs the server, so Cloudflare can see the same things plus IP addres
 
 ### Phone alerts and Google Calendar (optional, about 15 minutes)
 
-Without this, sync still works. Changes reach an open app in about a second, and a closed phone app catches up within 15 minutes. With it, your server wakes the phone right away, reminders set on the web ring on the phone even when Ember is closed, and tasks you mark for Calendar go to your Google Calendar. Everything runs on **your own** Google project, so no one else's keys are involved.
+Without this, sync still works. Changes reach an open app in about a second, and a closed phone app catches up within 15 minutes. With it, your server wakes the phone right away, reminders set on the web ring on the phone even when Ember is closed, and tasks you mark for Calendar go to your Google Calendar. Your server also keeps a copy of its sealed files in Ember's hidden folder in your Google Drive, a second or two after every change, in the same layout Drive sync uses. If you ever lose the server, a build with your Google project can restore from Drive. The copy is visible only to Ember (Drive's `drive.appdata` access), never among your own files. Everything runs on **your own** Google project, so no one else's keys are involved.
 
 1. In the [Firebase console](https://console.firebase.google.com/), create a project (or pick an existing one). Add an **Android app** with package name `app.ember`, then download **google-services.json**.
-2. In the [Google Cloud console](https://console.cloud.google.com/), open the same project. Under **APIs & Services → Library**, turn on **Firebase Cloud Messaging API** and **Google Calendar API**.
+2. In the [Google Cloud console](https://console.cloud.google.com/), open the same project. Under **APIs & Services → Library**, turn on **Firebase Cloud Messaging API**, **Google Calendar API** and **Google Drive API**.
 3. Under **APIs & Services → OAuth consent screen**, choose **External** and fill in the app name and your email. Add yourself as a test user, then click **Publish app** so it is **In production**. In Testing, Google ends the connection after 7 days.
 4. Under **APIs & Services → Credentials → Create credentials → OAuth client ID**, choose **Web application**. Under **Authorized redirect URIs**, add `https://<your server address>/api/v1/google/callback`. Ember shows this exact address with a copy button. Keep the client ID and client secret.
 5. In Ember, open **Settings → Sync → Your Ember server → Phone alerts and Google Calendar → Set up**. Choose the google-services.json file, paste the client ID and client secret, type your setup code, and save. The secret is stored only on your server and never shown again.
 6. Click **Connect Google** and sign in. Google may say the app is not verified: it is your own app, so choose **Advanced → Go to (your app)**.
 7. On the phone, open the same card and tap **Turn on alerts for this phone**.
 
-What this adds to your server: your OAuth client and its secret, the refresh token Google gives after you connect, and each phone's push address. Reminders travel encrypted with a key that never leaves your devices. Google and Firebase see only that a sealed message went to your phone. To undo it, use **Disconnect Google**, or **Change setup → Remove**.
+What this adds to your server: your OAuth client and its secret, which Drive file holds which server file, the refresh token Google gives after you connect, and each phone's push address. Reminders travel encrypted with a key that never leaves your devices. Google and Firebase see only that a sealed message went to your phone. To undo it, use **Disconnect Google**, or **Change setup → Remove**.
 
 ## 2. Build everything yourself
 

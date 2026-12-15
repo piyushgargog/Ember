@@ -11,6 +11,7 @@
 //! Changing the setup code in Cloudflare disconnects every device.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use base64::Engine;
@@ -36,6 +37,10 @@ const WAKE_DELAY_MS: u64 = 1_500;
 const MAX_REMINDERS_PER_MINUTE: i64 = 30;
 const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar";
 const PUSH_SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
+/// Only Ember's own hidden folder in the owner's Drive, never their files.
+const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.appdata";
+/// Drive calls per alarm. Cloudflare's free plan allows 50 outgoing requests per invocation.
+const DRIVE_BUDGET: usize = 35;
 const LIVE_PROTOCOL: &str = "ember-live";
 
 const SECURITY_HEADERS: [(&str, &str); 6] = [
@@ -273,6 +278,22 @@ async fn send(
     Some((status, response.text().await.unwrap_or_default()))
 }
 
+async fn send_bytes(
+    method: Method,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Option<(u16, String)> {
+    let mut init = RequestInit::new();
+    init.with_method(method)
+        .with_headers(headers_of(headers).ok()?)
+        .with_body(Some(js_sys::Uint8Array::from(body).into()));
+    let request = Request::new_with_init(url, &init).ok()?;
+    let mut response = Fetch::Request(request).send().await.ok()?;
+    let status = response.status_code();
+    Some((status, response.text().await.unwrap_or_default()))
+}
+
 async fn post_form(url: &str, pairs: &[(&str, &str)]) -> Option<(u16, Value)> {
     let (status, text) = send(
         Method::Post,
@@ -314,6 +335,12 @@ struct FileRow {
     modified: f64,
     rev: f64,
     size: f64,
+}
+
+#[derive(Deserialize)]
+struct Mirrored {
+    id: String,
+    drive_id: String,
 }
 
 #[derive(Deserialize)]
@@ -373,6 +400,8 @@ impl DurableObject for VaultStore {
             "CREATE TABLE IF NOT EXISTS failures (at INTEGER NOT NULL)",
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS sends (at INTEGER NOT NULL)",
+            // Which server file is which file in the owner's Drive, and the revision copied there.
+            "CREATE TABLE IF NOT EXISTS drive (id TEXT PRIMARY KEY, drive_id TEXT NOT NULL, rev INTEGER NOT NULL)",
         ] {
             sql.exec(statement, None).expect("create table");
         }
@@ -408,8 +437,12 @@ impl DurableObject for VaultStore {
                 vec![skip.into()],
             )?
             .to_array()?;
-        let rev = self.rev().to_string();
-        self.send_push(&targets, json!({ "data": { "type": "sync", "rev": rev }, "android": { "priority": "NORMAL", "ttl": "600s", "collapse_key": "ember-sync" } })).await?;
+        if !from.is_empty() {
+            let rev = self.rev().to_string();
+            self.send_push(&targets, json!({ "data": { "type": "sync", "rev": rev }, "android": { "priority": "NORMAL", "ttl": "600s", "collapse_key": "ember-sync" } })).await?;
+        }
+        // A failed Drive copy is retried by the next alarm; it never holds up the phone alerts above.
+        let _ = self.mirror_drive().await;
         Response::ok("")
     }
 
@@ -499,19 +532,21 @@ impl VaultStore {
         for waiter in self.waiters.borrow_mut().drain(..) {
             let _ = waiter.send(());
         }
-        if !self.push_ready()
-            || self.count(
+        let wake = self.push_ready()
+            && self.count(
                 "SELECT COUNT(*) AS n FROM devices WHERE push IS NOT NULL AND id <> ?",
                 vec![from.into()],
-            )? == 0
-        {
+            )? > 0;
+        if !wake && !self.drive_ready() {
             return Ok(());
         }
-        let mut pending: Vec<String> = self.meta("wakeFrom").unwrap_or_default();
-        if !pending.iter().any(|id| id == from) {
-            pending.push(from.to_string());
+        if wake {
+            let mut pending: Vec<String> = self.meta("wakeFrom").unwrap_or_default();
+            if !pending.iter().any(|id| id == from) {
+                pending.push(from.to_string());
+            }
+            self.set_meta("wakeFrom", Some(json!(pending)))?;
         }
-        self.set_meta("wakeFrom", Some(json!(pending)))?;
         if self.state.storage().get_alarm().await?.is_none() {
             self.state
                 .storage()
@@ -697,9 +732,10 @@ impl VaultStore {
             }
             (Method::Delete, ["google"]) => {
                 self.revoke().await;
-                for key in ["googleGrant", "googleAccess", "pushError"] {
+                for key in ["googleGrant", "googleAccess", "pushError", "driveMirror"] {
                     self.set_meta(key, None)?;
                 }
+                self.sql().exec("DELETE FROM drive", None)?;
                 respond(&json!({ "ok": true }), 200, &[])
             }
             _ => fail(404, "Not found."),
@@ -969,8 +1005,9 @@ impl VaultStore {
                 "google": {
                     "configured": config.is_some(), "clientId": config.as_ref().map(|c| c.client_id.clone()),
                     "connected": grant.is_some(), "email": grant.as_ref().and_then(|g| g.email.clone()),
-                    "calendar": has(CALENDAR_SCOPE), "push": has(PUSH_SCOPE),
+                    "calendar": has(CALENDAR_SCOPE), "push": has(PUSH_SCOPE), "drive": has(DRIVE_SCOPE),
                 },
+                "drive": self.meta::<Value>("driveMirror"),
                 "redirect": format!("{}{API}google/callback", url.origin().ascii_serialization()),
             }),
             200,
@@ -1083,20 +1120,23 @@ impl VaultStore {
             return Ok(wrong);
         }
         self.revoke().await;
-        for key in ["googleConfig", "googleGrant", "googleAccess", "pushError"] {
+        for key in [
+            "googleConfig",
+            "googleGrant",
+            "googleAccess",
+            "pushError",
+            "driveMirror",
+        ] {
             self.set_meta(key, None)?;
         }
+        self.sql().exec("DELETE FROM drive", None)?;
         self.sql().exec("UPDATE devices SET push = NULL", None)?;
         respond(&json!({ "ok": true }), 200, &[])
     }
 
     async fn revoke(&self) {
         if let Some(grant) = self.meta::<GoogleGrant>("googleGrant") {
-            let _ = post_form(
-                "https://oauth2.googleapis.com/revoke",
-                &[("token", &grant.refresh)],
-            )
-            .await;
+            let _ = post_form(&self.google_url("revoke"), &[("token", &grant.refresh)]).await;
         }
     }
 
@@ -1114,7 +1154,7 @@ impl VaultStore {
             json!(now + 10 * 60_000),
         );
         self.set_meta("oauthStates", Some(Value::Object(states)))?;
-        let mut scopes = vec!["openid", "email", CALENDAR_SCOPE];
+        let mut scopes = vec!["openid", "email", CALENDAR_SCOPE, DRIVE_SCOPE];
         if config.firebase.is_some() {
             scopes.push(PUSH_SCOPE);
         }
@@ -1176,7 +1216,7 @@ impl VaultStore {
         };
         let redirect = format!("{}{API}google/callback", url.origin().ascii_serialization());
         let result = post_form(
-            "https://oauth2.googleapis.com/token",
+            &self.google_url("token"),
             &[
                 ("code", &code),
                 ("client_id", &config.client_id),
@@ -1236,6 +1276,9 @@ impl VaultStore {
         if config.firebase.is_some() && !scopes.iter().any(|s| s == PUSH_SCOPE) {
             missing.push("phone alerts");
         }
+        if !scopes.iter().any(|s| s == DRIVE_SCOPE) {
+            missing.push("the Google Drive copy");
+        }
         if !missing.is_empty() {
             return page(
                 "Google is partly connected",
@@ -1253,6 +1296,287 @@ impl VaultStore {
         )
     }
 
+    /// Google's address; tests point it at a local stand-in (only on this machine).
+    fn google_url(&self, what: &str) -> String {
+        let base = env_text(&self.env, "EMBER_GOOGLE_TEST_BASE");
+        let local = base.starts_with("http://127.0.0.1:") || base.starts_with("http://localhost:");
+        match (what, local) {
+            ("token", true) => format!("{base}/token"),
+            ("token", false) => "https://oauth2.googleapis.com/token".into(),
+            ("revoke", true) => format!("{base}/revoke"),
+            ("revoke", false) => "https://oauth2.googleapis.com/revoke".into(),
+            (_, true) => base,
+            (_, false) => "https://www.googleapis.com".into(),
+        }
+    }
+
+    fn drive_ready(&self) -> bool {
+        self.meta::<GoogleGrant>("googleGrant")
+            .is_some_and(|g| g.scopes.iter().any(|s| s == DRIVE_SCOPE))
+    }
+
+    fn file_bytes(&self, id: &str) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        for row in self
+            .sql()
+            .exec(
+                "SELECT data FROM chunks WHERE id = ? ORDER BY n",
+                vec![id.into()],
+            )?
+            .raw()
+        {
+            if let Some(SqlStorageValue::Blob(bytes)) = row?.into_iter().next() {
+                out.extend_from_slice(&bytes);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Names and ids of what is already in Ember's hidden Drive folder (from Drive sync before the server).
+    async fn drive_names(&self, auth: &str, budget: &mut usize) -> Option<HashMap<String, String>> {
+        let mut names = HashMap::new();
+        let mut page = String::new();
+        loop {
+            if *budget == 0 {
+                return None;
+            }
+            *budget -= 1;
+            let url = format!(
+                "{}/drive/v3/files?spaces=appDataFolder&pageSize=1000&fields=nextPageToken,files(id,name)&q={}{}",
+                self.google_url("api"),
+                js_sys::encode_uri_component("trashed = false"),
+                if page.is_empty() {
+                    String::new()
+                } else {
+                    format!("&pageToken={}", js_sys::encode_uri_component(&page))
+                },
+            );
+            let (status, text) = send(Method::Get, &url, &[("Authorization", auth)], None).await?;
+            if status != 200 {
+                return None;
+            }
+            let value: Value = serde_json::from_str(&text).ok()?;
+            for file in value["files"].as_array().into_iter().flatten() {
+                if let (Some(name), Some(id)) = (file["name"].as_str(), file["id"].as_str()) {
+                    names
+                        .entry(name.to_string())
+                        .or_insert_with(|| id.to_string());
+                }
+            }
+            match value["nextPageToken"].as_str() {
+                Some(next) if !next.is_empty() => page = next.to_string(),
+                _ => return Some(names),
+            }
+        }
+    }
+
+    /// Keeps the owner's Drive (Ember's hidden folder) the same as this server: the same sealed files,
+    /// in the layout Drive sync uses, so any device can restore from Drive. Google sees only sealed bytes.
+    async fn mirror_drive(&self) -> Result<()> {
+        if !self.drive_ready() {
+            return Ok(());
+        }
+        let fail_with = |this: &Self, message: &str| -> Result<()> {
+            this.set_meta("driveMirror", Some(json!({ "at": this.meta::<Value>("driveMirror").and_then(|m| m.get("at").cloned()), "error": message })))
+        };
+        let Some(access) = self.access().await? else {
+            return fail_with(self, "Google is not connected.");
+        };
+        let auth = format!("Bearer {}", access.token);
+        let api = self.google_url("api");
+        let mut budget = DRIVE_BUDGET;
+
+        // Files removed from the server leave Drive too.
+        let mirrored: Vec<Mirrored> = self
+            .sql()
+            .exec(
+                "SELECT id, drive_id FROM drive WHERE id NOT IN (SELECT id FROM files)",
+                None,
+            )?
+            .to_array()?;
+        for gone in mirrored {
+            if budget == 0 {
+                break;
+            }
+            budget -= 1;
+            let reply = send(
+                Method::Delete,
+                &format!("{api}/drive/v3/files/{}", gone.drive_id),
+                &[("Authorization", &auth)],
+                None,
+            )
+            .await;
+            match reply {
+                Some((status, _)) if (200..300).contains(&status) || status == 404 => {
+                    self.sql()
+                        .exec("DELETE FROM drive WHERE id = ?", vec![gone.id.into()])?;
+                }
+                Some((401 | 403, _)) => {
+                    self.set_meta("googleAccess", None)?;
+                    return fail_with(
+                        self,
+                        "Google Drive refused the copy. Connect Google again in Settings.",
+                    );
+                }
+                _ => {
+                    return self
+                        .retry_drive("Google Drive could not be reached. Ember tries again soon.")
+                        .await;
+                }
+            }
+        }
+
+        // New and changed files go up.
+        let todo: Vec<FileRow> = self
+            .sql()
+            .exec("SELECT f.id, f.name, f.modified, f.rev, f.size FROM files f LEFT JOIN drive d ON d.id = f.id WHERE d.rev IS NULL OR d.rev <> f.rev ORDER BY f.modified", None)?
+            .to_array()?;
+        let mut existing: Option<HashMap<String, String>> = None;
+        let mut done = 0;
+        for file in &todo {
+            if budget < 2 {
+                break;
+            }
+            let known: Option<String> = self
+                .sql()
+                .exec(
+                    "SELECT id, drive_id FROM drive WHERE id = ?",
+                    vec![file.id.as_str().into()],
+                )?
+                .to_array::<Mirrored>()?
+                .into_iter()
+                .next()
+                .map(|m| m.drive_id);
+            let mut target = known;
+            if target.is_none() {
+                if existing.is_none() {
+                    existing = self.drive_names(&auth, &mut budget).await;
+                    if existing.is_none() {
+                        return self
+                            .retry_drive(
+                                "Google Drive could not be listed. Ember tries again soon.",
+                            )
+                            .await;
+                    }
+                }
+                target = existing
+                    .as_ref()
+                    .and_then(|names| names.get(&file.name).cloned());
+            }
+            // Read the bytes and the revision together, with no await in between.
+            let rev = file.rev as i64;
+            let current: Option<f64> = self
+                .sql()
+                .exec(
+                    "SELECT id, name, modified, rev, size FROM files WHERE id = ?",
+                    vec![file.id.as_str().into()],
+                )?
+                .to_array::<FileRow>()?
+                .into_iter()
+                .next()
+                .map(|f| f.rev);
+            if current.map(|r| r as i64) != Some(rev) {
+                continue; // changed again or removed: the next alarm handles it
+            }
+            let bytes = self.file_bytes(&file.id)?;
+            budget -= 1;
+            let mut reply = match &target {
+                Some(drive_id) => {
+                    send_bytes(
+                        Method::Patch,
+                        &format!(
+                            "{api}/upload/drive/v3/files/{drive_id}?uploadType=media&fields=id"
+                        ),
+                        &[
+                            ("Authorization", &auth),
+                            ("Content-Type", "application/octet-stream"),
+                        ],
+                        &bytes,
+                    )
+                    .await
+                }
+                None => None,
+            };
+            if target.is_none() || matches!(reply, Some((404, _))) {
+                if target.is_some() {
+                    budget = budget.saturating_sub(1);
+                }
+                let boundary = format!("ember{}", random_token());
+                let meta = json!({ "name": file.name, "parents": ["appDataFolder"] }).to_string();
+                let mut body = format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
+                body.extend_from_slice(&bytes);
+                body.extend_from_slice(format!("\r\n--{boundary}--").as_bytes());
+                let content_type = format!("multipart/related; boundary={boundary}");
+                reply = send_bytes(
+                    Method::Post,
+                    &format!("{api}/upload/drive/v3/files?uploadType=multipart&fields=id"),
+                    &[("Authorization", &auth), ("Content-Type", &content_type)],
+                    &body,
+                )
+                .await;
+            }
+            match reply {
+                Some((status, text)) if (200..300).contains(&status) => {
+                    let id = serde_json::from_str::<Value>(&text)
+                        .ok()
+                        .and_then(|v| v["id"].as_str().map(String::from))
+                        .or(target.clone());
+                    let Some(drive_id) = id else {
+                        return self
+                            .retry_drive(
+                                "Google Drive gave an unexpected answer. Ember tries again soon.",
+                            )
+                            .await;
+                    };
+                    self.sql().exec(
+                        "INSERT OR REPLACE INTO drive (id, drive_id, rev) VALUES (?, ?, ?)",
+                        vec![file.id.as_str().into(), drive_id.into(), rev.into()],
+                    )?;
+                    done += 1;
+                }
+                Some((401 | 403, _)) => {
+                    self.set_meta("googleAccess", None)?;
+                    return fail_with(
+                        self,
+                        "Google Drive refused the copy. Connect Google again in Settings.",
+                    );
+                }
+                _ => {
+                    return self
+                        .retry_drive("Google Drive could not be reached. Ember tries again soon.")
+                        .await;
+                }
+            }
+        }
+        let left = todo.len().saturating_sub(done) as i64
+            + self.count(
+                "SELECT COUNT(*) AS n FROM drive WHERE id NOT IN (SELECT id FROM files)",
+                vec![],
+            )?;
+        self.set_meta("driveMirror", Some(json!({ "at": now(), "pending": left })))?;
+        if left > 0 && self.state.storage().get_alarm().await?.is_none() {
+            self.state
+                .storage()
+                .set_alarm(Duration::from_millis(1_000))
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn retry_drive(&self, message: &str) -> Result<()> {
+        let at = self
+            .meta::<Value>("driveMirror")
+            .and_then(|m| m.get("at").cloned());
+        self.set_meta("driveMirror", Some(json!({ "at": at, "error": message })))?;
+        if self.state.storage().get_alarm().await?.is_none() {
+            self.state
+                .storage()
+                .set_alarm(Duration::from_millis(5 * 60_000))
+                .await?;
+        }
+        Ok(())
+    }
+
     /// A short-lived Google access token, refreshed with the stored grant.
     async fn access(&self) -> Result<Option<Access>> {
         if let Some(cached) = self
@@ -1268,7 +1592,7 @@ impl VaultStore {
             return Ok(None);
         };
         let result = post_form(
-            "https://oauth2.googleapis.com/token",
+            &self.google_url("token"),
             &[
                 ("client_id", &config.client_id),
                 ("client_secret", &config.client_secret),

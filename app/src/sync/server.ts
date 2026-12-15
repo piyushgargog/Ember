@@ -125,7 +125,9 @@ export const serverFiles = {
 export interface FirebaseOptions { appId: string; apiKey: string; projectId: string; senderId: string }
 export interface ServerConfig {
   push: FirebaseOptions | null; pushReady: boolean; pushDevices: number; thisDevicePush: boolean; pushError: string | null
-  google: { configured: boolean; clientId: string | null; connected: boolean; email: string | null; calendar: boolean; push: boolean }
+  google: { configured: boolean; clientId: string | null; connected: boolean; email: string | null; calendar: boolean; push: boolean; drive?: boolean }
+  /** The server's copy in the owner's Drive (older servers leave it out). */
+  drive?: { at?: number | null; pending?: number; error?: string } | null
   redirect: string
 }
 

@@ -1,6 +1,6 @@
 import { For, Show, createSignal, onMount, type Accessor } from 'solid-js'
 import { Capacitor } from '@capacitor/core'
-import { Server, RefreshCw, Bell, CalendarDays, Copy, Fingerprint } from 'lucide-solid'
+import { Server, RefreshCw, Bell, CalendarDays, Copy, Fingerprint, HardDrive } from 'lucide-solid'
 import { Btn, Card, Input, Label, toast, useBusy } from './ui'
 import {
   forgetServer, pairServer, parseGoogleServices, probeServer, serverConfig, serverDevices, serverGoogleDisconnect, serverGoogleStart,
@@ -142,6 +142,15 @@ function PasskeyHome(props: { host: string }) {
   </Show>
 }
 
+/** What the server's copy in Drive is doing, in a few words. */
+function driveText(c: ServerConfig) {
+  if (!c.google.drive) return 'off (Disconnect Google, then Connect Google, and allow Drive)'
+  const d = c.drive
+  if (d?.pending) return `copying, ${d.pending} file${d.pending === 1 ? '' : 's'} left`
+  if (d?.at) return `up to date (${new Date(d.at).toLocaleString()})`
+  return 'starts with the next change'
+}
+
 /** Phone alerts (Firebase) and Google Calendar, both through the owner's own Google project. */
 function ServerGoogleCard() {
   const [config, setConfig] = createSignal<ServerConfig>()
@@ -159,11 +168,13 @@ function ServerGoogleCard() {
   const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast('Copied'))
   return <Show when={config()}>{(c) => <div class="mt-3 border-t border-neutral-800 pt-3">
     <p class="flex items-center gap-2 text-sm font-medium"><Bell size={14} />Phone alerts and Google Calendar</p>
-    <Show when={c().google.configured} fallback={<p class="mt-1 text-sm text-neutral-400">Optional. Uses your own Google project, so reminders reach your phone even when Ember is closed, and tasks can go to your Google Calendar.</p>}>
+    <Show when={c().google.configured} fallback={<p class="mt-1 text-sm text-neutral-400">Optional. Uses your own Google project, so reminders reach your phone even when Ember is closed, tasks can go to your Google Calendar, and your Google Drive keeps a sealed copy of this server.</p>}>
       <ul class="mt-1 space-y-0.5 text-sm text-neutral-400">
         <li>Google: {c().google.connected ? <b class="text-neutral-200">{c().google.email ?? 'connected'}</b> : 'not connected yet'}</li>
         <li><CalendarDays size={13} class="mr-1 inline" />Calendar: {c().google.calendar ? 'on' : 'off'}</li>
         <li><Bell size={13} class="mr-1 inline" />Phone alerts: {c().pushReady ? `ready, ${c().pushDevices} phone${c().pushDevices === 1 ? '' : 's'}` : c().push ? 'connect Google to finish' : 'off'}{c().thisDevicePush ? ' (this phone included)' : ''}</li>
+        <Show when={c().google.connected}><li><HardDrive size={13} class="mr-1 inline" />Google Drive copy: {driveText(c())}</li></Show>
+        <Show when={c().drive?.error}><li class="text-amber-300">{c().drive!.error}</li></Show>
         <Show when={c().pushError}><li class="text-amber-300">{c().pushError}</li></Show>
       </ul>
     </Show>

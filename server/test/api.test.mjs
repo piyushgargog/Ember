@@ -2,21 +2,67 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { unstable_startWorker } from 'wrangler'
 
 const CODE = 'test-setup-code-orange-kite'
-let worker, base
+let worker, base, google
+
+// A stand-in for Google's token endpoint and Drive's hidden app folder, on this machine only.
+async function startFakeGoogle() {
+  const drive = new Map() // id -> { name, bytes }
+  let next = 1
+  const server = createServer(async (req, res) => {
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const body = Buffer.concat(chunks)
+    const url = new URL(req.url, 'http://x')
+    const json = (status, value) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)) }
+    if (url.pathname === '/token') {
+      const form = new URLSearchParams(body.toString())
+      if (form.get('grant_type') === 'authorization_code') return json(200, { access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 3600, scope: 'openid email https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/drive.appdata' })
+      return json(200, { access_token: 'access-2', expires_in: 3600 })
+    }
+    if (url.pathname === '/revoke') return json(200, {})
+    if (req.headers.authorization !== 'Bearer access-1' && req.headers.authorization !== 'Bearer access-2') return json(401, {})
+    const id = url.pathname.split('/').pop()
+    if (req.method === 'GET' && url.pathname === '/drive/v3/files') return json(200, { files: [...drive].map(([id, f]) => ({ id, name: f.name })) })
+    if (req.method === 'DELETE') { const had = drive.delete(id); return json(had ? 204 : 404, {}) }
+    if (req.method === 'PATCH') { if (!drive.has(id)) return json(404, {}); drive.get(id).bytes = body; return json(200, { id }) }
+    if (req.method === 'POST' && url.searchParams.get('uploadType') === 'multipart') {
+      const boundary = '--' + /boundary=(.+)$/.exec(req.headers['content-type'])[1]
+      const parts = []
+      let at = body.indexOf(boundary)
+      while (at >= 0) {
+        const start = body.indexOf('\r\n\r\n', at) + 4
+        const end = body.indexOf('\r\n' + boundary, start)
+        if (start < 4 || end < 0) break
+        parts.push(body.subarray(start, end))
+        at = end + 2
+      }
+      const meta = JSON.parse(parts[0].toString())
+      assert.deepEqual(meta.parents, ['appDataFolder'], 'only the hidden app folder')
+      const newId = 'd' + next++
+      drive.set(newId, { name: meta.name, bytes: Buffer.from(parts[1]) })
+      return json(200, { id: newId })
+    }
+    json(400, { error: 'unexpected ' + req.method + ' ' + req.url })
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  return { server, drive, base: `http://127.0.0.1:${server.address().port}` }
+}
 const call = (path, init = {}) => worker.fetch(new URL(path, base), init)
 const authed = (token, init = {}) => ({ ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers ?? {}) } })
 
 before(async () => {
   // Use a local web build (set EMBER_WEB_DIR, default ../app/dist) so tests never download anything.
   process.env.EMBER_WEB_DIR ??= new URL('../../app/dist', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
-  writeFileSync('.dev.vars', `EMBER_SETUP_CODE=${CODE}\n`)
+  google = await startFakeGoogle()
+  writeFileSync('.dev.vars', `EMBER_SETUP_CODE=${CODE}\nEMBER_GOOGLE_TEST_BASE=${google.base}\n`)
   worker = await unstable_startWorker({ config: 'wrangler.jsonc', build: { }, dev: { persist: false, server: { port: 0 } } })
   base = (await worker.url).toString()
 })
-after(async () => { await worker?.dispose(); rmSync('.dev.vars', { force: true }) })
+after(async () => { await worker?.dispose(); google?.server.close(); rmSync('.dev.vars', { force: true }) })
 
 async function pair(name = 'Phone', code = CODE) {
   const r = await call('/api/v1/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name }) })
@@ -161,6 +207,47 @@ test('push tokens, encrypted reminders and the Google project setup', async () =
   config = await (await call('/api/v1/config', authed(phone.token))).json()
   assert.equal(config.google.configured, false)
   assert.equal(config.push, null)
+})
+
+test('with Google connected, the server keeps Ember\'s hidden Drive folder the same as itself', async () => {
+  const web = (await pair('Web')).body
+  const until = async (check, what) => {
+    for (let i = 0; i < 100; i++) { if (check()) return; await new Promise((r) => setTimeout(r, 100)) }
+    assert.fail('timed out waiting for ' + what)
+  }
+  // What Drive sync left behind before the server existed, plus a dated backup the server must not touch.
+  google.drive.set('old-header', { name: 'ember-vault.json', bytes: Buffer.from('old header') })
+  google.drive.set('backup', { name: 'ember-backup-2026-12-15.json', bytes: Buffer.from('backup') })
+
+  const save = await call('/api/v1/google/config', authed(web.token, { method: 'PUT', body: JSON.stringify({ code: CODE, clientId: '123456789012-abcdefghijklmnop.apps.googleusercontent.com', clientSecret: 'GOCSPX-test-secret-value-123' }) }))
+  assert.equal(save.status, 200)
+  const start = await (await call('/api/v1/google/start', authed(web.token, { method: 'POST' }))).json()
+  const url = new URL(start.url)
+  assert.ok(url.searchParams.get('scope').split(' ').includes('https://www.googleapis.com/auth/drive.appdata'))
+  const back = await call(`/api/v1/google/callback?state=${url.searchParams.get('state')}&code=ok`)
+  assert.equal(back.status, 200, await back.text())
+
+  const put = (id, name, bytes) => call(`/api/v1/files/${id}`, authed(web.token, { method: 'PUT', headers: { Authorization: `Bearer ${web.token}`, 'X-Ember-Name': name, 'Content-Type': 'application/octet-stream' }, body: bytes }))
+  const batch = 'a'.repeat(32) + '.bin'
+  const sealed = Buffer.from(Array.from({ length: 300 }, (_, i) => i % 256))
+  assert.equal((await put('file-header-1', 'ember-vault.json', Buffer.from('header v1'))).status, 200)
+  assert.equal((await put('file-batch-1', batch, sealed)).status, 200)
+
+  const byName = (name) => [...google.drive].filter(([, f]) => f.name === name)
+  await until(() => byName(batch).length === 1 && google.drive.get('old-header').bytes.toString() === 'header v1', 'the first copy')
+  assert.ok(byName(batch)[0][1].bytes.equals(sealed), 'sealed bytes arrive unchanged')
+  assert.equal(byName('ember-vault.json').length, 1, 'the existing Drive header is updated, not duplicated')
+  assert.equal(google.drive.get('backup').bytes.toString(), 'backup', 'dated backups are left alone')
+  let config = await (await call('/api/v1/config', authed(web.token))).json()
+  assert.equal(config.google.drive, true)
+  await until(() => config.drive?.pending === 0 || (call('/api/v1/config', authed(web.token)).then((r) => r.json()).then((c) => { config = c }), false), 'the status')
+
+  assert.equal((await put('file-header-1', 'ember-vault.json', Buffer.from('header v2'))).status, 200)
+  assert.equal((await call('/api/v1/files/file-batch-1', authed(web.token, { method: 'DELETE' }))).status, 200)
+  await until(() => byName(batch).length === 0 && google.drive.get('old-header').bytes.toString() === 'header v2', 'the change and the removal')
+
+  await call('/api/v1/files/file-header-1', authed(web.token, { method: 'DELETE' }))
+  assert.equal((await call('/api/v1/google/config', authed(web.token, { method: 'DELETE', body: JSON.stringify({ code: CODE }) }))).status, 200)
 })
 
 test('wrong setup codes are limited', async () => {
