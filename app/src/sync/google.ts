@@ -1,4 +1,4 @@
-import { STANDALONE_MESSAGE, standaloneApp } from '../lib/build'
+import { STANDALONE, STANDALONE_MESSAGE, standaloneApp } from '../lib/build'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { dataKey, useVault } from '../store/vault'
 import { getMeta } from '../db/db'
@@ -68,8 +68,9 @@ async function renewDriveToken(force = false) {
 }
 
 export async function getToken(interactive = true, service: GoogleService = 'drive'): Promise<string> {
-  // With your own Ember server, Google Calendar goes through your server's Google connection.
-  if (service === 'calendar' && await serverLink().catch(() => undefined)) {
+  // The public app has no Google project of its own: with your Ember server, Calendar goes through the server's
+  // Google connection. Builds that carry the owner's Google project keep signing in directly, as before.
+  if (service === 'calendar' && STANDALONE && await serverLink().catch(() => undefined)) {
     const previous = tokens.calendar
     if (previous && previous.exp > Date.now() + 60_000) return previous.value
     const access = await serverGoogleToken()

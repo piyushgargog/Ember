@@ -15,7 +15,7 @@ export function DriveBackupCard() {
     <p class="mt-1 text-sm text-neutral-400">Every day Ember saves an encrypted backup to your Google Drive{settings().googleEmail ? ` (${settings().googleEmail})` : ''}. The last {DRIVE_KEEP} days are kept. Google sees only sealed files.</p>
     <p class="mt-1 text-xs text-neutral-500">Last backup: {last() ? new Date(last()!).toLocaleString() : 'not yet'}</p>
     <div class="mt-3 flex flex-wrap gap-2">
-      <Btn disabled={busy()} onClick={() => run(async () => { await maybeDailyDriveBackup(true, Date.now(), true); toast('Backed up to Google Drive') })}>Back up now</Btn>
+      <Btn disabled={busy()} onClick={() => run(async () => { if (await maybeDailyDriveBackup(true, Date.now(), true)) toast('Backed up to Google Drive'); else toast('Drive backup is not available in this app') })}>Back up now</Btn>
       <Btn variant="soft" disabled={busy()} onClick={() => run(async () => setList(await listDriveBackups(true)))}>Restore from Drive…</Btn>
     </div>
     <Show when={list()}>{(items) => <div class="mt-3 border-t border-neutral-800 pt-3">

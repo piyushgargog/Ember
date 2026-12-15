@@ -17,3 +17,19 @@ test('the personal build still allows them', async () => {
   const { trustedRelay } = await import('../sync/relayEndpoint')
   expect(trustedRelay('https://script.google.com/macros/s/abcDEF123_-/exec')).toBe('https://script.google.com/macros/s/abcDEF123_-/exec')
 })
+
+test('with a server, only the public app takes Calendar access from the server', async () => {
+  const serverGoogleToken = vi.fn(async () => ({ accessToken: 'from-server', expiresAt: Date.now() + 3600_000 }))
+  vi.doMock('../sync/server', () => ({ serverLink: async () => ({ url: 'https://ember.example.workers.dev', token: 't' }), serverGoogleToken }))
+
+  vi.stubEnv('VITE_EMBER_STANDALONE', '1')
+  expect(await (await import('../sync/google')).getToken(false, 'calendar')).toBe('from-server')
+  expect(serverGoogleToken).toHaveBeenCalledTimes(1)
+
+  vi.resetModules()
+  vi.stubEnv('VITE_EMBER_STANDALONE', '')
+  // The personal build signs in with its own Google project (no native sign-in here, so it fails differently).
+  await expect((await import('../sync/google')).getToken(false, 'calendar')).rejects.toThrow()
+  expect(serverGoogleToken).toHaveBeenCalledTimes(1)
+  vi.doUnmock('../sync/server')
+})

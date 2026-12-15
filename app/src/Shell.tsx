@@ -87,6 +87,11 @@ export default function Shell() {
     }))
     void afterUnlock()
     onCleanup(startDriveSync())
+    // Builds with the owner's Google project also keep Drive's backup current after every change.
+    let stopDriveBackup: (() => void) | undefined
+    let closed = false
+    onCleanup(() => { closed = true; stopDriveBackup?.() })
+    void import('./sync/driveBackup').then((m) => { if (!closed) stopDriveBackup = m.startInstantDriveBackup() })
     // Load the other screens while the phone is idle, so switching tabs never waits.
     const idle = (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 300)))
     idle(() => { for (const load of SCREENS) void load() })

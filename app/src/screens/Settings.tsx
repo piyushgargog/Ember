@@ -18,6 +18,7 @@ import { Gemma, MODELS, isNative, type ModelStatus } from '../ai/engine'
 import { standaloneApp } from '../lib/build'
 import { ServerSyncCard } from '../components/ServerConnect'
 import { DriveBackupCard } from '../components/DriveBackupCard'
+import { driveBackupAvailable } from '../sync/driveBackup'
 import { serverLink } from '../sync/server'
 import { WEB_MODELS, useWebDownload, webDelete, webDownload, webExport, webImport, webStatus, type WebModelStatus } from '../ai/webllm'
 import { Biometric } from './Unlock'
@@ -88,7 +89,7 @@ export default function Settings() {
 
     <Show when={!standaloneApp()} fallback={<Section title="Sync"><ServerSyncCard deviceName="Phone" /></Section>}><Section title="Sync & calendar">
       <ServerSyncCard deviceName={isNative() ? 'Phone' : 'Web'} />
-      <DriveBackupCard />
+      <Show when={driveBackupAvailable()}><DriveBackupCard /></Show>
       {/* With a server, the server syncs and Drive keeps daily backups; Drive sync is for setups without one. */}
       <Show when={linked() === false}><Card>
         <div class="flex flex-wrap items-start justify-between gap-2">
@@ -178,7 +179,8 @@ export default function Settings() {
       </Card>
     </Section>
 
-    <Show when={isNative() && !standaloneApp()}><BackgroundReminders /></Show>
+    {/* The relay pairing is for setups without a server; with one, the server's Phone alerts do this. */}
+    <Show when={isNative() && !standaloneApp() && linked() === false}><BackgroundReminders /></Show>
 
     <Section title="Offline AI">
       <Card>
