@@ -9,9 +9,9 @@ import { planTaskChange, type TaskPlan } from './taskCommands'
 import { parseModelReply } from '../crypto/rust'
 import { directRecordAction, explicitRecordChange, planRecordAction, type RecordActionPlan } from './recordActions'
 import { spokenHinglish } from './voice'
-import { AGENT_SYSTEM, asProposals, lookUp, parseAgentTurn, planChanges, Refs, type AgentPlan } from './agent'
+import { AGENT_SYSTEM, asProposals, lookUp, parseAgentTurn, planChanges, Refs, type AgentPlan, type Run, type SettingKey } from './agent'
 
-export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan }
+export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; runs?: Run[]; settings?: { key: SettingKey; value: string }[] }
 
 const QUESTION_START = /^\s*(kya|kab|kaha|kahan|kitna|kitne|kitni|kaun|kaunsa|konsa|kaise|kyu|kyun|batao|bata|dikhao|show|list|what|when|where|how|which|who|summary)\b/i
 // Greetings, thanks and chat fillers ("hi", "Hi lol", "ok thanks", "kaise ho") are not things to save.
@@ -134,6 +134,13 @@ const COMPOUND = /,|\b(?:aur|and|phir|then|also)\b/i
 // Changing something that already exists.
 const CHANGE_WORDS = /\b(?:done|complete|completed|ho gaya|ho gya|kar liya|kr liya|paid kar\w*|mark|bhar diya|bhar diye|bhar di|hata\w*|delete|remove|badal\w*|badl\w*|change|move|shift|reschedule|postpone|cancel|settle|(?:theek|thik|sahi) kar\w*|fix|update|rename)\b/i
 
+// "rent ka amount 16000 kar do": a field of something that already exists, not a new bill.
+const FIELD_WORDS = /\b(?:ka|ki|ke)\s+(?:amount|date|time|din|naam|name|title|category|repeat|priority|jagah|place|dose|due|reminder|person|kind|note|notes|body)\b/i
+// Jobs and settings of the app itself, never a capture.
+const APP_WORDS = /\b(?:backup|sync|scan|sms\s+(?:check|padh\w*|dekh\w*)|budget|setting\w*|morning brief|night review|(?:money|tasks?|notes?|calendar|settings|today)\s+(?:dikha\w*|khol\w*|open))\b|\bopen\s+(?:money|tasks?|notes?|calendar|settings|today)\b/i
+/** The user names an existing record and one of its fields. */
+const editsExisting = (input: string, records: AnyRecord[]) => FIELD_WORDS.test(input) && search(records, input, 3).some((r) => r.type !== 'vault' && !r.secret)
+
 export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = []): Promise<AssistantReply> {
   const now = new Date()
   if (/\p{Script=Devanagari}/u.test(input)) {
@@ -166,7 +173,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   // Preserve the user's amounts, dates and wording for structured non-task captures.
   const original = isQ ? undefined : parseQuick(input, now)
   // Several things in one sentence, or a change to something that exists: Gemma plans it (the parser card stays the fallback).
-  const forGemma = isQ || COMPOUND.test(input) || CHANGE_WORDS.test(input)
+  const forGemma = isQ || COMPOUND.test(input) || CHANGE_WORDS.test(input) || APP_WORDS.test(input) || editsExisting(input, records)
   if (original && original.type !== 'task' && !forGemma) return { text: 'Details check karke save karo.', proposals: [original], usedModel: false }
   // "har 1 ghante …" has no single time, so it never matched the check below and went to the model,
   // which answers in words: the user got no card and no reminder.
@@ -180,7 +187,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   }
   const hits = search(records, input)
   const f = facts(records)
-  const changeRequested = !isQ && explicitRecordChange(input) && !REMINDER_REQUEST.test(input)
+  const changeRequested = !isQ && (explicitRecordChange(input) || editsExisting(input, records)) && !REMINDER_REQUEST.test(input)
   const refs = new Refs()
   const shown = refs.show(hits.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault'), changeRequested)
   const convo = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Ember'}: ${m.text}`).join('\n')
@@ -210,14 +217,16 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       const plan = isQ ? undefined : planChanges(turn.change ?? [], refs, input, now)
       const agentPlan = plan?.changes.length ? plan : undefined
       const skipped = plan?.skipped.length ? `\n(Nahi kiya: ${plan.skipped.join('; ')})` : ''
+      const runs = turn.run?.length ? turn.run : undefined
+      const settings = !isQ && turn.setting?.length ? turn.setting : undefined
       // Gemma only chatted: fall back to the parser's card for anything that clearly is a capture.
-      if (!proposals.length && !agentPlan && !isQ && original && !changeRequested && !CHANGE_WORDS.test(input)
+      if (!proposals.length && !agentPlan && !runs && !settings && !isQ && original && !changeRequested && !CHANGE_WORDS.test(input)
         && (TODO_WORDS.test(input) || original.type !== 'task' || original.fields.due !== undefined || original.fields.every)) {
         return { text: 'Check karke Save dabao.', proposals: [original], usedModel: true }
       }
       // Never let a "done!" stand when nothing was actually proposed.
-      if (changeRequested && !agentPlan && !proposals.length) return noAction(true)
-      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? `${turn.reply ? `${turn.reply} ` : ''}Delete se pehle confirm karo.` : turn.reply || 'Ho gaya.') + skipped, proposals, usedModel: true, agentPlan }
+      if (changeRequested && !agentPlan && !proposals.length && !settings) return skipped ? { ...noAction(true), text: `Kuch nahi badla.${skipped}` } : noAction(true)
+      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? `${turn.reply ? `${turn.reply} ` : ''}Delete se pehle confirm karo.` : turn.reply || 'Ho gaya.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
     }
     if (lastLook) return { text: `Ye mila:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
   } catch (e) { console.warn('LLM failed, using rules', e) }

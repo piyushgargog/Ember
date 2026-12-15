@@ -14,6 +14,7 @@ import { applyPendingRestore, maybeDailyPhoneBackup, maybeWeeklyBackup } from '.
 import { getMeta } from './db/db'
 import { startDriveSync } from './sync/autoSync'
 import { gemmaSmsPass, scanSms, smsAutoOn } from './lib/smsImport'
+import { OPEN_EVENT } from './ai/appActions'
 import { listen } from './ai/voice'
 
 type Tab = 'today' | 'tasks' | 'money' | 'vault' | 'more'
@@ -123,6 +124,15 @@ export default function Shell() {
   const go = (t: Tab) => { setTab(t); setSub(null); scroller?.scrollTo(0, 0) }
   const open = (page: Sub) => { setTab('more'); setSub(page); scroller?.scrollTo(0, 0) }
   const openAssistant = () => setAi({ open: true })
+  // Gemma can open a screen for the user ("money dikhao").
+  const fromGemma = (e: Event) => {
+    const to = (e as CustomEvent<string>).detail
+    setAi({ open: false }) // the user wants to see the screen, not the chat over it
+    if (to === 'today' || to === 'tasks' || to === 'money') go(to)
+    else if (to === 'notes' || to === 'calendar' || to === 'settings') open(to)
+  }
+  window.addEventListener(OPEN_EVENT, fromGemma)
+  onCleanup(() => window.removeEventListener(OPEN_EVENT, fromGemma))
   const navigation: { tab: Tab; label: string; icon: () => JSX.Element }[] = [
     { tab: 'today', label: 'Today', icon: () => <Home size={19} /> },
     { tab: 'tasks', label: 'Tasks', icon: () => <CheckSquare size={19} /> },

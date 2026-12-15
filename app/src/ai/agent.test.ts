@@ -74,3 +74,38 @@ test('strict reading of model turns', () => {
   expect(parseAgentTurn('{"reply":"x","extra":1}')).toBeNull()
   expect(parseAgentTurn('sure! {"reply":"ok","add":["buy milk"]}')).toEqual({ reply: 'ok', add: ['buy milk'], change: [] })
 })
+
+test('any field of a record can be set, with its value checked', async () => {
+  replies({ look: { kind: 'bill', query: 'rent' } }, { reply: 'Rent 16000 kar diya.', change: [{ do: 'set', ref: 'r1', field: 'amount', value: '16,000' }] })
+  const r = await ask('rent ka amount 16000 kar do', records)
+  expect(r.agentPlan?.changes).toMatchObject([{ record: { id: 'rent' }, patch: { amount: 16000 } }])
+  expect(r.agentPlan?.changes[0].label).toMatch(/Rent: amount → ₹16000/)
+})
+
+test('a field that does not exist or a wrong value is skipped, not guessed', async () => {
+  replies({ look: { kind: 'bill', query: 'rent' } }, { reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'password', value: 'x' }, { do: 'set', ref: 'r1', field: 'amount', value: 'bahut' }] })
+  const r = await ask('rent ka password aur amount badal do', records)
+  expect(r.agentPlan).toBeUndefined()
+  expect(r.text).toMatch(/password.*nahi badal sakte/)
+  expect(r.text).toMatch(/amount samajh nahi aaya/)
+})
+
+test('two fields of one record change together', async () => {
+  replies({ look: { kind: 'bill', query: 'rent' } }, { reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'amount', value: '16000' }, { do: 'set', ref: 'r1', field: 'remindDaysBefore', value: '3' }] })
+  const r = await ask('rent ka amount 16000 aur reminder 3 din pehle kar do', records)
+  expect(r.agentPlan?.changes.map((c) => c.patch)).toEqual([{ amount: 16000 }, { remindDaysBefore: 3 }])
+})
+
+test('app jobs and settings come back for the screen to run', async () => {
+  replies({ reply: 'Budget 20000 kiya aur SMS scan kiya.', run: ['sms_scan', 'open_money'], setting: [{ key: 'monthlyBudget', value: 20000 }] })
+  const r = await ask('mera monthly budget 20000 kar do aur sms check karke money dikhao', records)
+  expect(r.runs).toEqual(['sms_scan', 'open_money'])
+  expect(r.settings).toEqual([{ key: 'monthlyBudget', value: '20000' }])
+})
+
+test('unknown app jobs, settings and fields make the whole answer invalid', () => {
+  expect(parseAgentTurn('{"reply":"x","run":["format_phone"]}')).toBeNull()
+  expect(parseAgentTurn('{"reply":"x","setting":[{"key":"serverUrl","value":"evil"}]}')).toBeNull()
+  expect(parseAgentTurn('{"reply":"x","change":[{"do":"set","ref":"r1","value":"5"}]}')).toBeNull()
+  expect(parseAgentTurn('{"reply":"x","run":["backup"],"setting":[{"key":"nightTime","value":"22:00"}]}')).toMatchObject({ run: ['backup'], setting: [{ key: 'nightTime', value: '22:00' }] })
+})

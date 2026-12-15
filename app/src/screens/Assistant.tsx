@@ -11,6 +11,7 @@ import { applyRepayment, type RepayPlan } from '../lib/udhaar'
 import { applyPlan, type AgentPlan } from '../ai/agent'
 import { blank, Editor } from '../components/Editor'
 import { withUndo } from '../lib/undo'
+import { changeSetting, runAppAction } from '../ai/appActions'
 import { Btn, Card, cx, toast, toastErr } from '../components/ui'
 import type { AnyRecord } from '../types'
 import { TYPE_LABEL } from '../types'
@@ -79,12 +80,22 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
         rest.agentPlan = trash.length ? { ...r.agentPlan, changes: trash } : undefined
       }
       let done: Msg['done']
-      if (acts.length) {
+      const settingUndos: (() => Promise<void>)[] = [], notes: string[] = []
+      for (const { key, value } of r.settings ?? []) {
+        const out = await changeSetting(key, value)
+        if (typeof out === 'string') notes.push(out)
+        else { labels.push(out.label); settingUndos.push(out.undo) }
+      }
+      if (acts.length || settingUndos.length) {
         try {
-          done = { labels, undo: await withUndo(async () => { for (const act of acts) await act() }) }
+          const undoRecords = await withUndo(async () => { for (const act of acts) await act() })
+          done = { labels, undo: async () => { await undoRecords(); for (const u of settingUndos.reverse()) await u() } }
           toast(labels.length === 1 ? 'Ho gaya' : `${labels.length} badlaav ho gaye`, false, { label: 'Undo', run: () => { void undoDone(done!) } })
         } catch (e) { toastErr(e); Object.assign(rest, { taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan }) }
       }
+      // App jobs Gemma asked for (scan SMS, backup, open a screen) run last; each says how it went.
+      for (const run of r.runs ?? []) notes.push(await runAppAction(run))
+      if (notes.length) r.text = `${r.text}\n${notes.map((n) => `• ${n}`).join('\n')}`
       setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, ...rest, done, usedModel: r.usedModel, savedIdx: Object.keys(savedIds).map(Number), savedIds, undone: [] }])
       if (ids.length) toast(ids.length === 1 ? `${TYPE_LABEL[r.proposals[Number(Object.keys(savedIds)[0])].type]} saved` : `${ids.length} saved`, false, {
         label: 'Undo', run: () => { void Promise.all(ids.map((id) => useVault.getState().trash(id))).then(() => toast('Hata diya')) },
