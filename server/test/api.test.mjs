@@ -258,6 +258,9 @@ test('wrong setup codes are limited', async () => {
 })
 
 test('serves the web app with security headers, and joins split large files', async () => {
+  const privacy = await call('/privacy.html')
+  assert.equal(privacy.status, 200, 'the privacy page Google asks for before publishing')
+  assert.match(await privacy.text(), /Ember privacy policy/)
   const r = await call('/')
   assert.equal(r.status, 200)
   assert.match(await r.text(), /<div id="root">/)

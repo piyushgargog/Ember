@@ -8,7 +8,7 @@ Ember keeps a personal vault. This page explains what it protects against and wh
 | --- | --- |
 | Someone takes the phone or laptop | All records are encrypted at rest (XChaCha20-Poly1305). Opening the vault needs the device PIN or passkey, and Ember locks after one minute of inactivity. Android blocks screenshots and app backups. |
 | Your Ember server or Cloudflare is read | The server stores only sealed, padded files with random names. It never receives the password, Secret Key, passkey, Recovery Code or vault key. Each device has its own token (only its hash is stored). Pairing needs the setup code, and 10 wrong codes lock pairing for 15 minutes. Changing the setup code disconnects every device. |
-| Google Drive or the Google account is read | Drive holds only padded, encrypted batches. File names are random. The vault header is authenticated, so a changed header cannot add a passkey. |
+| Google Drive or the Google account is read | Drive holds only padded, encrypted batches and sealed backups, in Ember's hidden app folder (`drive.appdata`, not your files). File names are random or dated. The vault header is authenticated, so a changed header cannot add a passkey. The server's Drive copy is the same sealed bytes it already stores. |
 | A backup file is copied | Backups hold ciphertext only. A backup is merged only after the vault key verifies its authentication tag. |
 | The reminder relay or Firebase is read | Reminder payloads are sealed with the vault key. Notifications show a generic text. |
 | A record is changed in transit or in storage | Each record, file and backup is authenticated. Tampered data is rejected and not merged. |

@@ -8,7 +8,7 @@ This is your own Ember server. It is written in Rust (compiled to WebAssembly wi
 | A home for your passkey | Publishes `/.well-known/assetlinks.json`, which tells Android that the Ember app may create passkeys for your address |
 | Encrypted sync between your devices | Stores sealed files in a Durable Object (SQLite) |
 | Live updates | Tells your other devices about a change within about a second (WebSocket in the browser, long-poll in the open phone app) |
-| Phone alerts and Google Calendar (optional) | Through your own Google project: see [the guide](https://github.com/piyushgargog/Ember/blob/main/docs/SELF-HOSTING.md#phone-alerts-and-google-calendar-optional-about-15-minutes) |
+| Phone alerts, Google Calendar and a Drive copy (optional) | Through your own Google project. The server copies its sealed files to Ember's hidden folder in your Google Drive a second or two after every change: see [the guide](https://github.com/piyushgargog/Ember/blob/main/docs/SELF-HOSTING.md#phone-alerts-and-google-calendar-optional-about-15-minutes) |
 
 Your devices seal every file before upload. The server never gets your password, Secret Key, passkey, Recovery Code or vault key.
 
@@ -40,7 +40,7 @@ To change the setup code: Cloudflare dashboard → **Workers & Pages → ember �
 | Sealed sync files (random names, sizes padded to 64 KB steps) and when they changed | Keys, passwords, passkeys, Recovery Codes, readable records |
 | Each device's name and a SHA-256 hash of its token | The device tokens themselves |
 | Times of wrong setup-code attempts (kept 15 minutes) | Your setup code |
-| If you set up phone alerts or Calendar: your OAuth client, its secret, Google's refresh token and each phone's push address | Reminder contents (they arrive already encrypted) |
+| If you connect Google: your OAuth client, its secret, Google's refresh token, each phone's push address, and which Drive file holds which sealed file | Reminder contents (they arrive already encrypted) |
 
 Cloudflare runs the Worker, so it can see what any host sees: IP addresses, request times and sizes. Workers logs (observability) are off in `wrangler.jsonc`.
 
