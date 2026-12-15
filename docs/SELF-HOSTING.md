@@ -12,7 +12,7 @@ Ember has no central server, and its makers never see your data. Your vault is e
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/piyushgargog/Ember/tree/main/server)
 
 1. Click the button above. Sign in to Cloudflare (create a free account if needed) and connect GitHub when it asks. Cloudflare copies the `server/` folder into a new repository in **your** GitHub account and deploys it to **your** Cloudflare account.
-2. On the setup page, for **EMBER_SETUP_CODE** make up a long phrase (12 or more characters), such as `orange-kite-river-7421`. Write it down. Leave **ANDROID_APPS** as it is.
+2. If Cloudflare asks for a **workers.dev subdomain**, choose one, such as your name; your address becomes `ember.<subdomain>.workers.dev`. On the setup page, for **EMBER_SETUP_CODE** make up a long phrase (12 or more characters), such as `orange-kite-river-7421`. Write it down. Leave **ANDROID_APPS** as it is.
 3. Click **Deploy** and wait about two minutes. Your address appears at the end, such as `ember.yourname.workers.dev`. Open it in a browser: you should see Ember.
 4. Install the Android app: download `ember-<version>.apk` from the [latest release](https://github.com/piyushgargog/Ember/releases/latest), check its SHA-256 against the release notes, and open it on the phone.
 5. In the app, choose **Create new vault**, set a master password, then type your server address and setup code. Ember creates your passkey on your own domain.
@@ -146,6 +146,19 @@ Sync through your Ember server works in your own APK too: add your package and c
 7. Background reminders (optional): register the app in Firebase, put `google-services.json` in `app/android/app/`, and set up a relay.
 
 Now your phone and your web Ember share one vault through your own Drive.
+
+## When something goes wrong
+
+| You see | What to do |
+| --- | --- |
+| **That address is not an Ember server** | Check the address (no `/` at the end needed). Open it in a browser: you should see Ember. If you see a Cloudflare error, the deploy has not finished or failed; open **Workers & Pages → ember → Deployments** in Cloudflare. |
+| **This server has no setup code yet** | In Cloudflare, add the secret `EMBER_SETUP_CODE` (12+ characters) to the Worker: **Settings → Variables and Secrets**. |
+| **That setup code is not right** | Type it exactly as in Cloudflare. After 10 wrong tries, pairing waits 15 minutes. Forgot it? Set a new one in Cloudflare and connect your devices again. |
+| **This device is not connected to this Ember server** | The device was removed, or the setup code changed. **Settings → Sync → Disconnect**, then connect again with the current code. |
+| Passkey creation fails on the phone | Open `https://YOUR-ADDRESS/.well-known/assetlinks.json`: it must list `app.ember`. If you changed `ANDROID_APPS`, check the certificate. Use Google Password Manager as the passkey provider. A brand-new address can take a few minutes before Android trusts it. |
+| **Your server holds a different Ember vault** | Another vault already synced there. If this device has the vault you want everywhere, choose **Publish this device's vault**; the server keeps the older vault's sealed files. |
+| The web page does not open right after deploy | Cloudflare needs a few minutes to issue the HTTPS certificate for a new workers.dev subdomain. Try again shortly. |
+| **Your Ember server is full** | The server keeps at most 900 MB. Delete large attachments you no longer need; old sync batches are cleaned up automatically after the next snapshot. |
 
 ## Moving a vault
 

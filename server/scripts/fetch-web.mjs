@@ -47,7 +47,8 @@ async function download() {
   try {
     writeFileSync(join(temp, 'web.tar.gz'), bytes)
     rmSync(out, { recursive: true, force: true })
-    execFileSync('tar', ['-xzf', join(temp, 'web.tar.gz'), '-C', temp])
+    // Relative paths: Windows tar would read "C:" as a remote host.
+    execFileSync('tar', ['-xzf', 'web.tar.gz'], { cwd: temp })
     cpSync(join(temp, 'dist'), out, { recursive: true })
   } finally { rmSync(temp, { recursive: true, force: true }) }
 }
