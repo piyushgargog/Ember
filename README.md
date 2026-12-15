@@ -86,4 +86,4 @@ Hosting your own web copy, Google Drive sync, your own APK and the reminder rela
 | `hosting/` | Header and hosting templates for your own web copy |
 | `docs/` | Self-hosting guide |
 
-License: MIT, see [LICENSE](LICENSE).
+License: Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
