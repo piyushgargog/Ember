@@ -209,7 +209,13 @@ export async function applyPendingRestore() {
 }
 
 export async function importBackupFile(file: File) {
-  const b = JSON.parse(await file.text()) as Bundle
+  return restoreBackupText(await file.text())
+}
+
+/** Merges a backup file's text into the open vault; returns the number of restored items. */
+export async function restoreBackupText(text: string) {
+  const b = JSON.parse(text) as Bundle
+  if (!isBundle(b)) throw new Error('Not an Ember backup file')
   const n = await mergeBundle(b)
   await reloadIfUnlocked()
   return n

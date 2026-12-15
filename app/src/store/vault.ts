@@ -15,6 +15,8 @@ export interface Settings {
   lastBackup?: number
   phoneBackup?: boolean // daily encrypted backup into Documents/Ember on the phone; on unless turned off
   lastPhoneBackup?: number
+  /** Last daily encrypted backup to Google Drive (personal builds with a server). */
+  lastDriveBackup?: number
   lastExport?: number // last encrypted backup file saved or shared off the device
   backupNudgeSnoozed?: number
   monthlyBudget?: number // rupees; spending target for the Money screen

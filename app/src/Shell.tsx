@@ -43,6 +43,8 @@ async function afterUnlock() {
   await rescheduleNative()
   maybeWeeklyBackup().catch(() => null)
   maybeDailyPhoneBackup().catch((e) => logCrash('phone backup', e))
+  // After the phone backup: a daily sealed copy in the owner's Google Drive (builds with their Google project).
+  import('./sync/driveBackup').then((m) => m.maybeDailyDriveBackup()).catch((e) => logCrash('drive backup', e))
   if (Capacitor.isNativePlatform() && (await getMeta('smsAuto'))) importSms().catch(() => null)
   scheduleSummaryNotifications()
 }

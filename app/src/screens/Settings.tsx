@@ -17,6 +17,8 @@ import { getMeta, setMeta } from '../db/db'
 import { Gemma, MODELS, isNative, type ModelStatus } from '../ai/engine'
 import { standaloneApp } from '../lib/build'
 import { ServerSyncCard } from '../components/ServerConnect'
+import { DriveBackupCard } from '../components/DriveBackupCard'
+import { serverLink } from '../sync/server'
 import { WEB_MODELS, useWebDownload, webDelete, webDownload, webExport, webImport, webStatus, type WebModelStatus } from '../ai/webllm'
 import { Biometric } from './Unlock'
 import { useVault } from '../store/vault'
@@ -30,6 +32,8 @@ export default function Settings() {
   const [busy, run] = useBusy()
   const [cid, setCid] = createSignal(''), [rpId, setRpId] = createSignal('')
   const [driveMismatch, setDriveMismatch] = createSignal(false)
+  const [linked, setLinked] = createSignal<boolean>()
+  onMount(() => { serverLink().then((l) => setLinked(!!l)).catch(() => setLinked(false)) })
   const [drivePhoneStatus, setDrivePhoneStatus] = createSignal<string>()
   const [backgroundDrive, setBackgroundDrive] = createSignal(false)
   const [model, setModel] = createSignal<ModelStatus | null>(null)
@@ -84,7 +88,9 @@ export default function Settings() {
 
     <Show when={!standaloneApp()} fallback={<Section title="Sync"><ServerSyncCard deviceName="Phone" /></Section>}><Section title="Sync & calendar">
       <ServerSyncCard deviceName={isNative() ? 'Phone' : 'Web'} />
-      <Card>
+      <DriveBackupCard />
+      {/* With a server, the server syncs and Drive keeps daily backups; Drive sync is for setups without one. */}
+      <Show when={linked() === false}><Card>
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div><h3 class="font-medium">Google Drive</h3><p class="mt-1 text-sm text-neutral-400">Encrypted vault sync{settings().googleEmail ? ` · ${settings().googleEmail}` : ''}</p></div>
           <Show when={backgroundDrive()}><span class="text-sm text-emerald-300">Background sync connected</span></Show>
@@ -142,7 +148,7 @@ export default function Settings() {
             <div class="flex gap-2"><Input aria-label="Web OAuth Client ID" value={cid()} onInput={(e) => setCid(e.currentTarget.value)} placeholder="xxxx.apps.googleusercontent.com" /><Btn variant="soft" onClick={() => setMeta('googleClientId', cid().trim()).then(() => toast('Saved'))}>Save</Btn></div>
           </Show>
         </details>
-      </Card>
+      </Card></Show>
       <CalendarCard busy={busy()} run={run} />
     </Section></Show>
     <Show when={standaloneApp()}><Section title="Calendar"><CalendarCard busy={busy()} run={run} /></Section></Show>
