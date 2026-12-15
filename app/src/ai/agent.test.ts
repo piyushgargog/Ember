@@ -1,0 +1,76 @@
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false }, registerPlugin: () => ({}) }))
+vi.mock('./engine', () => ({ llm: vi.fn(), stripTurnMarkers: (s: string) => s }))
+import { ask } from './assistant'
+import { llm } from './engine'
+import { parseAgentTurn } from './agent'
+import { blank } from '../components/Editor'
+import { ready } from '../crypto/core'
+import type { AnyRecord } from '../types'
+
+beforeAll(async () => { await ready() })
+afterEach(() => vi.mocked(llm).mockReset())
+
+const now = Date.now()
+const rec = (type: Parameters<typeof blank>[0], over: Record<string, unknown>) => ({ ...blank(type), createdAt: 1, updatedAt: 1, ...over }) as AnyRecord
+let records: AnyRecord[] = []
+beforeAll(() => { records = [
+  rec('task', { id: 'gym', title: 'Gym', due: now + 3600e3, remind: true }),
+  rec('bill', { id: 'wifi', title: 'Wifi bill', amount: 799, due: now + 2 * 864e5, repeat: 'monthly' }),
+  rec('bill', { id: 'rent', title: 'Rent', amount: 15000, due: now + 3 * 864e5, repeat: 'monthly' }),
+  rec('note', { id: 'secret', title: 'Gym locker code', body: '4471', secret: true }),
+] })
+const replies = (...outs: object[]) => { for (const o of outs) vi.mocked(llm).mockResolvedValueOnce(JSON.stringify(o)) }
+
+test('looks first, then plans a change on what it saw', async () => {
+  replies({ look: { kind: 'task', query: 'gym' } }, { reply: 'Confirm karo.', add: [], change: [{ do: 'complete', ref: 'r1' }] })
+  const r = await ask('gym wala task done kar do yaar', records)
+  expect(r.agentPlan?.changes.map((c) => [c.step.do, c.record.id])).toEqual([['complete', 'gym']])
+  expect(vi.mocked(llm).mock.calls[1][1]).toMatch(/RESULT:\nr1 Task: Gym/)
+  expect(vi.mocked(llm).mock.calls[1][1]).not.toContain('4471') // secrets are never shown
+})
+
+test('several steps in one request: list bills, mark the paid ones', async () => {
+  replies({ look: { kind: 'bill', when: 'week' } }, { reply: 'Wifi paid kar raha hoon.', change: [{ do: 'settle', ref: 'r1' }] })
+  const r = await ask('is hafte ke bill dekh aur wifi wala bhar diya hai to paid kar do', records)
+  expect(r.agentPlan?.changes.map((c) => c.record.id)).toEqual(['wifi'])
+  expect(r.agentPlan?.changes[0].label).toMatch(/Paid: Wifi bill ₹799/)
+})
+
+test('adds and changes together; adds come back as cards to save', async () => {
+  replies({ look: { query: 'gym' } }, { reply: 'Ok', add: ['kal 5 baje dentist', '300 chai pe kharch'], change: [{ do: 'move', ref: 'r1', when: 'kal 7 baje' }] })
+  const r = await ask('kal 5 baje dentist, 300 chai pe kharch, aur gym kal 7 baje kar do', records)
+  expect(r.proposals.map((p) => p.type)).toEqual(['task', 'expense'])
+  expect(r.agentPlan?.changes[0]).toMatchObject({ step: { do: 'move' }, record: { id: 'gym' } })
+})
+
+test('cannot act on records it was never shown, or delete without the word', async () => {
+  replies({ reply: 'Done', change: [{ do: 'trash', ref: 'r7' }] })
+  expect((await ask('rent ka kya scene hai bhai', records)).agentPlan).toBeUndefined()
+  replies({ look: { query: 'rent' } }, { reply: 'Done', change: [{ do: 'trash', ref: 'r1' }] })
+  const r = await ask('rent wala bill theek karo', records)
+  expect(r.agentPlan).toBeUndefined()
+  expect(r.text).toMatch(/delete tabhi jab tum khud bolo/)
+})
+
+test('a question gets an answer, never a change', async () => {
+  replies({ look: { kind: 'bill', when: 'week' } }, { reply: 'Wifi ₹799 aur Rent ₹15000 due hain.', change: [{ do: 'settle', ref: 'r1' }] })
+  const r = await ask('is hafte kaunse bill due hain?', records)
+  expect(r.text).toMatch(/Wifi ₹799/)
+  expect(r.agentPlan).toBeUndefined()
+})
+
+test('stops looking after three tries and shows what it found', async () => {
+  replies({ look: { kind: 'bill' } }, { look: { kind: 'bill' } }, { look: { kind: 'bill' } }, { look: { kind: 'bill' } })
+  const r = await ask('bills ka kuch karo', records)
+  expect(vi.mocked(llm)).toHaveBeenCalledTimes(4)
+  expect(r.text).toMatch(/Ye mila/)
+})
+
+test('strict reading of model turns', () => {
+  expect(parseAgentTurn('{"look":{"kind":"vault"}}')).toBeNull()
+  expect(parseAgentTurn('{"reply":"x","change":[{"do":"purge","ref":"r1"}]}')).toBeNull()
+  expect(parseAgentTurn('{"reply":"x","change":[{"do":"trash","ref":"gym"}]}')).toBeNull()
+  expect(parseAgentTurn('{"reply":"x","extra":1}')).toBeNull()
+  expect(parseAgentTurn('sure! {"reply":"ok","add":["buy milk"]}')).toEqual({ reply: 'ok', add: ['buy milk'], change: [] })
+})

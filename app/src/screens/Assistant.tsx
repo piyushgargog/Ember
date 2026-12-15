@@ -8,12 +8,13 @@ import { listen } from '../ai/voice'
 import { fmtWhen, type Proposal } from '../lib/parse'
 import { ALL_DAY, DAY_WINDOW, everyLabel, type Every } from '../lib/every'
 import { applyRepayment, type RepayPlan } from '../lib/udhaar'
+import { applyPlan, type AgentPlan } from '../ai/agent'
 import { blank, Editor } from '../components/Editor'
 import { Btn, Card, cx, toast, toastErr } from '../components/ui'
 import type { AnyRecord } from '../types'
 import { TYPE_LABEL } from '../types'
 
-interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; usedModel?: boolean; savedIdx?: number[] }
+interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; usedModel?: boolean; savedIdx?: number[]; savedIds?: Record<number, string>; undone?: number[] }
 
 /** `initial` is sent at once (voice, notification reply); `draft` is only placed in the box for review (shared text). */
 export default function Assistant({ initial, draft, onClose }: { initial?: string; draft?: string; onClose?: () => void }) {
@@ -43,7 +44,19 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
     setThinking(true)
     try {
       const r = await ask(t, Object.values(records), history)
-      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, usedModel: r.usedModel, savedIdx: [] }])
+      // New things are saved at once (Undo on the card and in the toast); only a series still missing its hours waits.
+      const savedIds: Record<number, string> = {}
+      for (const [pi, p] of r.proposals.entries()) {
+        if (p.fields.every && !(p.fields.every as Every).from) continue
+        const rec = blank(p.type, p.fields)
+        await useVault.getState().save(rec)
+        savedIds[pi] = rec.id
+      }
+      const ids = Object.values(savedIds)
+      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan, usedModel: r.usedModel, savedIdx: Object.keys(savedIds).map(Number), savedIds, undone: [] }])
+      if (ids.length) toast(ids.length === 1 ? `${TYPE_LABEL[r.proposals[Number(Object.keys(savedIds)[0])].type]} saved` : `${ids.length} saved`, false, {
+        label: 'Undo', run: () => { void Promise.all(ids.map((id) => useVault.getState().trash(id))).then(() => toast('Hata diya')) },
+      })
     } catch (e) { toastErr(e) } finally { sending.current = false; setThinking(false) }
   }
   const setWindow = (mi: number, pi: number, window: { from: string; to: string }) => setMsgs((m) => m.map((x, i) => i !== mi ? x : {
@@ -58,6 +71,13 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
       setMsgs((m) => m.map((x, i) => i === mi ? { ...x, savedIdx: [...(x.savedIdx ?? []), pi] } : x))
       toast(`${TYPE_LABEL[p.type]} saved`)
     } catch (e) { saves.current.delete(key); toastErr(e) }
+  }
+  const undo = async (mi: number, pi: number, id: string) => {
+    try {
+      await useVault.getState().trash(id)
+      setMsgs((m) => m.map((x, i) => i === mi ? { ...x, undone: [...(x.undone ?? []), pi] } : x))
+      toast('Hata diya')
+    } catch (e) { toastErr(e) }
   }
   const voice = async () => {
     if (voiceAbort.current) { stopRecording.current?.(); return }
@@ -83,7 +103,7 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
   return <div className="flex h-full flex-col">
     <div className="flex-1 space-y-3 overflow-y-auto pb-3">
       {!msgs.length && <div className="mx-auto grid max-w-sm gap-3 py-8">
-        <div><div className="font-display text-2xl font-bold">Aaj kya karna hai?</div><p className="mt-1 text-sm text-neutral-400">Task, kharcha, note ya sawaal, kuch bhi likho ya bolo. Save karne se pehle Ember dikhayega.</p></div>
+        <div><div className="font-display text-2xl font-bold">Aaj kya karna hai?</div><p className="mt-1 text-sm text-neutral-400">Task, kharcha, note ya sawaal, kuch bhi likho ya bolo. Naya cheez turant save hoti hai (Undo milta hai); kuch badalna ho to Ember pehle poochhega.</p></div>
         <div className="flex flex-wrap gap-2">
           {['Naya note', 'Notes dhoondo', 'Record edit karo', 'Task reschedule'].map((label, index) => <Btn key={label} variant="soft" onClick={() => setText(['Note: ', 'Find ', 'Edit ', 'Move '][index])}>{label}</Btn>)}
         </div>
@@ -94,6 +114,7 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
           {m.role === 'assistant' && <div className="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m.usedModel ? <><Cpu size={10} />Gemma · offline</> : <><Sparkles size={10} />offline rules</>}</div>}
           {m.taskPlan && <TaskChangeCard plan={m.taskPlan} />}
           {m.repayPlan && <RepayCard plan={m.repayPlan} />}
+          {m.agentPlan && <AgentPlanCard plan={m.agentPlan} />}
           {m.recordPlan && <RecordActionCard plan={m.recordPlan} onEdit={(record) => { setEditExisting(true); setEdit(record) }} />}
           {m.proposals?.map((p, pi) => <Card key={pi} className="mt-2 border-orange-400/30 bg-neutral-900">
             <div className="text-xs font-medium text-glow">{TYPE_LABEL[p.type]}</div>
@@ -108,7 +129,10 @@ export default function Assistant({ initial, draft, onClose }: { initial?: strin
                 </div>
                 : <div className="text-xs text-red-400">No time found. No reminder will be set.</div>
               : <div className="mt-1 text-xs text-neutral-400">{proposalDetails(p)}</div>}
-            {m.savedIdx?.includes(pi) ? <div className="mt-2 text-sm font-medium text-sage">✓ Saved</div> :
+            {m.undone?.includes(pi) ? <div className="mt-2 text-sm text-neutral-500">Hata diya</div>
+              : m.savedIdx?.includes(pi) ? <div className="mt-2 flex items-center gap-2"><span className="flex-1 text-sm font-medium text-sage">✓ Saved</span>
+                {m.savedIds?.[pi] && <><Btn variant="ghost" className="px-2.5 py-1" onClick={() => undo(mi, pi, m.savedIds![pi])}>Undo</Btn>
+                  <Btn variant="soft" className="px-2.5 py-1" onClick={() => { const rec = useVault.getState().records[m.savedIds![pi]]; if (rec) { setEditExisting(true); setEdit(rec) } }}>Edit</Btn></>}</div> :
               <div className="mt-2 flex gap-2"><Btn className="px-3 py-1.5" disabled={!!p.fields.every && !(p.fields.every as Every).from} onClick={() => confirm(mi, pi, p)}><Check size={14} className="mr-1 inline" />Save</Btn>
                 <Btn variant="soft" className="px-3 py-1.5" onClick={() => { setEditExisting(false); setEdit(blank(p.type, p.fields)) }}>Edit</Btn></div>}
           </Card>)}
@@ -160,6 +184,28 @@ function RecordActionCard({ plan, onEdit }: { plan: RecordActionPlan; onEdit: (r
       }}>{action.operation === 'trash' ? 'Move to Trash' : 'Confirm change'}</Btn>
       {matches.length > 1 && <Btn variant="ghost" disabled={busy} onClick={() => setChosen(undefined)}>Choose another</Btn>}
     </div>}
+  </Card>
+}
+
+/** Changes Gemma planned on existing records: nothing is written until the user confirms. */
+function AgentPlanCard({ plan }: { plan: AgentPlan }) {
+  const [state, setState] = useState<'ask' | 'done' | 'cancelled'>('ask')
+  const busy = useRef(false)
+  const run = async () => {
+    if (busy.current) return
+    busy.current = true
+    try {
+      const n = await applyPlan(plan.changes)
+      setState('done'); toast(n === 1 ? 'Change saved' : `${n} changes saved`)
+    } catch (e) { toastErr(e) } finally { busy.current = false }
+  }
+  return <Card className="mt-2 border-orange-400/30 bg-neutral-900">
+    <div className="text-xs font-medium text-glow">Plan</div>
+    <ul className="mt-1 space-y-1 text-sm">{plan.changes.map((c, i) => <li key={i}>{c.label}</li>)}</ul>
+    {state === 'done' ? <div className="mt-2 text-sm font-medium text-sage">✓ Ho gaya</div>
+      : state === 'cancelled' ? <div className="mt-2 text-sm text-neutral-500">Kuch nahi badla</div>
+      : <div className="mt-2 flex gap-2"><Btn className="px-3 py-1.5" onClick={run}><Check size={14} className="mr-1 inline" />Confirm{plan.changes.length > 1 ? ` all (${plan.changes.length})` : ''}</Btn>
+        <Btn variant="soft" className="px-3 py-1.5" onClick={() => setState('cancelled')}>Cancel</Btn></div>}
   </Card>
 }
 

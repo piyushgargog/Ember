@@ -1,56 +1,84 @@
 # Ember
 
-Ember is a private life organizer for web and Android. Capture tasks, notes, expenses, bills, medicines and saved places in Hinglish or English. Records are encrypted before local storage or Google Drive sync.
+Ember is a private life organizer for Android and the web. Tell it things in Hinglish or English, typed or spoken: tasks, reminders, bills, spending, money you lent, notes, birthdays, document expiry dates, medicines and where you kept something. Everything is encrypted on your device before it is stored or synced, and the AI runs offline on your phone.
 
-## Start on the web
+**Get the Android app:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Run your own copy:** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Security:** [SECURITY.md](SECURITY.md)
 
-Install recent Node.js and Rust releases. From the repository root, set up the WebAssembly toolchain and start Ember.
+## What it does
+
+**Add or ask.** Type or say one line and Ember turns it into the right record:
+
+| You say | Ember adds |
+| --- | --- |
+| `kal shaam 6 baje mummy ko call karna` | Task, reminder tomorrow 6 pm |
+| `remind me to drink water every 30 mins from 8am to 11pm` | Reminder every 30 minutes, 8 am–11 pm, until you stop it |
+| `netflix bill 199 every month on 5th` | Monthly bill with a reminder |
+| `250 lunch pe kharch hue` | Expense ₹250, Food |
+| `rahul ko 500 udhaar diye` | Udhaar: Rahul owes you ₹500, with a reminder in a week |
+| `my passport expires on 12 march 2030` | Expiry date with a reminder before it |
+| `subah shaam BP ki goli lena` | Medicine at 9 am and 6 pm |
+
+New things are saved at once and the card offers **Undo** and **Edit**.
+
+**The assistant uses the app for you.** With the offline Gemma model, Ember can look through your records and act on them:
+
+- `gym wala task done kar do` → finds the task and asks you to confirm.
+- `is hafte ke bill dikhao aur wifi wala paid kar do` → lists the week's bills, then shows one plan to confirm.
+- `kal 5 baje dentist aur 300 chai pe kharch` → adds both.
+- `mera kitna udhaar baaki hai?` → answers from your records.
+
+Gemma sees only the records Ember picks for the request, never Secure Space or secret items. It cannot change or delete anything until you tap **Confirm**, and it deletes only when you said "delete" yourself.
+
+**Every day**
+
+- **Today**: the next reminder, the day's timeline, bills, dates, medicines, spending, and documents to renew soon.
+- **Calendar**: a month view of tasks, bills, dates, medicines and expiry dates.
+- **Money**: spending by category, bills, and who owes whom (**Lent & borrowed**), with part payments (`rahul ne 200 wapas kiye`).
+- **Subscriptions**: a payment that repeats every month becomes a monthly bill by itself (with Undo).
+- **Reminders** keep nudging until you mark them done or snooze them. Interval reminders ring once per slot.
+- **Daily brief and weekly review**: plan in the morning, review at night, look back on Sunday.
+- **Vault** for logins, cards and ID documents (with expiry dates), and **Secure Space** for passwords and keys behind a second passphrase.
+- **Voice** works offline on Android and understands Hinglish.
+- **Android extras**: home-screen widget, long-press shortcuts (Add, Voice, Search), a Quick Settings tile, **Share to Ember** from any app, and bank SMS reading (optional, on device).
+
+## Your data
+
+- Records are encrypted with XChaCha20-Poly1305 using a key only your devices hold. Opening the vault on a new device needs your master password, Secret Key and passkey, or the Recovery Code.
+- **Backups**: Android writes an encrypted backup to `Documents/Ember` every day and keeps 7. **Settings → Backup** exports a file anytime. Today reminds you when no backup has left the device for 30 days.
+- **Sync** (optional) goes through your own Google Drive's hidden app folder, as padded encrypted batches.
+- **AI**: Gemma 4 runs on the phone (E2B, about 2.6 GB; E4B is optional and smarter but slower) or in the browser with WebGPU. No record goes to a cloud AI.
+- Nothing is sent to the developer. There are no analytics.
+
+Save your **Recovery Kit** when you create the vault. If you lose it together with your password or passkey, nobody can open the vault.
+
+## Build from source
+
+You need [Node.js](https://nodejs.org) and [Rust](https://rustup.rs).
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.130
 cd app
 npm ci
-npm run dev
+npm run dev      # local web app
+npm test         # unit tests
+npm run build    # static site in app/dist
 ```
 
-Open the URL printed by Vite. Create a vault with a PRF-capable passkey and save the Recovery Kit. Local capture, search and offline rules work without Google Drive or an AI model. Settings offers optional model downloads.
+Android: install Android Studio, then `npm run android` in `app` and build `app/android` with Gradle (`./gradlew assembleDebug`, or `assembleRelease -PemberKeystoreProperties=<path>` with your own key).
 
-```sh
-npm test
-npm run build
-```
+Hosting your own web copy, Google Drive sync, your own APK and the reminder relay are covered step by step in [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 
-The release site is generated in `app/dist`. Serve a deployed vault from HTTPS on a dedicated origin. Keep a Recovery Kit before moving a vault to another origin because browser storage and passkeys depend on the origin or relying party.
+## Repository
 
-## Everyday use
-
-- **Today** shows the next reminder first, then the day's timeline, bills, dates, medicines and spending.
-- **Add or ask** turns Hinglish or English into a task, expense, note or reminder. Ember shows a card before saving anything. Gemma runs on the device, and offline rules work without a model.
-- **Share to Ember** (Android): share text or a link from any app. It opens in Add or ask for review.
-- **Home-screen widget** (Android) shows when the next reminder rings, never its title.
-- **Daily brief and weekly review**: plan the day, review it at night, and review the week on Sunday.
-
-## Backups and recovery
-
-Settings → Backup exports an encrypted file. Keep a copy off the device. On a new device, choose **I already have a vault → From backup file**, then unlock with your password, Secret Key and passkey, or with the Recovery Code. Ember reminds you on Today when no backup has left the device for 30 days. See [SECURITY.md](SECURITY.md) for what Ember protects against.
-
-## Secure Space
-
-Open **Vault → Secure Space** to store passwords, environment variables, and private key-value pairs. Each entry's name and value are encrypted inside the vault using a separate passphrase. Use the same passphrase on devices that share the vault. Ember's Recovery Kit restores the vault and the encrypted entries. Keep the Secure Space passphrase separately to reopen those entries.
-
-## Build for Android
-
-With Android Studio, Android SDK 37 and a JDK compatible with the Gradle wrapper installed, run `npm run android` from `app`. Then open `app/android` in Android Studio and run the debug app. To create a debug APK from the terminal, run `./gradlew assembleDebug` in `app/android`. On Windows use `gradlew.bat assembleDebug`.
-
-Host Digital Asset Links for the package and signing certificate at your passkey domain. Set `VITE_EMBER_PASSKEY_RP_ID` before building, or enter the domain in Ember's setup. Use the debug SHA-256 certificate from `gradlew signingReport` for debug builds. [Android passkey setup](https://developer.android.com/identity/passkeys/architecture)
-
-## Optional connections
-
-| Feature | Setup |
+| Path | What is there |
 | --- | --- |
-| Google Drive and Calendar | Create your own Google Cloud project and enable the APIs you plan to use. Register the web origin and Android signing identity. Copy `app/.env.example` to `app/.env.local` and set the Web OAuth client ID. Drive stores Ember ciphertext in the app-specific folder. Calendar sends the details of entries you choose to sync to Google Calendar. |
-| Android reminder push | Register the app in your Firebase project and put `google-services.json` in `app/android/app/`. Deploy [`push-relay`](push-relay/README.md) and set `VITE_EMBER_PUSH_RELAY`. |
-| Offline AI | Download Gemma from Ember Settings when you want model-assisted chat. Offline rules cover quick capture and supported task edits without a model download. |
+| `app/` | React + TypeScript app (web and Android via Capacitor) |
+| `app/src/ai/` | Assistant, the Gemma tool loop (`agent.ts`), voice |
+| `app/src/lib/` | Parsing, reminders, money, backups |
+| `rust/vault/` | Encryption, vault format, backups, Drive batches (compiled to WebAssembly) |
+| `rust/relay/`, `push-relay/` | Optional reminder relays |
+| `hosting/` | Header and hosting templates for your own web copy |
+| `docs/` | Self-hosting guide |
 
-Keep signing keys, OAuth secrets, Firebase deployment files, pairing codes, Recovery Kits, and model downloads in local storage. The examples contain public configuration names only.
+License: MIT, see [LICENSE](LICENSE).

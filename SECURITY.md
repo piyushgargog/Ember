@@ -11,7 +11,9 @@ Ember keeps a personal vault. This page explains what it protects against and wh
 | A backup file is copied | Backups hold ciphertext only. A backup is merged only after the vault key verifies its authentication tag. |
 | The reminder relay or Firebase is read | Reminder payloads are sealed with the vault key. Notifications show a generic text. |
 | A record is changed in transit or in storage | Each record, file and backup is authenticated. Tampered data is rejected and not merged. |
-| AI leaks data | Gemma runs on the device. No record is sent to a cloud AI service. Vault and Secure Space items are never given to the model. |
+| AI leaks data | Gemma runs on the device. No record is sent to a cloud AI service. Vault, Secure Space and secret items are never given to the model. |
+| AI changes data you did not ask for | Gemma can act only on records the app showed it for this request, under short references. Changes to existing records (done, move, rename, note text, paid, delete) wait for your **Confirm**, and each record must be unchanged since Gemma saw it. A delete needs your own word "delete". When you ask to change something, Gemma sees only record names, so text inside a record cannot steer the change. |
+| Shared text or a link adds records | In Add or ask, only what you type or speak is saved at once (with Undo). Text shared from another app is placed in the box for you to send. Deep links open screens but never write. Bank SMS are read only after you turn that on in Settings. |
 
 Opening the vault on a new device needs the master password, the Secret Key and a passkey. If those are lost, the Recovery Code still opens the vault.
 
@@ -22,10 +24,11 @@ Opening the vault on a new device needs the master password, the Secret Key and 
 - A lost Recovery Code combined with a lost master password, Secret Key or passkey. Nobody, including the developer, can recover the vault then.
 - Metadata: Google can see when and how much encrypted data is synced. The relay can see when reminders are due.
 - Entries you choose to sync to Google Calendar. Their titles and times are visible to Google.
+- Your own hosting. If you run your own web copy, its security depends on your host serving the files unchanged over HTTPS. See [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 
 ## Recovery drill
 
-Once a month, export an encrypted backup (Settings → Backup) and store it away from the phone. Before each release, a browser test restores such a backup on a fresh device that has only the Recovery Code.
+Android saves an encrypted backup to `Documents/Ember` every day and keeps the last 7. Once a month, also export one (Settings → Backup) and store it away from the phone. Before each release, a browser test restores such a backup on a fresh device that has only the Recovery Code.
 
 ## Reporting a problem
 
