@@ -145,7 +145,12 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
   const undoDone = async (d: NonNullable<Msg['done']>) => {
     if (d.undone) return
     d.undone = true
-    try { await d.undo(); setMsgs((m) => [...m]); toast('Pehle jaisa kar diya') } catch (e) { d.undone = false; toastErr(e) }
+    try {
+      await d.undo()
+      // A new object for the message, so the card redraws and shows it was undone.
+      setMsgs((m) => m.map((x) => x.done === d ? { ...x, done: { ...d, undone: true } } : x))
+      toast('Pehle jaisa kar diya')
+    } catch (e) { d.undone = false; toastErr(e) }
   }
   const openSaved = (id: string) => { const rec = useVault.getState().records[id]; if (rec) { setEditExisting(true); setEdit(rec) } }
 

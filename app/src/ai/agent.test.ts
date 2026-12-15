@@ -227,3 +227,13 @@ test('a question where Gemma only searched gets an answer from the records', asy
   const r = await ask('is hafte kaunse bills due hain?', [])
   expect(r.text).toBe('Is hafte koi bill due nahi.')
 })
+
+test('replies never show the short refs, only record names', async () => {
+  replies({ look: { kind: 'bill', query: 'rent' } }, { reply: 'Note r1 update kar diya.', change: [{ do: 'set', ref: 'r1', field: 'amount', value: '16000' }] })
+  expect((await ask('rent ka amount 16000 kar do', records)).text).toBe('Rent update kar diya.')
+})
+
+test('empty or null fields from a small model are read as not given', () => {
+  expect(parseAgentTurn('{"reply":"ok","add":[],"change":[{"do":"trash","ref":"r1","when":"","value":"","field":null}],"run":null,"setting":null}'))
+    .toMatchObject({ change: [{ do: 'trash', ref: 'r1' }] })
+})

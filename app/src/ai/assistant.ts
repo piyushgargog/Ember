@@ -7,7 +7,7 @@ import { dateOccurrence, dayKey } from '../lib/actions'
 import { llm } from './engine'
 import { planTaskChange, type TaskPlan } from './taskCommands'
 import { parseModelReply } from '../crypto/rust'
-import { directRecordAction, explicitRecordChange, planRecordAction, type RecordActionPlan } from './recordActions'
+import { directRecordAction, explicitRecordChange, planRecordAction, recordName, type RecordActionPlan } from './recordActions'
 import { spokenHinglish } from './voice'
 import { AGENT_SYSTEM, asProposals, lookUp, parseAgentTurn, planChanges, Refs, type AgentPlan, type Run, type SettingKey } from './agent'
 
@@ -246,6 +246,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         prompt += `\n${JSON.stringify({ look: turn.look })}\nRESULT:\n${lastLook}`
         continue
       }
+      // Gemma's short refs ("note r1") are shown to the user by the record's name.
+      const named = (t?: string) => (t ?? '').replace(/\b(?:note |task |bill )?r(\d{1,3})\b/gi, (m, n) => { const rec = refs.get(`r${n}`); return rec ? recordName(rec) : m })
       let proposals = isQ ? [] : asProposals(turn.add ?? [], now)
       // "night review 10 baje kar do" is a setting; a new task in its place would be wrong.
       if (SETTING_NAMED.test(input) && !turn.setting?.length && proposals.length && !turn.change?.length) {
@@ -275,7 +277,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       // Never let a "done!" stand when nothing was actually proposed.
       // Never let "done!" stand when nothing was changed.
       if (!agentPlan && !proposals.length && !settings && !runs && !isQ && (changeRequested || turn.change?.length)) return skipped ? { ...noAction(true), text: `Kuch nahi badla.${skipped}` } : noAction(true)
-      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? 'Delete karna hai? Neeche confirm karo.' : turn.reply || 'Ho gaya.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
+      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? 'Delete karna hai? Neeche confirm karo.' : named(turn.reply) || 'Ho gaya.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
     }
     // Gemma only kept looking: a question is answered from the records, never with raw search lines.
     if (lastLook && isQ) return { text: lastLook === 'nothing found' ? ruleAnswer(input, given, f) : `Ye mila:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }

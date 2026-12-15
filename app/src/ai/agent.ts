@@ -76,6 +76,7 @@ export function parseAgentTurn(out: string): AgentTurn | null {
     return { look }
   }
   if (!only(o, ['reply', 'add', 'change', 'run', 'setting'])) return null
+  for (const k of ['reply', 'add', 'change', 'run', 'setting'] as const) if (o[k] === null) delete o[k]
   if (o.reply !== undefined && typeof o.reply !== 'string') return null
   const add: string[] = []
   if (o.add !== undefined) {
@@ -93,6 +94,8 @@ export function parseAgentTurn(out: string): AgentTurn | null {
     for (const c of o.change) {
       if (!c || typeof c !== 'object' || Array.isArray(c) || !only(c, ['do', 'ref', 'when', 'value', 'field'])) return null
       const s = c as Record<string, unknown>
+      // Small models fill unused fields with "" or null: that means "not given", not a bad answer.
+      for (const k of ['when', 'value', 'field'] as const) if (s[k] === '' || s[k] === null) delete s[k]
       if (!DOS.includes(s.do as Step['do']) || typeof s.ref !== 'string' || !/^r\d{1,3}$/.test(s.ref)) return null
       const step: Step = { do: s.do as Step['do'], ref: s.ref }
       if (s.when !== undefined) { const w = str(s.when, 80); if (!w) return null; step.when = w }
