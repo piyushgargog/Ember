@@ -165,6 +165,7 @@ export class Refs {
   get(ref: string) { return this.byRef.get(ref) }
 }
 
+const REPLACE_WORD = /\b(?:replace|badal|badlo|overwrite|naya likh|poora badal)\w*/i
 const TRASH_WORD = /\b(?:trash|delete|remove|hata(?:o| do| de|na)?|mita(?:o| do| de)?)\b/i
 
 /** Checks each proposed change against the records the model was shown; unclear ones are skipped, never guessed. */
@@ -181,6 +182,8 @@ export function planChanges(steps: Step[], refs: Refs, input: string, now = new 
     const skip = (why: string) => skipped.push(`${name}: ${why}`)
     switch (step.do) {
       case 'complete':
+        // "vitamin d band kar do": a medicine is finished by stopping it.
+        if (record.type === 'med' && record.active) { changes.push({ step, record, patch: { active: false }, label: `⏹ Band: ${name}` }); break }
         if (record.type !== 'task' || record.done) { skip('ye open task nahi hai'); continue }
         changes.push({ step, record, label: `✓ Done: ${name}` }); break
       case 'move': {
@@ -195,6 +198,13 @@ export function planChanges(steps: Step[], refs: Refs, input: string, now = new 
       case 'set': {
         const out = setField(record, step.field!, step.value!, now)
         if (typeof out === 'string') { skip(out); continue }
+        // Text already written is added to, never wiped, unless the user said to replace it.
+        const old = (record as unknown as Record<string, unknown>)[step.field!]
+        if ((step.field === 'body' || step.field === 'notes') && typeof old === 'string' && old.trim() && !REPLACE_WORD.test(input) && !old.includes(step.value!)) {
+          const added = step.value!.startsWith(old) ? step.value!.slice(old.length).trim() : step.value!
+          out.patch = { [step.field!]: `${old}\n${added}` } as typeof out.patch
+          out.shown = `+ ${added.slice(0, 60)}`
+        }
         changes.push({ step, record, patch: out.patch, label: `✎ ${name}: ${step.field} → ${out.shown}` }); break
       }
       case 'append':
@@ -224,7 +234,7 @@ export async function applyPlan(plan: PlannedChange[]): Promise<number> {
     const current = currentActionRecord(record)
     const save = (r: AnyRecord) => useVault.getState().save(r, { expectedUpdatedAt: current.updatedAt })
     switch (step.do) {
-      case 'complete': await completeTask(current as Task, current.updatedAt); break
+      case 'complete': if (patch) await save({ ...current, ...patch } as AnyRecord); else await completeTask(current as Task, current.updatedAt); break
       case 'move': await save({ ...current, due: due!, snoozedUntil: undefined, anchorDay: undefined, ...(current.type === 'task' ? { remind: true } : {}) } as AnyRecord); break
       case 'rename': await save(current.type === 'med' ? { ...current, name: step.value! } : { ...current, title: step.value! } as AnyRecord); break
       case 'append': if (current.type === 'note') await save({ ...current, body: current.body ? `${current.body}\n${step.value}` : step.value! }); break

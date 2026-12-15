@@ -187,3 +187,27 @@ test('screens open by name, not by searching records', async () => {
   expect(r.runs).toEqual(['open_settings'])
   expect(r.recordPlan).toBeUndefined()
 })
+
+test('writing into a note adds to it and never wipes what was there', async () => {
+  const withNote = [...records, rec('note', { id: 'pass', title: 'Passport', body: 'in the blue file' })]
+  replies({ look: { kind: 'note', query: 'passport' } }, { reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'body', value: 'Passport renewal 2030 mein hai' }] })
+  const r = await ask('passport wale note mein likh do ki renewal 2030 mein hai', withNote)
+  expect(r.agentPlan?.changes[0].patch).toEqual({ body: 'in the blue file\nPassport renewal 2030 mein hai' })
+  vi.mocked(llm).mockReset()
+  replies({ look: { kind: 'note', query: 'passport' } }, { reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'body', value: 'locker 2' }] })
+  expect((await ask('passport note ka text badal ke locker 2 kar do', withNote)).agentPlan?.changes[0].patch).toEqual({ body: 'locker 2' })
+})
+
+test('app jobs the user did not name are not run', async () => {
+  replies({ reply: 'ok', add: ['milk', 'call papa at 8pm'], run: ['sms_scan'] })
+  const r = await ask('buy milk and call papa at 8pm', records)
+  expect(r.runs).toBeUndefined()
+  expect(r.proposals).toHaveLength(2)
+})
+
+test('a medicine marked done is stopped', async () => {
+  const withMed = [...records, rec('med', { id: 'd3', name: 'Vitamin D', times: ['09:00'], active: true, taken: {} })]
+  replies({ look: { kind: 'med', query: 'vitamin' } }, { reply: 'ok', change: [{ do: 'complete', ref: 'r1' }] })
+  const r = await ask('vitamin d band kar do', withMed)
+  expect(r.agentPlan?.changes).toMatchObject([{ record: { id: 'd3' }, patch: { active: false } }])
+})

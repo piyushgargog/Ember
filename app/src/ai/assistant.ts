@@ -255,7 +255,10 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       const plan = isQ ? undefined : planChanges(turn.change ?? [], refs, input, now)
       const agentPlan = plan?.changes.length ? plan : undefined
       const skipped = plan?.skipped.length ? `\n(Nahi kiya: ${plan.skipped.join('; ')})` : ''
-      const runs = turn.run?.length ? turn.run : undefined
+      // Jobs run only when the user named them: Gemma never starts a scan or backup on its own here.
+      const asked = (r: Run) => ({ sms_scan: /\b(?:sms|message|bank)\w*/i, backup: /\bbackup\b/i, drive_backup: /\bdrive\b/i, calendar_sync: /\bcalendar\b/i }[r as string] ?? new RegExp(`\\b${r.slice(5).replace(/s$/, '')}`, 'i')).test(input)
+      const wanted = turn.run?.filter(asked) ?? []
+      const runs = wanted.length ? wanted : undefined
       const settings = !isQ && turn.setting?.length ? turn.setting : undefined
       // Gemma only chatted: fall back to the parser's card for anything that clearly is a capture.
       if (!proposals.length && !agentPlan && !runs && !settings && !isQ && original && !changeRequested && !CHANGE_WORDS.test(input)
