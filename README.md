@@ -43,7 +43,7 @@ Gemma sees only the records Ember picks for the request, never Secure Space or s
 - **Daily brief and weekly review**: plan in the morning, review at night, look back on Sunday.
 - **Vault** for logins, cards and ID documents (with expiry dates), and **Secure Space** for passwords and keys behind a second passphrase.
 - **Voice** works offline on Android and understands Hinglish.
-- **Android extras**: home-screen widget, long-press shortcuts (Add, Voice, Search), a Quick Settings tile, **Share to Ember** from any app, and bank SMS reading (optional, on device). SMS from the common Indian banks and UPI apps become expenses with the real payee; OTPs, collect requests and failed payments are skipped, and anything unreadable can be handed to Gemma.
+- **Android extras**: home-screen widget, long-press shortcuts (Add, Voice, Search), a Quick Settings tile, **Share to Ember** from any app, and bank SMS reading (optional, on device). SMS from the common Indian banks and UPI apps become expenses with the real payee. OTPs, collect requests, failed payments and scheduled autopays are skipped, and anything unreadable can be handed to Gemma. **Settings → Bank SMS** shows when Ember last checked and what it added.
 
 ## Your data
 
