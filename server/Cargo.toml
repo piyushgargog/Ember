@@ -1,6 +1,6 @@
 [package]
 name = "ember-server"
-version = "0.1.5-4"
+version = "0.1.6"
 edition = "2024"
 license = "Apache-2.0"
 description = "Your own Ember server: web app, passkey domain, encrypted sync, live updates and phone alerts on Cloudflare"
