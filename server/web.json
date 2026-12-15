@@ -1,9 +1,9 @@
 {
-  "version": "0.1.5.1",
-  "url": "https://github.com/piyushgargog/Ember/releases/download/v0.1.5.1-stable/ember-web-0.1.5.1.tar.gz",
-  "sha256": "1418011e3d15feda56f9485c9b4ce80d1031f470e2d31fec0b3a8b49e0fd03ba",
+  "version": "0.1.5.2",
+  "url": "https://github.com/piyushgargog/Ember/releases/download/v0.1.5.2-stable/ember-web-0.1.5.2.tar.gz",
+  "sha256": "6abddf68f41bfd38658c903437501ed38f4941b0a6df09b0b28ac1086ca8cd50",
   "server": {
-    "url": "https://github.com/piyushgargog/Ember/releases/download/v0.1.5.1-stable/ember-server-0.1.5.1.tar.gz",
-    "sha256": "b8b5276ed3d26b83ddf7b0a21037d4e9229cdf53fdfd06095c008320afe27946"
+    "url": "https://github.com/piyushgargog/Ember/releases/download/v0.1.5.2-stable/ember-server-0.1.5.2.tar.gz",
+    "sha256": "de9bb63d2057ee04832b633dc63f1f50097d591f462bd914ad3704199e7ec21a"
   }
 }
