@@ -1,4 +1,4 @@
-import react from '@vitejs/plugin-react'
+import solid from 'vite-plugin-solid'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
@@ -19,7 +19,7 @@ function relayPolicy(configured?: string): Plugin {
 
 export default defineConfig(({ mode }) => ({
   base: './', // relative assets: works in the Android app and under /ember/ on GitHub Pages
-  plugins: [react(), tailwindcss(), relayPolicy(loadEnv(mode, process.cwd()).VITE_EMBER_PUSH_RELAY)],
+  plugins: [solid(), tailwindcss(), relayPolicy(loadEnv(mode, process.cwd()).VITE_EMBER_PUSH_RELAY)],
   build: { target: 'es2022', sourcemap: false },
   test: { environment: 'node' },
 } as never))

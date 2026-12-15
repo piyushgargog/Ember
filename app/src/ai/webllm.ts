@@ -2,7 +2,7 @@
 // The model is downloaded once from Hugging Face and kept in the browser's private
 // storage (OPFS). Prompts and answers never leave the computer.
 import type { LlmInference } from '@mediapipe/tasks-genai'
-import { create } from 'zustand'
+import { create } from '../lib/store'
 import { ready } from '../crypto/core'
 import { hex, Sha256Stream } from '../crypto/rust'
 import { saveOrShare } from '../lib/files'

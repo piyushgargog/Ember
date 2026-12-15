@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { CalendarClock, Check, Clock, Sun, Moon, CalendarDays, CalendarRange, Search, Sparkles, Pill, Receipt, Cake } from 'lucide-react'
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { CalendarClock, Check, Clock, Sun, Moon, CalendarDays, CalendarRange, Search, Sparkles, Pill, Receipt, Cake } from 'lucide-solid'
 import { useVault } from '../store/vault'
 import { dueNow, act, type Alert } from '../lib/reminders'
 import { facts, smartSummary, describe } from '../ai/assistant'
@@ -26,120 +26,125 @@ function relativeWhen(ms: number) {
 
 export default function Today() {
   const records = useVault((s) => s.records)
-  const all = useMemo(() => Object.values(records), [records])
-  const f = useMemo(() => facts(all), [all])
-  const [alerts, setAlerts] = useState<Alert[]>([])
-  const [edit, setEdit] = useState<AnyRecord | null>(null)
-  const [summary, setSummary] = useState<string | null>(null)
-  const [briefBusy, setBriefBusy] = useState(false)
-  const brief = async (when: 'morning' | 'night' | 'week') => { if (briefBusy) return; setBriefBusy(true); setSummary(null); try { setSummary(await smartSummary(all, when)) } finally { setBriefBusy(false) } }
-  const [gEvents, setG] = useState<{ title: string; at: string }[]>([])
-  const [q, setQ] = useState('')
-  useEffect(() => { setAlerts(dueNow(all)); const id = setInterval(() => setAlerts(dueNow(Object.values(useVault.getState().records))), 30000); return () => clearInterval(id) }, [all])
-  useEffect(() => { if (signedIn('calendar')) todaysGoogleEvents().then(setG).catch(() => null) }, [])
+  const all = createMemo(() => Object.values(records()))
+  const f = createMemo(() => facts(all()))
+  const [now, setNow] = createSignal(Date.now())
+  const alerts = createMemo<Alert[]>(() => { now(); return dueNow(all()) })
+  const [edit, setEdit] = createSignal<AnyRecord | null>(null)
+  const [summary, setSummary] = createSignal<string | null>(null)
+  const [briefBusy, setBriefBusy] = createSignal(false)
+  const brief = async (when: 'morning' | 'night' | 'week') => { if (briefBusy()) return; setBriefBusy(true); setSummary(null); try { setSummary(await smartSummary(all(), when)) } finally { setBriefBusy(false) } }
+  const [gEvents, setG] = createSignal<{ title: string; at: string }[]>([])
+  const [q, setQ] = createSignal('')
+  onMount(() => {
+    const id = setInterval(() => setNow(Date.now()), 30000)
+    onCleanup(() => clearInterval(id))
+    if (signedIn('calendar')) todaysGoogleEvents().then(setG).catch(() => null)
+  })
   const hour = new Date().getHours()
-  const expiring = expiringSoon(all)
-  const pinned = all.filter((r): r is Note => r.type === 'note' && !!r.pinned && !r.deletedAt)
-  const results = useMemo(() => searchRecords(records, q, 30), [records, q])
+  const expiring = createMemo(() => expiringSoon(all()))
+  const pinned = createMemo(() => all().filter((r): r is Note => r.type === 'note' && !!r.pinned && !r.deletedAt))
+  const results = createMemo(() => searchRecords(records(), q(), 30))
 
   // The one thing most likely to be forgotten: something ringing now, else the next timed task.
-  const timeline = [...f.overdue, ...f.today].sort((a, b) => a.due! - b.due!)
-  const upcoming = all.filter((r): r is Task => r.type === 'task' && !r.done && !r.deletedAt && !r.secret && !!r.due && r.due >= Date.now())
-    .sort((a, b) => a.due! - b.due!)[0]
-  const ringing = alerts[0]
-  const rest = alerts.slice(1)
+  const timeline = createMemo(() => [...f().overdue, ...f().today].sort((a, b) => a.due! - b.due!))
+  const upcoming = createMemo(() => { now(); return all().filter((r): r is Task => r.type === 'task' && !r.done && !r.deletedAt && !r.secret && !!r.due && r.due >= Date.now())
+    .sort((a, b) => a.due! - b.due!)[0] })
+  const rest = () => alerts().slice(1)
 
   return <>
     <Header title={hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'} sub={new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} />
-    <div className="relative mb-6 lg:max-w-xl"><Search size={17} className="pointer-events-none absolute left-3.5 top-3.5 text-neutral-500" /><Input aria-label="Search Ember" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks, notes, places…" className="pl-10" /></div>
+    <div class="relative mb-6 lg:max-w-xl"><Search size={17} class="pointer-events-none absolute left-3.5 top-3.5 text-neutral-500" /><Input aria-label="Search Ember" value={q()} onInput={(e) => setQ(e.currentTarget.value)} placeholder="Search tasks, notes, places…" class="pl-10" /></div>
     <NotifyWarning />
-    <BackupNudge count={all.filter((r) => !r.deletedAt).length} />
-    {q.trim() ? <Section title={results.length ? `${results.length} found` : 'Search'}>{results.length ? results.map((r) => <Card key={r.id} onClick={() => setEdit(r)}><div className="text-sm">{describe(r)}</div></Card>) : <Empty>Nothing matches “{q.trim()}”. Try a shorter word.</Empty>}</Section> : <div className="grid min-w-0 lg:grid-cols-[minmax(0,1.6fr)_minmax(17rem,1fr)] lg:gap-10">
-      <div className="min-w-0">
-        <NextUp ringing={ringing} upcoming={upcoming} onOpen={setEdit} />
+    <BackupNudge count={all().filter((r) => !r.deletedAt).length} />
+    <Show when={!q().trim()} fallback={<Section title={results().length ? `${results().length} found` : 'Search'}><Show when={results().length} fallback={<Empty>Nothing matches “{q().trim()}”. Try a shorter word.</Empty>}><For each={results()}>{(r) => <Card onClick={() => setEdit(r)}><div class="text-sm">{describe(r)}</div></Card>}</For></Show></Section>}>
+      <div class="grid min-w-0 lg:grid-cols-[minmax(0,1.6fr)_minmax(17rem,1fr)] lg:gap-10">
+        <div class="min-w-0">
+          <NextUp ringing={alerts()[0]} upcoming={upcoming()} onOpen={setEdit} />
 
-        {rest.length > 0 && <Section title="Also ringing">{rest.map((a) => <Card key={a.key} className="flex items-center gap-3">
-          <div className="min-w-0 flex-1"><div className="font-medium">{a.title}</div><div className="text-xs text-neutral-400">{a.body}</div></div>
-          <Btn variant="soft" className="px-3 py-1.5" onClick={() => act(a, 'done')} aria-label={`Mark ${a.title} done`}><Check size={15} /></Btn>
-          <Btn variant="ghost" className="px-3 py-1.5" onClick={() => act(a, 'snooze15')}>15m</Btn></Card>)}</Section>}
+          <Show when={rest().length > 0}><Section title="Also ringing"><For each={rest()}>{(a) => <Card class="flex items-center gap-3">
+            <div class="min-w-0 flex-1"><div class="font-medium">{a.title}</div><div class="text-xs text-neutral-400">{a.body}</div></div>
+            <Btn variant="soft" class="px-3 py-1.5" onClick={() => act(a, 'done')} aria-label={`Mark ${a.title} done`}><Check size={15} /></Btn>
+            <Btn variant="ghost" class="px-3 py-1.5" onClick={() => act(a, 'snooze15')}>15m</Btn></Card>}</For></Section></Show>
 
-        <Section title="Today">{timeline.length ? timeline.map((t) => <TimelineRow key={t.id} task={t} onOpen={() => setEdit(t)} />)
-          : <Empty>{all.length ? 'Nothing timed for today. Add something with a time, like “dawai 9 baje”.' : 'Your vault is empty. Tap Add or ask and type “kal 10 baje bank jaana”.'}</Empty>}</Section>
+          <Section title="Today"><Show when={timeline().length} fallback={<Empty>{all().length ? 'Nothing timed for today. Add something with a time, like “dawai 9 baje”.' : 'Your vault is empty. Tap Add or ask and type “kal 10 baje bank jaana”.'}</Empty>}>
+            <For each={timeline()}>{(t) => <TimelineRow task={t} onOpen={() => setEdit(t)} />}</For></Show></Section>
 
-        {gEvents.length > 0 && <Section title="Google Calendar">{gEvents.map((e, i) => <Card key={i} className="flex items-center gap-3 text-sm"><CalendarDays size={15} className="shrink-0 text-sky-300" /><span className="flex-1">{e.title}</span><span className="text-xs tabular-nums text-neutral-400">{e.at.length > 10 ? clock(new Date(e.at).getTime()) : 'All day'}</span></Card>)}</Section>}
-      </div>
+          <Show when={gEvents().length > 0}><Section title="Google Calendar"><For each={gEvents()}>{(e) => <Card class="flex items-center gap-3 text-sm"><CalendarDays size={15} class="shrink-0 text-sky-300" /><span class="flex-1">{e.title}</span><span class="text-xs tabular-nums text-neutral-400">{e.at.length > 10 ? clock(new Date(e.at).getTime()) : 'All day'}</span></Card>}</For></Section></Show>
+        </div>
 
-      <aside aria-label="This week" className="min-w-0">
-        {f.bills.length > 0 && <Section title="Bills this week">{f.bills.map((b) => <Card key={b.id} onClick={() => setEdit(b)} className="flex items-center gap-3 text-sm"><Receipt size={15} className="shrink-0 text-neutral-500" /><span className="flex-1">{b.title}</span><span className="tabular-nums text-neutral-400">{b.amount ? money(b.amount) + ', ' : ''}{shortDay(b.due)}</span></Card>)}</Section>}
-        {f.dates.length > 0 && <Section title="Coming up">{f.dates.map((d) => <Card key={d.id} onClick={() => setEdit(d)} className="flex items-center gap-3 text-sm"><Cake size={15} className="shrink-0 text-neutral-500" /><span className="flex-1">{d.title}</span><span className="tabular-nums text-neutral-400">{shortDay(dateOccurrence(d))}</span></Card>)}</Section>}
-        {expiring.length > 0 && <Section title="Renew soon">{expiring.map((v) => <Card key={v.id} onClick={() => setEdit(v)} className="flex items-center gap-3 text-sm"><CalendarClock size={15} className="shrink-0 text-orange-300" /><span className="flex-1">{v.title}</span><span className="text-neutral-400">{expiresIn(v.expires)}</span></Card>)}</Section>}
-        {f.meds.length > 0 && <Section title="Medicines">{f.meds.map((m) => <Card key={m.id} onClick={() => setEdit(m)} className="flex items-center gap-3 text-sm"><Pill size={15} className="shrink-0 text-neutral-500" /><span className="flex-1">{m.name}</span><span className="tabular-nums text-neutral-400">{m.times.join(', ')}</span></Card>)}</Section>}
-        {pinned.length > 0 && <Section title="Pinned notes">{pinned.map((n) => <Card key={n.id} onClick={() => setEdit(n)}><div className="font-medium">{n.title}</div><div className="mt-0.5 line-clamp-2 text-sm text-neutral-400">{n.body}</div></Card>)}</Section>}
-        <Section title="Spent">
-          <div className="grid grid-cols-2 divide-x divide-neutral-800 rounded-2xl border border-neutral-800 bg-neutral-900">
-            <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">Today</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(f.todaySpent)}</p></div>
-            <div className="px-4 py-3.5"><p className="text-sm text-neutral-400">This month</p><p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(f.monthSpent)}</p></div>
-          </div>
-        </Section>
-        <Section title="Daily brief">
-          <Card className="p-4">
-            <div className="flex flex-wrap gap-2">
-              <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('morning')}><Sun size={14} className="mr-1.5 inline" />Plan my day</Btn>
-              <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('night')}><Moon size={14} className="mr-1.5 inline" />Review today</Btn>
-              <Btn variant="soft" className="px-3 py-1.5" disabled={briefBusy} onClick={() => brief('week')}><CalendarRange size={14} className="mr-1.5 inline" />Review my week</Btn>
+        <aside aria-label="This week" class="min-w-0">
+          <Show when={f().bills.length > 0}><Section title="Bills this week"><For each={f().bills}>{(b) => <Card onClick={() => setEdit(b)} class="flex items-center gap-3 text-sm"><Receipt size={15} class="shrink-0 text-neutral-500" /><span class="flex-1">{b.title}</span><span class="tabular-nums text-neutral-400">{b.amount ? money(b.amount) + ', ' : ''}{shortDay(b.due)}</span></Card>}</For></Section></Show>
+          <Show when={f().dates.length > 0}><Section title="Coming up"><For each={f().dates}>{(d) => <Card onClick={() => setEdit(d)} class="flex items-center gap-3 text-sm"><Cake size={15} class="shrink-0 text-neutral-500" /><span class="flex-1">{d.title}</span><span class="tabular-nums text-neutral-400">{shortDay(dateOccurrence(d))}</span></Card>}</For></Section></Show>
+          <Show when={expiring().length > 0}><Section title="Renew soon"><For each={expiring()}>{(v) => <Card onClick={() => setEdit(v)} class="flex items-center gap-3 text-sm"><CalendarClock size={15} class="shrink-0 text-orange-300" /><span class="flex-1">{v.title}</span><span class="text-neutral-400">{expiresIn(v.expires)}</span></Card>}</For></Section></Show>
+          <Show when={f().meds.length > 0}><Section title="Medicines"><For each={f().meds}>{(m) => <Card onClick={() => setEdit(m)} class="flex items-center gap-3 text-sm"><Pill size={15} class="shrink-0 text-neutral-500" /><span class="flex-1">{m.name}</span><span class="tabular-nums text-neutral-400">{m.times.join(', ')}</span></Card>}</For></Section></Show>
+          <Show when={pinned().length > 0}><Section title="Pinned notes"><For each={pinned()}>{(n) => <Card onClick={() => setEdit(n)}><div class="font-medium">{n.title}</div><div class="mt-0.5 line-clamp-2 text-sm text-neutral-400">{n.body}</div></Card>}</For></Section></Show>
+          <Section title="Spent">
+            <div class="grid grid-cols-2 divide-x divide-neutral-800 rounded-2xl border border-neutral-800 bg-neutral-900">
+              <div class="px-4 py-3.5"><p class="text-sm text-neutral-400">Today</p><p class="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(f().todaySpent)}</p></div>
+              <div class="px-4 py-3.5"><p class="text-sm text-neutral-400">This month</p><p class="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(f().monthSpent)}</p></div>
             </div>
-            {briefBusy ? <p role="status" className="mt-3 flex items-center gap-2 text-sm text-neutral-400"><Sparkles size={14} className="text-glow" />Writing your brief…</p>
-              : summary && <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">{summary}</p>}
-          </Card>
-        </Section>
-      </aside>
-    </div>}
-    <Editor rec={edit} onClose={() => setEdit(null)} />
+          </Section>
+          <Section title="Daily brief">
+            <Card class="p-4">
+              <div class="flex flex-wrap gap-2">
+                <Btn variant="soft" class="px-3 py-1.5" disabled={briefBusy()} onClick={() => brief('morning')}><Sun size={14} class="mr-1.5 inline" />Plan my day</Btn>
+                <Btn variant="soft" class="px-3 py-1.5" disabled={briefBusy()} onClick={() => brief('night')}><Moon size={14} class="mr-1.5 inline" />Review today</Btn>
+                <Btn variant="soft" class="px-3 py-1.5" disabled={briefBusy()} onClick={() => brief('week')}><CalendarRange size={14} class="mr-1.5 inline" />Review my week</Btn>
+              </div>
+              <Show when={!briefBusy()} fallback={<p role="status" class="mt-3 flex items-center gap-2 text-sm text-neutral-400"><Sparkles size={14} class="text-glow" />Writing your brief…</p>}>
+                <Show when={summary()}><p class="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">{summary()}</p></Show>
+              </Show>
+            </Card>
+          </Section>
+        </aside>
+      </div>
+    </Show>
+    <Editor rec={edit()} onClose={() => setEdit(null)} />
   </>
 }
 
-function BackupNudge({ count }: { count: number }) {
-  useVault((s) => s.settings) // re-render when the export or snooze time changes
-  if (!backupOverdue(count)) return null
-  const last = Math.max(useVault.getState().settings.lastExport ?? 0, useVault.getState().settings.lastBackup ?? 0)
-  return <Card className="mb-6 flex flex-wrap items-center gap-3 text-sm">
-    <div className="min-w-0 flex-1"><div className="font-medium text-neutral-100">Save a backup off this device</div>
-      <div className="text-neutral-300">{last ? `Last backup ${new Date(last).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.` : 'No backup yet.'} If this device is lost, the file and your Recovery Code bring everything back.</div></div>
-    <div className="flex gap-2">
-      <Btn className="px-3.5 py-2" onClick={() => downloadBackup().then(() => toast('Backup saved. Keep it on a laptop or USB drive.')).catch(toastErr)}>Export backup</Btn>
-      <Btn variant="ghost" className="px-3 py-2" onClick={() => useVault.getState().updateSettings({ backupNudgeSnoozed: Date.now() })}>Later</Btn>
+function BackupNudge(props: { count: number }) {
+  const settings = useVault((s) => s.settings) // re-check when the export or snooze time changes
+  const overdue = () => { settings(); return backupOverdue(props.count) }
+  const last = () => Math.max(settings().lastExport ?? 0, settings().lastBackup ?? 0)
+  return <Show when={overdue()}><Card class="mb-6 flex flex-wrap items-center gap-3 text-sm">
+    <div class="min-w-0 flex-1"><div class="font-medium text-neutral-100">Save a backup off this device</div>
+      <div class="text-neutral-300">{last() ? `Last backup ${new Date(last()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.` : 'No backup yet.'} If this device is lost, the file and your Recovery Code bring everything back.</div></div>
+    <div class="flex gap-2">
+      <Btn class="px-3.5 py-2" onClick={() => downloadBackup().then(() => toast('Backup saved. Keep it on a laptop or USB drive.')).catch(toastErr)}>Export backup</Btn>
+      <Btn variant="ghost" class="px-3 py-2" onClick={() => useVault.getState().updateSettings({ backupNudgeSnoozed: Date.now() })}>Later</Btn>
     </div>
-  </Card>
+  </Card></Show>
 }
 
-function NextUp({ ringing, upcoming, onOpen }: { ringing?: Alert; upcoming?: Task; onOpen: (r: AnyRecord) => void }) {
-  if (!ringing && !upcoming) return null
-  const title = ringing ? ringing.title : upcoming!.title
-  return <section aria-label="Next" className="kindle mb-8 rounded-3xl border border-orange-400/40 bg-[radial-gradient(120%_140%_at_0%_0%,rgba(255,122,26,0.16),transparent_60%)] p-5 lg:p-7">
-    <p className="flex items-center gap-2 text-sm font-medium text-glow">
-      <span className="size-2.5 rounded-full bg-orange-400" />
-      {ringing ? 'Ringing now' : `Next, ${relativeWhen(upcoming!.due!)}`}
+function NextUp(props: { ringing?: Alert; upcoming?: Task; onOpen: (r: AnyRecord) => void }) {
+  const title = () => props.ringing ? props.ringing.title : props.upcoming?.title
+  return <Show when={props.ringing || props.upcoming}><section aria-label="Next" class="kindle mb-8 rounded-3xl border border-orange-400/40 bg-[radial-gradient(120%_140%_at_0%_0%,rgba(255,122,26,0.16),transparent_60%)] p-5 lg:p-7">
+    <p class="flex items-center gap-2 text-sm font-medium text-glow">
+      <span class="size-2.5 rounded-full bg-orange-400" />
+      {props.ringing ? 'Ringing now' : `Next, ${relativeWhen(props.upcoming!.due!)}`}
     </p>
-    <h2 className="mt-2 text-[1.9rem] font-bold leading-[1.1] text-neutral-50 lg:text-[2.6rem]">
-      {upcoming && !ringing ? <button type="button" onClick={() => onOpen(upcoming)} className="text-left hover:underline hover:decoration-orange-400/60 hover:underline-offset-4">{title}</button> : title}
+    <h2 class="mt-2 text-[1.9rem] font-bold leading-[1.1] text-neutral-50 lg:text-[2.6rem]">
+      {props.upcoming && !props.ringing ? <button type="button" onClick={() => props.onOpen(props.upcoming!)} class="text-left hover:underline hover:decoration-orange-400/60 hover:underline-offset-4">{title()}</button> : title()}
     </h2>
-    {ringing && <p className="mt-1 text-sm text-neutral-300">{ringing.body}</p>}
-    <div className="mt-5 flex flex-wrap gap-2">
-      {ringing ? <>
-        <Btn onClick={() => act(ringing, 'done')}><Check size={15} className="mr-1.5 inline" />Done</Btn>
-        <Btn variant="soft" onClick={() => act(ringing, 'snooze15')}><Clock size={15} className="mr-1.5 inline" />15 min</Btn>
-        <Btn variant="soft" onClick={() => act(ringing, 'snooze60')}>1 hour</Btn>
-      </> : <Btn variant="soft" onClick={() => completeWithUndo(upcoming!)}><Check size={15} className="mr-1.5 inline" />Mark done</Btn>}
+    <Show when={props.ringing}>{(ringing) => <p class="mt-1 text-sm text-neutral-300">{ringing().body}</p>}</Show>
+    <div class="mt-5 flex flex-wrap gap-2">
+      <Show when={props.ringing} fallback={<Btn variant="soft" onClick={() => completeWithUndo(props.upcoming!)}><Check size={15} class="mr-1.5 inline" />Mark done</Btn>}>{(ringing) => <>
+        <Btn onClick={() => act(ringing(), 'done')}><Check size={15} class="mr-1.5 inline" />Done</Btn>
+        <Btn variant="soft" onClick={() => act(ringing(), 'snooze15')}><Clock size={15} class="mr-1.5 inline" />15 min</Btn>
+        <Btn variant="soft" onClick={() => act(ringing(), 'snooze60')}>1 hour</Btn>
+      </>}</Show>
     </div>
-  </section>
+  </section></Show>
 }
 
-function TimelineRow({ task, onOpen }: { task: Task; onOpen: () => void }) {
-  const late = task.due! < Date.now()
-  const earlierDay = new Date(task.due!).toDateString() !== new Date().toDateString()
-  return <Card className="flex items-center gap-4">
-    <span className={cx('w-16 shrink-0 text-sm tabular-nums', late ? 'font-medium text-kiln' : 'text-neutral-400')}>{earlierDay ? shortDay(task.due!) : clock(task.due!)}</span>
-    <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left"><span className="block truncate">{task.title}</span>{late && <span className="text-xs text-kiln">Overdue</span>}</button>
-    <button type="button" onClick={() => completeWithUndo(task)} className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-neutral-600 text-transparent transition-colors hover:border-sage hover:text-sage" aria-label={`Complete ${task.title}`}><Check size={14} /></button>
+function TimelineRow(props: { task: Task; onOpen: () => void }) {
+  const late = () => props.task.due! < Date.now()
+  const earlierDay = () => new Date(props.task.due!).toDateString() !== new Date().toDateString()
+  return <Card class="flex items-center gap-4">
+    <span class={cx('w-16 shrink-0 text-sm tabular-nums', late() ? 'font-medium text-kiln' : 'text-neutral-400')}>{earlierDay() ? shortDay(props.task.due!) : clock(props.task.due!)}</span>
+    <button type="button" onClick={() => props.onOpen()} class="min-w-0 flex-1 text-left"><span class="block truncate">{props.task.title}</span><Show when={late()}><span class="text-xs text-kiln">Overdue</span></Show></button>
+    <button type="button" onClick={() => completeWithUndo(props.task)} class="grid size-7 shrink-0 place-items-center rounded-full border-2 border-neutral-600 text-transparent transition-colors hover:border-sage hover:text-sage" aria-label={`Complete ${props.task.title}`}><Check size={14} /></button>
   </Card>
 }

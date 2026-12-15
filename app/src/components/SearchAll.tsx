@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import { create } from 'zustand'
-import { Search } from 'lucide-react'
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { Search } from 'lucide-solid'
+import { create } from '../lib/store'
 import type { AnyRecord } from '../types'
 import { TYPE_LABEL } from '../types'
 import { useVault } from '../store/vault'
@@ -22,40 +22,41 @@ function detail(r: AnyRecord): string {
   }
 }
 
-const useSearch = create<{ open: boolean }>(() => ({ open: false }))
-export const openSearch = () => useSearch.setState({ open: true })
+const searchState = create<{ open: boolean }>(() => ({ open: false }))
+export const openSearch = () => searchState.setState({ open: true })
 
 /** One search sheet for the whole app; Ctrl+K or / opens it on a keyboard. */
 export function SearchAll() {
-  const open = useSearch((s) => s.open)
-  const onClose = () => useSearch.setState({ open: false })
-  useEffect(() => {
+  const open = searchState((s) => s.open)
+  onMount(() => {
     const key = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))
       if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) { e.preventDefault(); openSearch() }
     }
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [])
+    onCleanup(() => window.removeEventListener('keydown', key))
+  })
   const records = useVault((s) => s.records)
-  const [q, setQ] = useState('')
-  const [edit, setEdit] = useState<AnyRecord | null>(null)
-  const results = useMemo(() => searchRecords(records, q), [records, q])
-  const close = () => { setQ(''); onClose() }
+  const [q, setQ] = createSignal('')
+  const [edit, setEdit] = createSignal<AnyRecord | null>(null)
+  const results = createMemo(() => searchRecords(records(), q()))
+  const close = () => { setQ(''); searchState.setState({ open: false }) }
   return <>
-    <Sheet open={open && !edit} onClose={close} title="Search">
-      <div className="relative"><Search size={17} className="pointer-events-none absolute left-3.5 top-3.5 text-neutral-500" />
-        <Input autoFocus aria-label="Search everything" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tasks, notes, bills, places, people" className="pl-10" /></div>
-      <div className="mt-4 min-h-[40vh]">
-        {!q.trim() ? <p className="px-1 text-sm text-neutral-500">Searches everything except passwords, ID numbers, secret notes and Secure Space.</p>
-          : results.length ? <ul className="grid gap-1">{results.map((r) => <li key={r.id}>
-            <button type="button" onClick={() => setEdit(r)} className="flex w-full items-baseline gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-neutral-800">
-              <span className="min-w-0 flex-1"><span className="block truncate">{r.type === 'med' ? r.name : r.title}</span><span className="block truncate text-sm text-neutral-400">{detail(r)}</span></span>
-              <span className="shrink-0 text-xs text-neutral-500">{TYPE_LABEL[r.type]}</span>
-            </button></li>)}</ul>
-          : <Empty>Nothing matches “{q.trim()}”.</Empty>}
+    <Sheet open={open() && !edit()} onClose={close} title="Search">
+      <div class="relative"><Search size={17} class="pointer-events-none absolute left-3.5 top-3.5 text-neutral-500" />
+        <Input ref={(el) => queueMicrotask(() => el.focus())} aria-label="Search everything" value={q()} onInput={(e) => setQ(e.currentTarget.value)} placeholder="Tasks, notes, bills, places, people" class="pl-10" /></div>
+      <div class="mt-4 min-h-[40vh]">
+        <Show when={q().trim()} fallback={<p class="px-1 text-sm text-neutral-500">Searches everything except passwords, ID numbers, secret notes and Secure Space.</p>}>
+          <Show when={results().length} fallback={<Empty>Nothing matches “{q().trim()}”.</Empty>}>
+            <ul class="grid gap-1"><For each={results()}>{(r) => <li>
+              <button type="button" onClick={() => setEdit(r)} class="flex w-full items-baseline gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-neutral-800">
+                <span class="min-w-0 flex-1"><span class="block truncate">{r.type === 'med' ? r.name : r.title}</span><span class="block truncate text-sm text-neutral-400">{detail(r)}</span></span>
+                <span class="shrink-0 text-xs text-neutral-500">{TYPE_LABEL[r.type]}</span>
+              </button></li>}</For></ul>
+          </Show>
+        </Show>
       </div>
     </Sheet>
-    {edit && <Editor rec={edit} onClose={() => setEdit(null)} />}
+    <Editor rec={edit()} onClose={() => setEdit(null)} />
   </>
 }

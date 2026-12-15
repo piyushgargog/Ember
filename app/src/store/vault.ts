@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { create } from '../lib/store'
 import { db, getMeta, setMeta, deviceId, type VV } from '../db/db'
 import { rand, seal, open, sealJSON, openJSON, type Box } from '../crypto/core'
 import { hex } from '../crypto/rust'
