@@ -345,3 +345,20 @@ test('where a named thing is kept is read from its record', async () => {
   expect(r.text).toMatch(/Passport: in the blue file/)
   expect(vi.mocked(llm)).not.toHaveBeenCalled()
 })
+
+test('reminder off with no value, append to an amount, and spoken medicine times', async () => {
+  replies({ reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'remind', value: null }] })
+  const r = await ask('gym ka reminder band kar do', records)
+  expect(r.agentPlan?.changes[0]).toMatchObject({ patch: { remind: false } })
+  expect(parseAgentTurn('{"change":[{"do":"append","ref":"r1","field":"amount","value":"150"}]}')?.change).toMatchObject([{ do: 'set', field: 'amount' }])
+  expect(parseAgentTurn('{"reply":"x","setting":[{"key":"r1","value":"x"}]}')).toBeNull()
+  const { setField } = await import('./fields')
+  expect(setField(rec('med', { id: 'm', name: 'D', times: ['09:00'], active: true, taken: {} }) as never, 'times', '9 baje aur raat 9 baje')).toMatchObject({ patch: { times: ['09:00', '21:00'] } })
+})
+
+test('a correction never also adds a copy of the record', async () => {
+  replies({ reply: 'ok', add: ['150 chai kharcha'], change: [{ do: 'set', ref: 'r1', field: 'amount', value: '150' }] })
+  const r = await ask('chai wala kharcha 150 ka tha, theek kar do', [...records, rec('expense', { id: 'chai', title: 'Chai', amount: 120, kind: 'spent', category: 'Food', at: Date.now() - 864e5 })])
+  expect(r.proposals).toEqual([])
+  expect(r.agentPlan?.changes[0]).toMatchObject({ patch: { amount: 150 } })
+})

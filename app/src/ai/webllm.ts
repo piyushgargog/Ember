@@ -152,7 +152,7 @@ export async function webEnsureLoaded(): Promise<boolean> {
       const fileset = await FilesetResolver.forGenAiTasks(new URL('genai-wasm', document.baseURI).href)
       inference = await LlmInference.createFromOptions(fileset, {
         baseOptions: { modelAssetBuffer: f.stream().getReader() },
-        maxTokens: 2048, topK: 40, temperature: 0.6, randomSeed: 1,
+        maxTokens: 2048, topK: 1, temperature: 0.1, randomSeed: 1,
       })
       return true
     } catch (e) { console.warn('Web LLM load failed', e); inference = null; return false }

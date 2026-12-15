@@ -54,11 +54,14 @@ const when = (key: string, future: boolean): Coerce => (v, r, now) => {
 }
 /** "9 AM, 9 PM", "9am aur 21", "09:00" → ["09:00", "21:00"]. */
 const clock = (t: string) => {
-  const m = t.trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/)
+  // "raat 9 baje" is 21:00, "subah 9" is 09:00.
+  const s = t.trim().toLowerCase()
+  const pm = /\b(?:pm|raat|shaam|night|evening)\b/.test(s), am = /\b(?:am|subah|morning)\b/.test(s)
+  const m = s.replace(/\b(?:am|pm|raat|shaam|night|evening|subah|morning|baje|bje|o'?clock|ko|ke|ka)\b/g, ' ').trim().match(/^(\d{1,2})(?:[:.](\d{2}))?$/)
   if (!m) return
   let h = Number(m[1]); const min = m[2] ?? '00'
-  if (m[3] === 'pm' && h < 12) h += 12
-  if (m[3] === 'am' && h === 12) h = 0
+  if (pm && h < 12) h += 12
+  if (am && h === 12) h = 0
   return h < 24 && Number(min) < 60 ? `${String(h).padStart(2, '0')}:${min}` : undefined
 }
 const times: Coerce = (v) => {

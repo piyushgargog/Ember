@@ -157,13 +157,16 @@ export function parseAgentTurn(out: string): AgentTurn | null {
       // A field and a value mean "set that field", whatever verb came with it: "amount 700" on udhaar is never "settled".
       // {"field":"due","when":"Dec 25"}: the time is the value.
       if (s.field !== undefined && s.value === undefined && typeof s.when === 'string') s.value = s.when
+      // "append" to an amount or a date is a change of that field.
+      if (s.do === 'append' && s.field !== undefined && !/^(?:body|notes?|text)$/i.test(String(s.field))) s.do = 'set'
       if (s.field !== undefined && s.value !== undefined && (s.do === 'settle' || s.do === 'complete' || s.do === 'move' || (s.do === 'rename' && !/^(?:title|name)$/i.test(String(s.field))))) s.do = 'set'
       if (!DOS.includes(s.do as Step['do']) || typeof s.ref !== 'string' || !/^r\d{1,3}$/.test(s.ref)) return null
       const step: Step = { do: s.do as Step['do'], ref: s.ref }
       if (s.when !== undefined) { const w = str(s.when, 80); if (!w) return null; step.when = w }
       if (s.value !== undefined) { const v = typeof s.value === 'number' || typeof s.value === 'boolean' ? String(s.value) : str(s.value, 20000); if (!v) return null; step.value = v }
       if (s.field !== undefined) { const f = str(s.field, 40); if (!f) return null; step.field = f }
-      if (step.do === 'set' && (!step.field || step.value === undefined)) return null
+      // A set with no value is kept: the user's own words may say it ("reminder band"); otherwise it is skipped, not the whole answer.
+      if (step.do === 'set' && !step.field) return null
       change.push(step)
     }
   }
@@ -182,7 +185,7 @@ export function parseAgentTurn(out: string): AgentTurn | null {
       if (!x || typeof x !== 'object' || Array.isArray(x) || !only(x, ['key', 'value'])) return null
       const { key, value } = x as Record<string, unknown>
       const v = typeof value === 'number' || typeof value === 'boolean' ? String(value) : str(value, 40)
-      if (!SETTING_KEYS.includes(key as SettingKey) || !v) return null
+      if (!SETTING_KEYS.includes(key as SettingKey) || !v) return null // an unknown setting voids the whole answer: it could be an injected one
       setting.push({ key: key as SettingKey, value: v })
     }
   }
@@ -272,6 +275,12 @@ export function planChanges(steps: Step[], refs: Refs, input: string, now = new 
         if (!step.value || step.value.length > 256) { skip('naya naam nahi mila'); continue }
         changes.push({ step, record, label: `✎ ${name} → ${step.value}` }); break
       case 'set': {
+        if (step.value === undefined) {
+          // "gym ka reminder band kar do": a yes/no field with no value takes it from the user's words.
+          const off = /\b(?:band|bandh|off|nahi|mat|stop|hata\w*|disable|unpin)\b/i.test(input), on = /\b(?:chalu|on|shuru|start|enable|pin)\b/i.test(input)
+          if (/^(?:remind|active|pinned|pin|reminder)$/i.test(step.field!) && off !== on) step = { ...step, value: off ? 'false' : 'true' }
+          else { skip(`${step.field} ki nayi value nahi mili`); continue }
+        }
         const out = setField(record, step.field!, step.value!, now)
         if (typeof out === 'string') { skip(out); continue }
         // Text already written is added to, never wiped, unless the user said to replace it.

@@ -355,6 +355,12 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         }
       }
       const plan = isQ ? undefined : planChanges(steps, refs, input, now)
+      // "chai wala 150 ka tha, theek kar do": a new card naming the very record being corrected is a duplicate of the change.
+      if (changeRequested && plan?.changes.length && proposals.length) {
+        const changed = plan.changes.map((c) => c.record)
+        const extra = new Set((turn.add ?? []).filter((a) => changed.some((r) => namedIn(r, a))))
+        proposals = proposals.filter((_, i) => !extra.has((turn.add ?? [])[i]))
+      }
       const agentPlan = plan?.changes.length ? plan : undefined
       let skipped = plan?.skipped.length ? `\n(Nahi kiya: ${plan.skipped.join('; ')})` : ''
       // Jobs run only when the user named them: Gemma never starts a scan or backup on its own here.
