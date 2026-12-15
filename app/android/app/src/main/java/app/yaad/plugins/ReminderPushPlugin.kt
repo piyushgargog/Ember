@@ -102,7 +102,17 @@ class ReminderPushPlugin : Plugin() {
 }
 
 class ReminderMessagingService : FirebaseMessagingService() {
+    override fun onNewToken(token: String) {
+        ServerBackground.registerPushToken(applicationContext, token)
+    }
+
     override fun onMessageReceived(message: RemoteMessage) {
+        // Your Ember server: another device changed the vault. Carries no content.
+        if (message.data["type"] == "sync") {
+            ServerBackground.wake(applicationContext)
+            EmberServerPlugin.changed()
+            return
+        }
         val nonce = message.data["nonce"] ?: return
         val ciphertext = message.data["ciphertext"] ?: return
         try {

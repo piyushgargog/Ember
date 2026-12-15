@@ -1,0 +1,29 @@
+[package]
+name = "ember-server"
+version = "0.1.1"
+edition = "2024"
+license = "Apache-2.0"
+description = "Your own Ember server: web app, passkey domain, encrypted sync, live updates and phone alerts on Cloudflare"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+worker = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+getrandom = { version = "0.3", features = ["wasm_js"] }
+base64 = "0.23"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+futures-channel = "0.3"
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

@@ -278,3 +278,26 @@ impl Sha256Stream {
         Ok(digest.finalize().to_vec())
     }
 }
+
+#[wasm_bindgen]
+pub fn reminder_push_key(data_key: Vec<u8>) -> Result<Vec<u8>, JsError> {
+    let data_key = Zeroizing::new(data_key);
+    Ok(push::push_key(&Zeroizing::new(fixed(&data_key)?)).to_vec())
+}
+
+/// Seals a reminder for the paired phone. Returns JSON `{ nonce, ciphertext }` (base64url).
+#[wasm_bindgen]
+pub fn seal_reminder_push(key: Vec<u8>, plaintext: Vec<u8>) -> Result<String, JsError> {
+    let key = Zeroizing::new(key);
+    let plaintext = Zeroizing::new(plaintext);
+    let sealed = push::seal(&Zeroizing::new(fixed(&key)?), &plaintext).map_err(js_error)?;
+    serde_json::to_string(&sealed).map_err(|_| js_error(VaultError::InvalidEncoding))
+}
+
+/// Reads a Firebase google-services.json and returns JSON `{ appId, apiKey, projectId, senderId }`.
+#[wasm_bindgen]
+pub fn parse_google_services(text: &str, package: &str) -> Result<String, JsError> {
+    let app = push::parse_google_services(text, package)
+        .map_err(|error| JsError::new(&error.to_string()))?;
+    serde_json::to_string(&app).map_err(|_| js_error(VaultError::InvalidEncoding))
+}

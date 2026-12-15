@@ -15,6 +15,7 @@ import { androidDriveOutbox, cachedBackgroundDriveFile, enableBackgroundDrive, g
 import { headerIsNewer, keepConflictCopies, mergeHeader, mergeRows, reloadIfUnlocked } from './backup'
 import type { PushBinding } from './pushCrypto'
 import { serverFiles, serverLink } from './server'
+import { cachedServerFile, enableServerBackground, serverOutbox } from './serverNative'
 
 const API = 'https://www.googleapis.com/drive/v3/files'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files'
@@ -42,6 +43,8 @@ type DriveFile = { id: string; name: string; modifiedTime: string; headRevisionI
 const onServer = async () => !!(await serverLink())
 /** Who the pending uploads belong to: the Google account, or the Ember server address. */
 async function account() { const link = await serverLink(); return link ? link.url : signedInEmail() }
+/** Where sealed changes wait while the app is closed: the Drive worker or the Ember server worker on Android. */
+async function outboxQueue() { return await onServer() ? serverOutbox : androidDriveOutbox }
 async function connect(interactive = true) { if (!await onServer()) await getToken(interactive) }
 async function newId() {
   if (await onServer()) return serverFiles.newId()
@@ -90,10 +93,12 @@ function coverAndroidBatch(mine: Mine, batch: AndroidBatch) {
 
 /** Seal pending changes while the vault is open. The OS can deliver them after lock. */
 export async function stageAndroidDriveChanges() {
-  if (!Capacitor.isNativePlatform() || await onServer()) return
+  if (!Capacitor.isNativePlatform()) return
+  const owner = async () => (await serverLink())?.url ?? useVault.getState().settings.googleEmail
   const stage = async () => {
     const state = useVault.getState()
-    const account = state.settings.googleEmail
+    const account = await owner()
+    const queue = await outboxQueue()
     if (state.status !== 'unlocked' || !account || await getMeta(PENDING_BATCH)) return
     const [header, mine, outbox, me] = await Promise.all([getMeta<VaultHeader>('header'), loadMine(), loadAndroidOutbox(), deviceId()])
     if (!header || !mine.snapId || outbox.length >= 32) return
@@ -101,7 +106,7 @@ export async function stageAndroidDriveChanges() {
     for (const outstanding of outbox) if (outstanding.account === account && outstanding.vault === vault) {
       // An interrupted handoff can be replayed by name with no new Drive file.
       if (!outstanding.staged) {
-        if (!(await androidDriveOutbox.stage(outstanding)).staged) return
+        if (!(await queue.stage(outstanding)).staged) return
         outstanding.staged = true
         await setMeta(ANDROID_OUTBOX, outbox)
       }
@@ -112,14 +117,14 @@ export async function stageAndroidDriveChanges() {
       db.records.toArray(), db.files.where('updatedAt').between(mine.filesPushedAt, now, true, false).toArray(),
     ])
     const rows = allRows.filter((row) => (row.vv?.[me] ?? 0) > (mine.pushed[row.id] ?? 0))
-    if ((!rows.length && !files.length) || useVault.getState().settings.googleEmail !== account) return
+    if ((!rows.length && !files.length) || await owner() !== account) return
     const seq = mine.seq + 1
     const body = seal({ kind: 'batch', device: me, seq, at: now, rows, files, header })
     if (body.length > ANDROID_BATCH_LIMIT) return
     const batch: AndroidBatch = { account, vault, name: randomName(), body, seq, count: rows.length,
       pushed: Object.fromEntries(rows.map((row) => [row.id, row.vv?.[me] ?? 0])), filesThrough: now }
     await setMeta(ANDROID_OUTBOX, [...outbox, batch])
-    if ((await androidDriveOutbox.stage(batch)).staged) {
+    if ((await queue.stage(batch)).staged) {
       batch.staged = true
       await setMeta(ANDROID_OUTBOX, [...outbox, batch])
     } else await setMeta(ANDROID_OUTBOX, outbox)
@@ -137,16 +142,17 @@ export async function stageAndroidDriveChanges() {
 }
 
 async function finishAndroidUploads(mine: Mine, account: string | undefined, vault: string, remoteFiles: Set<string>) {
-  if (!Capacitor.isNativePlatform() || !account || await onServer()) return { pushed: 0, pending: false }
-  const outbox = await loadAndroidOutbox()
+  if (!Capacitor.isNativePlatform() || !account) return { pushed: 0, pending: false }
+  const queue = await outboxQueue()
+  const outboxBatches = await loadAndroidOutbox()
   const remaining: AndroidBatch[] = []
   const received: { name: string; id: string; count: number }[] = []
-  for (const batch of outbox) {
+  for (const batch of outboxBatches) {
     if (batch.account !== account || batch.vault !== vault) { remaining.push(batch); continue }
-    const { id } = await androidDriveOutbox.receipt(account, batch.name)
+    const { id } = await queue.receipt(account, batch.name)
     if (!id || !remoteFiles.has(id)) {
       // Drive listing may lag behind a successful background create.
-      if (!id && !batch.staged) await androidDriveOutbox.stage(batch)
+      if (!id && !batch.staged) await queue.stage(batch)
       remaining.push(batch)
       continue
     }
@@ -159,7 +165,7 @@ async function finishAndroidUploads(mine: Mine, account: string | undefined, vau
       await setMeta('driveMine', mine)
       await setMeta(ANDROID_OUTBOX, remaining)
     })
-    for (const { name, id } of received) void androidDriveOutbox.acknowledge(account, name, id).catch(() => null)
+    for (const { name, id } of received) void queue.acknowledge(account, name, id).catch(() => null)
   }
   return {
     pushed: received.reduce((count, batch) => count + batch.count, 0),
@@ -310,7 +316,8 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
   const incoming: { f: DriveFile; p: Payload }[] = []
   for (const f of files) {
     if (!/^[a-f0-9]{32}\.bin$/.test(f.name) || own.has(f.id) || seen[f.id] === f.modifiedTime || unreadable[f.id] === f.modifiedTime) continue
-    const cached = await onServer() ? undefined : await cachedBackgroundDriveFile(f.id, f.modifiedTime).catch(() => undefined)
+    const link = await serverLink()
+    const cached = await (link ? cachedServerFile(link.url, f.id, f.modifiedTime) : cachedBackgroundDriveFile(f.id, f.modifiedTime)).catch(() => undefined)
     const body = cached ?? await download(f.id)
     const key = dataKey()
     try {
@@ -404,8 +411,10 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
   })
   if (!replacing) for (const id of compact) await remove(id)
   await delMeta('syncAfterUnlock')
-  const server = await onServer()
-  if (!server) void enableBackgroundDrive().catch(() => null)
+  const serverAt = await serverLink()
+  const server = !!serverAt
+  if (serverAt) void enableServerBackground(serverAt).catch(() => null)
+  else void enableBackgroundDrive().catch(() => null)
   if (useVault.getState().status === 'unlocked') {
     const googleEmail = server ? useVault.getState().settings.googleEmail : signedInEmail() ?? useVault.getState().settings.googleEmail
     await useVault.getState().updateSettings({ lastDriveSync: now, googleEmail })

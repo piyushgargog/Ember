@@ -3,3 +3,5 @@ public/
 .wrangler/
 .dev.vars
 .web-version
+build/
+target/

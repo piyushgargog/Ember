@@ -17,6 +17,7 @@ import app.yaad.plugins.PasskeyPlugin;
 import app.yaad.plugins.PinProtectionPlugin;
 import app.yaad.plugins.QuickAddWidget;
 import app.yaad.plugins.EmberShortcuts;
+import app.yaad.plugins.EmberServerPlugin;
 import app.yaad.plugins.ReminderPushPlugin;
 import app.yaad.plugins.SecureClipboardPlugin;
 import app.yaad.plugins.SmsPlugin;
@@ -88,6 +89,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SpeechPlugin.class);
         registerPlugin(GoogleAuthPlugin.class);
         registerPlugin(ReminderPushPlugin.class);
+        registerPlugin(EmberServerPlugin.class);
         registerPlugin(SecureClipboardPlugin.class);
         registerPlugin(WidgetPlugin.class);
         super.onCreate(savedInstanceState);

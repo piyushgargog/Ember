@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from 'vitest'
 import { rand, ready } from '../crypto/core'
 import { encryptReminderPush, reminderPushKey, taskToPush } from './pushCrypto'
+import { hash } from '../crypto/rust'
 import type { Task } from '../types'
 
 beforeAll(async () => { await ready() })
@@ -17,6 +18,8 @@ test('the relay receives ciphertext and the reminder key is separate from the va
   const vault = rand(32)
   const key = reminderPushKey(vault)
   expect(key).not.toEqual(vault)
+  // Rust derives the same key as before, so phones paired earlier keep working.
+  expect(key).toEqual(hash(32, new TextEncoder().encode('ember/reminder-push/v1'), vault))
   const reminder = taskToPush(task)
   expect(reminder).toEqual({ v: 1, id: task.id, due: 6000, ringAt: 7000, updatedAt: 5000 })
   const packet = await encryptReminderPush(key, reminder)

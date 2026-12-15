@@ -6,17 +6,22 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
+/** Encrypted batches waiting for the Drive background worker. */
+internal val DriveUploadQueue = UploadQueue("drive-outbox") { DriveBackground.account(it) }
+
 /** Stores encrypted batches independently of the WebView and its vault session. */
-internal object DriveUploadQueue {
+internal class UploadQueue(private val folder: String, private val owner: (Context) -> String?) {
     private val namePattern = Regex("^[a-f0-9]{32}\\.bin$")
-    const val MAX_BATCH_BYTES = 8 * 1024 * 1024
-    private const val MAX_QUEUE_BYTES = 48L * 1024 * 1024
-    private const val MAX_PENDING = 48
+    val MAX_BATCH_BYTES = 8 * 1024 * 1024
+    private val MAX_QUEUE_BYTES = 48L * 1024 * 1024
+    private val MAX_PENDING = 48
+
+    fun clear(context: Context) { File(context.noBackupFilesDir, folder).deleteRecursively() }
 
     data class Job(val name: String, val vault: String, val body: String, val id: String?, val sent: Boolean)
 
     private fun directory(context: Context, account: String) =
-        File(context.noBackupFilesDir, "drive-outbox/${DriveBackground.digest(account)}").apply { mkdirs() }
+        File(context.noBackupFilesDir, "$folder/${DriveBackground.digest(account)}").apply { mkdirs() }
 
     private fun file(context: Context, account: String, name: String) = AtomicFile(File(directory(context, account), name))
     private fun read(file: AtomicFile): Job? {
@@ -39,7 +44,7 @@ internal object DriveUploadQueue {
 
     @Synchronized
     fun stage(context: Context, account: String, name: String, vault: String, body: String): Boolean {
-        if (account != DriveBackground.account(context) || !namePattern.matches(name) || vault.length !in 16..1024 || body.isEmpty() || body.length > MAX_BATCH_BYTES) return false
+        if (account != owner(context) || !namePattern.matches(name) || vault.length !in 16..1024 || body.isEmpty() || body.length > MAX_BATCH_BYTES) return false
         val file = file(context, account, name)
         val existing = read(file)
         if (existing != null) return existing.vault == vault && (existing.sent || existing.body == body)
@@ -58,13 +63,13 @@ internal object DriveUploadQueue {
 
     @Synchronized
     fun update(context: Context, account: String, job: Job) {
-        check(account == DriveBackground.account(context))
+        check(account == owner(context))
         write(file(context, account, job.name), job)
     }
 
     @Synchronized
     fun receipt(context: Context, account: String, name: String): String? {
-        if (account != DriveBackground.account(context) || !namePattern.matches(name)) return null
+        if (account != owner(context) || !namePattern.matches(name)) return null
         return read(file(context, account, name))?.takeIf { it.sent }?.id
     }
 

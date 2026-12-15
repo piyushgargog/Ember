@@ -9,7 +9,9 @@ import { createDriveChangePoller } from './driveChanges'
 import { signedIn } from './google'
 import { DriveReconnectError, hasBackgroundDrive } from './driveOAuth'
 import { pushBrowserReminder, startDriveSignals } from './reminderPush'
-import { serverLink } from './server'
+import { serverLink, watchServer } from './server'
+import { onServerPush } from './serverNative'
+import { ensureServerPush } from './reminderPush'
 
 /** Starts every sync trigger and returns a function that stops them. */
 export function startDriveSync() {
@@ -58,6 +60,12 @@ export function startDriveSync() {
     })
   })
   const timer = setInterval(sync, 30_000)
+  // Your Ember server: another device's change arrives in about a second (WebSocket on the web, long-poll in the
+  // open phone app, Firebase when the phone app is in the background).
+  const live = () => document.visibilityState === 'visible' && useVault.getState().status === 'unlocked'
+  const stopServerLive = watchServer(() => { void sync(true) }, live)
+  const stopServerPush = onServerPush(() => { void sync(true) })
+  void ensureServerPush().catch((error: unknown) => console.warn('Phone alerts are not set up yet', error))
   const pollDriveChanges = createDriveChangePoller(() => sync(true))
   const stopDriveSignals = startDriveSignals(() => sync(true))
   const changeTimer = Capacitor.isNativePlatform() ? undefined : setInterval(() => {
@@ -71,6 +79,8 @@ export function startDriveSync() {
   void stageAndroidDriveChanges().catch(() => null).then(syncOnAvailability)
   return () => {
     unsubscribe()
+    stopServerLive()
+    stopServerPush()
     stopDriveSignals?.()
     clearTimeout(saveTimer)
     clearInterval(timer)

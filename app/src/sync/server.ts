@@ -3,6 +3,7 @@
 // The Android app talks to it through native HTTP, so the WebView's strict CSP stays unchanged.
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { delMeta, getMeta, setMeta } from '../db/db'
+import { parseGoogleServicesFile } from '../crypto/rust'
 
 export interface ServerLink { url: string; token: string; device: string; name: string }
 export interface RemoteFile { id: string; name: string; modifiedTime: string; headRevisionId?: string }
@@ -117,4 +118,112 @@ export const serverFiles = {
   },
   async remove(id: string) { await api('DELETE', `files/${encodeURIComponent(id)}`).catch(() => null) },
   newId: async () => randomId(),
+}
+
+// ---- Live updates, phone alerts and Google (all optional, all through your own server) ----
+
+export interface FirebaseOptions { appId: string; apiKey: string; projectId: string; senderId: string }
+export interface ServerConfig {
+  push: FirebaseOptions | null; pushReady: boolean; pushDevices: number; thisDevicePush: boolean; pushError: string | null
+  google: { configured: boolean; clientId: string | null; connected: boolean; email: string | null; calendar: boolean; push: boolean }
+  redirect: string
+}
+
+export async function serverConfig(): Promise<ServerConfig> { return JSON.parse((await api('GET', 'config')).text) }
+
+/** Reads the Android app entry for app.ember from a Firebase google-services.json file (parsed in Rust). */
+export function parseGoogleServices(text: string, packageName = 'app.ember'): FirebaseOptions {
+  return parseGoogleServicesFile(text, packageName)
+}
+
+/** Saves your own Google project on the server. The setup code proves you own the server. */
+export async function serverSaveGoogle(input: { code: string; clientId: string; clientSecret?: string; firebase?: FirebaseOptions }) {
+  await api('PUT', 'google/config', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+}
+export async function serverRemoveGoogle(code: string) {
+  await api('DELETE', 'google/config', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })
+}
+export async function serverGoogleStart() { return (JSON.parse((await api('POST', 'google/start')).text) as { url: string }).url }
+export async function serverGoogleDisconnect() { await api('DELETE', 'google') }
+export async function serverGoogleToken() {
+  return JSON.parse((await api('GET', 'google/token')).text) as { accessToken: string; expiresAt: number; email?: string }
+}
+
+export async function serverPushRegister(token: string) {
+  await api('PUT', 'push', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })
+}
+export async function serverPushRemove() { await api('DELETE', 'push') }
+/** Hands an already encrypted reminder to the server, which forwards it to your phones through Firebase. */
+export async function serverSendReminder(packet: { nonce: string; ciphertext: string }) {
+  return JSON.parse((await api('POST', 'push/reminder', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(packet) })).text) as { ready: boolean; delivered: number }
+}
+
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal.aborted) return resolve()
+  const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() }
+  const timer = setTimeout(done, ms)
+  signal.addEventListener('abort', done, { once: true })
+})
+
+/**
+ * Calls onChange as soon as another device changes the vault on the server.
+ * Web pages hold a WebSocket (no cost while idle). The Android app long-polls through native HTTP while it is open,
+ * because the WebView's CSP allows no other address. A closed phone is woken by Firebase instead.
+ */
+export function watchServer(onChange: () => void, active: () => boolean = () => true) {
+  const stop = new AbortController()
+  const native = Capacitor.isNativePlatform()
+  void (async () => {
+    let failures = 0
+    while (!stop.signal.aborted) {
+      const link = await serverLink().catch(() => undefined)
+      if (!link || !active()) { await pause(3_000, stop.signal); continue }
+      try {
+        if (native || !link.url.startsWith(location.origin)) await longPoll(link, onChange, active, stop.signal)
+        else await socket(link, onChange, active, stop.signal)
+        failures = 0
+      } catch {
+        failures++
+        await pause(Math.min(30_000, 1_000 * 2 ** Math.min(failures, 5)), stop.signal)
+      }
+    }
+  })()
+  return () => stop.abort()
+}
+
+async function longPoll(link: ServerLink, onChange: () => void, active: () => boolean, signal: AbortSignal) {
+  let rev: number | undefined
+  while (!signal.aborted && active() && (await serverLink())?.token === link.token) {
+    const reply = await request(`${link.url}/api/v1/wait?after=${rev ?? -1}`, { headers: { Authorization: `Bearer ${link.token}` } })
+    if (reply.status !== 200) throw errorOf(reply)
+    const { rev: next, from } = JSON.parse(reply.text) as { rev: number; from?: string }
+    if (rev !== undefined && next !== rev && from !== link.device) onChange()
+    rev = next
+  }
+}
+
+function socket(link: ServerLink, onChange: () => void, active: () => boolean, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const ws = new WebSocket(link.url.replace(/^http/, 'ws') + '/api/v1/live', ['ember-live', link.token])
+    let opened = false
+    let rev: number | undefined
+    const ping = setInterval(() => {
+      if (!active()) ws.close(1000)
+      else if (ws.readyState === WebSocket.OPEN) ws.send('ping')
+    }, 30_000)
+    const finish = () => { clearInterval(ping); signal.removeEventListener('abort', close) }
+    const close = () => ws.close(1000)
+    signal.addEventListener('abort', close, { once: true })
+    ws.onopen = () => { opened = true }
+    ws.onmessage = (event) => {
+      if (event.data === 'pong') return
+      try {
+        const message = JSON.parse(String(event.data)) as { rev: number; from?: string }
+        if (rev !== undefined && message.rev !== rev && message.from !== link.device) onChange()
+        rev = message.rev
+      } catch { /* ignore */ }
+    }
+    ws.onclose = (event) => { finish(); if (opened && event.code !== 4001) resolve(); else reject(new Error('Live connection refused')) }
+    ws.onerror = () => { /* onclose follows */ }
+  })
 }

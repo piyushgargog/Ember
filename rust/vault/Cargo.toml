@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 client-wasm = ["dep:wasm-bindgen", "dep:subtle"]
 
 [dependencies]
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 base64 = "0.23.1"
 blake2 = "0.11.0"

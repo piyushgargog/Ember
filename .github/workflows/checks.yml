@@ -47,9 +47,13 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - run: npm test
       - run: npm run build
-      - name: Test the Ember server (Cloudflare Worker) against this build
+      - name: Test the Ember server (Rust Cloudflare Worker) against this build
         if: runner.os == 'Linux'
         working-directory: server
+        env:
+          EMBER_SERVER_FROM_SOURCE: '1'
         run: |
+          cargo fmt -- --check
+          cargo install worker-build --version 0.9.0 --locked
           npm ci
           npm test

@@ -3,6 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { dataKey, useVault } from '../store/vault'
 import { getMeta } from '../db/db'
 import { finishBackgroundDrive, refreshBackgroundDrive, type DriveAccess } from './driveOAuth'
+import { serverGoogleToken, serverLink } from './server'
 
 // Client ID is not secret; kept in plain local meta so a new device can bootstrap before unlock.
 // Web OAuth client (public identifier, not a secret). Android uses package name + signing SHA-1 instead.
@@ -67,6 +68,14 @@ async function renewDriveToken(force = false) {
 }
 
 export async function getToken(interactive = true, service: GoogleService = 'drive'): Promise<string> {
+  // With your own Ember server, Google Calendar goes through your server's Google connection.
+  if (service === 'calendar' && await serverLink().catch(() => undefined)) {
+    const previous = tokens.calendar
+    if (previous && previous.exp > Date.now() + 60_000) return previous.value
+    const access = await serverGoogleToken()
+    tokens.calendar = { value: access.accessToken, exp: access.expiresAt, email: access.email }
+    return access.accessToken
+  }
   if (standaloneApp()) throw new Error(STANDALONE_MESSAGE)
   const previous = tokens[service]
   if (previous && previous.exp > Date.now() + 60_000) return previous.value

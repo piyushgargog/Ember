@@ -1,10 +1,7 @@
-import { rand } from '../crypto/core'
-import { b64url, hash } from '../crypto/rust'
+// Phone alerts. The key derivation and AES-256-GCM sealing run in the Rust vault (rust/vault/src/push.rs).
+import { b64url, reminderPushKeyFrom, sealReminderPush } from '../crypto/rust'
 import type { Task } from '../types'
 
-const encoder = new TextEncoder()
-const DOMAIN = encoder.encode('ember/reminder-push/v1')
-const associatedData = DOMAIN
 export interface PushReminder {
   v: 1
   id: string
@@ -16,7 +13,7 @@ export interface PushBinding { relay: string; route: string; sender: string }
 export interface DriveWake { v: 2; updatedAt: number }
 
 export function reminderPushKey(dataKey: Uint8Array) {
-  return hash(32, DOMAIN, dataKey)
+  return reminderPushKeyFrom(dataKey)
 }
 
 export function taskToPush(task: Task): PushReminder {
@@ -33,11 +30,5 @@ export function taskToPush(task: Task): PushReminder {
 export const pushBase64 = b64url
 
 export async function encryptReminderPush(key: Uint8Array, reminder: PushReminder | DriveWake) {
-  const nonce = new Uint8Array(rand(12))
-  const cipher = await crypto.subtle.importKey('raw', key.slice(), 'AES-GCM', false, ['encrypt'])
-  const plaintext = encoder.encode(JSON.stringify(reminder))
-  try {
-    const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: associatedData }, cipher, plaintext)
-    return { nonce: pushBase64(nonce), ciphertext: pushBase64(new Uint8Array(ciphertext)) }
-  } finally { plaintext.fill(0) }
+  return sealReminderPush(key, reminder)
 }

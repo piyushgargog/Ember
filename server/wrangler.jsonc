@@ -2,10 +2,10 @@
   // Your own Ember server: the web app, your passkey domain and encrypted sync, all in your Cloudflare account.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ember",
-  "main": "src/worker.ts",
+  "main": "build/index.js",
   "compatibility_date": "2025-09-01",
   "workers_dev": true,
-  "build": { "command": "node scripts/fetch-web.mjs" },
+  "build": { "command": "node scripts/build.mjs" },
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "VaultStore" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VaultStore"] }],

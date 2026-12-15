@@ -9,6 +9,8 @@ import { signedIn } from './google'
 import { hasBackgroundDrive } from './driveOAuth'
 import { defaultRelay, isAppsScriptRelay, trustedRelay } from './relayEndpoint'
 import { encryptReminderPush, pushBase64, reminderPushKey, taskToPush, type DriveWake, type PushBinding, type PushReminder } from './pushCrypto'
+import { serverConfig, serverLink, serverPushRegister, serverSendReminder } from './server'
+import { NativeServer, enableServerBackground } from './serverNative'
 
 interface NativeReminderPush {
   token(): Promise<{ token: string }>
@@ -77,6 +79,28 @@ export async function pairReminderPush(relay: string, activation: string) {
   } finally { key.fill(0) }
 }
 
+/**
+ * Phone alerts through your own Ember server. Runs on the phone after unlock: Firebase is set up from the
+ * server's settings, the phone's push address goes to the server, and the reminder key goes into the Keystore.
+ */
+export async function ensureServerPush() {
+  if (!Capacitor.isNativePlatform()) return false
+  const link = await serverLink()
+  if (!link) return false
+  const vaultKey = dataKey()
+  await enableServerBackground(link)
+  const config = await serverConfig()
+  if (!config.push || !config.pushReady || dataKey() !== vaultKey) return false
+  await NativeServer.firebase(config.push)
+  const { token } = await NativePush.token()
+  if (dataKey() !== vaultKey) return false
+  await serverPushRegister(token)
+  const key = reminderPushKey(vaultKey)
+  try { await NativePush.enable({ key: pushBase64(key) }) } finally { key.fill(0) }
+  await setMeta(PAIRED, true)
+  return true
+}
+
 export async function removeReminderPush() {
   await NativePush.disable()
   await delMeta(PAIRED)
@@ -124,11 +148,21 @@ export async function refreshBrowserReminderBinding() {
 export async function pushBrowserReminder(record: AnyRecord) {
   if (Capacitor.isNativePlatform() || record.type !== 'task') return
   const reminder = taskToPush(record)
+  if (await serverLink()) {
+    const key = reminderPushKey(dataKey())
+    try {
+      const result = await serverSendReminder(await encryptReminderPush(key, reminder))
+      if (!result.ready || !result.delivered) return 'not-connected'
+      if (reminder.ringAt) return 'accepted'
+      return
+    } finally { key.fill(0) }
+  }
   if (!await sendToPairedPhone(reminder)) return 'not-connected'
   if (reminder.ringAt) return 'accepted'
 }
 
 export async function wakePhoneForDriveSync() {
+  if (await serverLink()) return // your Ember server wakes the other devices itself
   if (Capacitor.isNativePlatform()) {
     const header = await getMeta<VaultHeader>('header')
     if (header) await NativePush.signalDrive({ vault: header.recovery.c })
@@ -166,6 +200,7 @@ export function startDriveSignals(sync: () => Promise<boolean | undefined>) {
     let revision: number | undefined
     let refresh = false
     while (!stop.signal.aborted) {
+      if (await serverLink().catch(() => undefined)) { await waitForReconnect(stop.signal, 15_000); continue }
       try {
         const binding = await getBinding(key, refresh)
         if (stop.signal.aborted || dataKey() !== key) return

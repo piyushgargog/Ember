@@ -3,7 +3,7 @@ import init, {
   encode_base64, encrypt_bytes, random_bytes, random_uniform, Sha256Stream,
   passkey_kek, pin_kek, recovery_kek, compare_sync_versions, merge_sync_versions,
   plan_android_alarms, reminder_id, parse_model_reply,
-  open_drive_batch, seal_drive_batch,
+  open_drive_batch, seal_drive_batch, parse_google_services, reminder_push_key, seal_reminder_push,
 } from '../generated/ember_vault.js'
 
 const encoder = new TextEncoder()
@@ -90,3 +90,10 @@ export function parseModelReply(output: string): {
   } finally { bytes.fill(0) }
 }
 export { Sha256Stream }
+
+/** Phone alerts: key derived from the vault data key, and AES-256-GCM sealing the Android Keystore can open. */
+export const reminderPushKeyFrom = (dataKey: Uint8Array) => reminder_push_key(dataKey)
+export const sealReminderPush = (key: Uint8Array, packet: unknown) =>
+  JSON.parse(seal_reminder_push(key, utf8(JSON.stringify(packet)))) as { nonce: string; ciphertext: string }
+export const parseGoogleServicesFile = (text: string, packageName: string) =>
+  JSON.parse(parse_google_services(text, packageName)) as { appId: string; apiKey: string; projectId: string; senderId: string }
