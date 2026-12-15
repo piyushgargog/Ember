@@ -194,7 +194,7 @@ function Shell() {
     </aside>
     <main ref={scroller} class="min-w-0 flex-1 overflow-y-auto [color-scheme:dark]">
       <div class={cx('mx-auto px-4 pb-28 lg:px-8 lg:pb-10 lg:pt-4 xl:px-12', tab() === 'today' ? 'max-w-6xl' : 'max-w-4xl')}>
-        <Show when={page()} keyed>{() => <CrashBoundary>
+        <Show when={page()} keyed>{(_page: string) => <CrashBoundary>
           <Show when={tab() === 'more' && sub()} fallback={<Switch>
             <Match when={tab() === 'today'}><Today /></Match>
             <Match when={tab() === 'tasks'}><Tasks /></Match>
