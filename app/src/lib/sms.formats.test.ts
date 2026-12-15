@@ -25,6 +25,14 @@ const samples: [string, string, number, 'spent' | 'income' | null, string?][] = 
   ['collect', 'Rahul has requested money from you on Google Pay. On approving the request, Rs.200 will be debited from your account', 0, null],
   ['bill due', 'Your HDFC Bank Credit Card statement is ready. Total due Rs.12,000. Min due Rs.600. Due date 05-01-27', 0, null],
   ['failed', 'Your transaction of Rs.300 to ZOMATO has failed. Amount if debited will be refunded in 3-5 days.', 0, null],
+  // Layouts seen on a real phone (numbers and names made up)
+  ['Canara upi', 'Dear Customer, Acct XXX123 Dr. INR 45.00 on 15/12/26 to RAMESH KUMAR; UPI: 634512345678; Bal INR 812.50.Not you?SMS BLOCKUPI to 9901771222-CanaraBank', 45, 'spent', 'RAMESH KUMAR'],
+  ['Canara upi cut name', 'Dear Customer, Acct XXX123 Dr. INR 20.00 on 15/12/26 to SHARMA TEA S; UPI: 634512345678; Bal INR 792.50.Not you?SMS BLOCKUPI to 9901771222-CanaraBank', 20, 'spent', 'SHARMA TEA S'],
+  ['Canara autopay scheduled', 'UPI Autopay Mandate for PhonePe Mutual Funds BSECL debit of Rs.600.00 is scheduled on 16/12/2026 for the PhonePe Recurri with abc@ybl Please ensure sufficient balance in your account. To stop, PAUSE/REVOKE mandate- Canara Bank.', 0, null],
+  ['Canara failed', 'Dear Customer, txn of Rs.250.00 thru A/C XX1234 on 15-12-26 at 10:11:12 to SWIGGY failed due to Insufficient Balance-Canara Bank', 0, null],
+  ['metro card top-up', 'Your NCMC Prepaid Card 123456XXXXXX1234 is loaded with Rs. 200.00 successfully on 14/12/2026 10:11:12. Available balance is Rs. 230.00. -SBI', 0, null],
+  ['mutual fund value', 'Dear Customer, As subscribed by you, please find below DAILY evaluation of your folio 12345678. Value Rs 5,000.', 0, null],
+  ['credit limit offer', 'Congratulations! You can get a credit limit of up to Rs 1,00,000 on your card. Apply now.', 0, null],
 ]
 test.each(samples)('%s', (_name, body, amount, kind, title) => {
   const r = parseSms(S(body))

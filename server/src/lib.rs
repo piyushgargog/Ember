@@ -521,6 +521,21 @@ impl VaultStore {
     }
 
     /// Something changed: tell open pages and apps now, and closed phones shortly after.
+    /// Right after Google allows Drive (and whenever a device asks for the config while no copy exists
+    /// yet), the first Drive copy starts at once instead of waiting for the next change.
+    async fn start_drive_copy(&self) -> Result<()> {
+        if !self.drive_ready() || self.meta::<Value>("driveMirror").is_some() {
+            return Ok(());
+        }
+        if self.state.storage().get_alarm().await?.is_none() {
+            self.state
+                .storage()
+                .set_alarm(Duration::from_millis(WAKE_DELAY_MS))
+                .await?;
+        }
+        Ok(())
+    }
+
     async fn changed(&self, from: &str) -> Result<()> {
         let rev = self.rev() + 1;
         self.set_meta("rev", Some(json!(rev)))?;
@@ -678,7 +693,10 @@ impl VaultStore {
                     &[],
                 )
             }
-            (Method::Get, ["config"]) => self.config(&url, &device),
+            (Method::Get, ["config"]) => {
+                self.start_drive_copy().await?;
+                self.config(&url, &device)
+            }
             (Method::Put, ["push"]) => {
                 let body: Value = req.json().await.unwrap_or(Value::Null);
                 let Some(token) = body
@@ -1269,6 +1287,7 @@ impl VaultStore {
             })?),
         )?;
         self.set_meta("pushError", None)?;
+        self.start_drive_copy().await?;
         let mut missing = vec![];
         if !scopes.iter().any(|s| s == CALENDAR_SCOPE) {
             missing.push("Google Calendar");

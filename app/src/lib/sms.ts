@@ -10,7 +10,9 @@ const DEBIT = /\b(debited|spent|paid|sent|withdrawn|purchase|dr\.?|debit)\b/i
 const CREDIT = /\b(credited|received|deposited|cr\.?|credit|refund)\b/i
 // SBI and some others leave out the currency: "debited by 150.0", "credited by 2000".
 const BARE_AMT = /\b(?:debited|credited)\s+(?:by|for|with)\s+(?:rs\.?|inr|₹)?\s*:?\s*([\d,]+(?:\.\d{1,2})?)/i
-const SKIP = /\b(otp|one time password|will be debited|due|minimum amount|statement|offer|cashback upto|loan approved|pre-approved|declined|failed|request(ed)? .*collect)\b/i
+// Not money that moved: OTPs, bills due, offers, failed payments, and autopays that are only scheduled
+// ("UPI Autopay Mandate … debit of Rs.600 is scheduled … To stop, PAUSE/REVOKE mandate").
+const SKIP = /\b(otp|one time password|verification code|will be debited|due|minimum amount|statement|offer|cashback upto|loan approved|pre-approved|declined|failed|request(ed)? .*collect|is scheduled|scheduled on|ensure sufficient balance|pause\/revoke|credit limit|is loaded with|evaluation of your folio)\b/i
 
 export function parseSms(m: SmsMsg): SmsExpense | null {
   const b = m.body.replace(/\s+/g, ' ')
@@ -34,6 +36,7 @@ export function parseSms(m: SmsMsg): SmsExpense | null {
 
 // Who was paid (or who paid). Specific bank layouts first, then the general "to X" / "from X".
 const PAYEE: RegExp[] = [
+  /\bto\s+([A-Za-z][A-Za-z0-9 .&_-]{1,40}?)\s*;\s*UPI\b/i, // Canara: "Dr. INR 45.00 on 15/12/26 to RAMESH KUMAR; UPI: 6345…"
   /\bUPI\/(?:P2[MAP]|DR|CR)\/\d+\/([A-Za-z][A-Za-z0-9 .&_-]{1,30}?)(?:\/|\s{2,}|\n|\.\s|$|\s+Not\b)/i, // Axis, Canara
   /;\s*([A-Za-z][A-Za-z0-9 .&_-]{1,40}?)\s+credited\b/i, // ICICI: "...; BLINKIT credited"
   /\btrf to\s+([A-Za-z][A-Za-z0-9 .&_-]{1,40}?)\s+ref/i, // SBI
@@ -46,7 +49,7 @@ const PAYER: RegExp[] = [
   /\bfrom\s+(?:vpa\s+)?([A-Za-z][A-Za-z0-9 .&@_-]{1,40}?)(?:\s+on\b|\s+ref\b|\s*\(|\.(?:\s|$)|,|\s+upi\b|\n|$)/i,
   /\btransfer from\s+([A-Za-z][A-Za-z0-9 .&_-]{1,40}?)\s+ref/i,
 ]
-const NOT_A_NAME = /^(?:no|ref|upi|a\/?c|ac|account|your|you|bank|card|mob bk|imps|neft|rtgs|vpa)$|block|call|not you|\bsms\b|\bavl\b|bal\b|^\d|\d{5,}/i
+const NOT_A_NAME = /^(?:no|ref|upi|a\/?c|ac|account|your|you|bank|card|mob bk|imps|neft|rtgs|vpa|stop|transaction|txn|unded|funded|merchant|beneficiary|mandate)$|^nav\b|block|call|not you|\bsms\b|\bavl\b|bal\b|^\d|\d{5,}/i
 
 function clean(raw: string | undefined) {
   if (!raw) return

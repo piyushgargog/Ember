@@ -3,19 +3,30 @@ import { beforeEach, expect, test, vi } from 'vitest'
 const inbox: { id: string; address: string; body: string; date: number }[] = []
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true },
-  registerPlugin: () => ({ requestPermission: async () => ({ granted: true }), inbox: async () => ({ messages: inbox }) }),
+  registerPlugin: () => ({ checkPermissions: async () => ({ sms: 'granted' }), requestPermission: async () => ({ granted: true }), inbox: async () => ({ messages: inbox }) }),
 }))
 vi.mock('../ai/engine', () => ({ llm: vi.fn(async () => null) }))
 const saved: { title: string; amount: number; kind: string }[] = []
+const records: Record<string, Record<string, unknown>> = {}
+const trashed: string[] = []
 const settings: Record<string, unknown> = {}
 vi.mock('../store/vault', () => ({
-  live: () => [],
+  live: (rs: Record<string, Record<string, unknown>>, type: string) => Object.values(rs).filter((r) => r.type === type && !r.deletedAt),
   newId: () => Math.random().toString(36).slice(2),
-  useVault: { getState: () => ({ records: {}, settings, save: async (r: { title: string; amount: number; kind: string }) => { saved.push(r) }, updateSettings: async (p: Record<string, unknown>) => { Object.assign(settings, p) } }) },
+  useVault: { getState: () => ({
+    status: 'unlocked', records, settings,
+    save: async (r: { title: string; amount: number; kind: string }) => { saved.push(r) },
+    trash: async (id: string) => { trashed.push(id) },
+    updateSettings: async (p: Record<string, unknown>) => { Object.assign(settings, p) },
+  }) },
 }))
-const { importSms } = await import('./smsImport')
+const { importSms, scanSms } = await import('./smsImport')
 
-beforeEach(() => { inbox.length = 0; saved.length = 0; for (const k of Object.keys(settings)) delete settings[k] })
+beforeEach(() => {
+  inbox.length = 0; saved.length = 0; trashed.length = 0
+  for (const k of Object.keys(settings)) delete settings[k]
+  for (const k of Object.keys(records)) delete records[k]
+})
 
 test('SMS an older parser left unread are read again and become expenses', async () => {
   // An SBI debit with no "Rs" that the old parser could not read, waiting in unread.
@@ -34,4 +45,33 @@ test('a money SMS nobody can read stays for Gemma, once', async () => {
   inbox.push(odd)
   expect(await importSms()).toBe(0)
   expect(settings.smsUnread).toEqual([odd])
+})
+
+test('one odd SMS does not stop the others, and the last-read time still moves on', async () => {
+  settings.smsLastRead = 1
+  inbox.push({ id: '1', address: 'JK-CANBNK-S', body: undefined as unknown as string, date: 1765790000000 })
+  inbox.push({ id: '2', address: 'JK-CANBNK-S', body: 'Dear Customer, Acct XXX123 Dr. INR 45.00 on 15/12/26 to RAMESH KUMAR; UPI: 634512345678; Bal INR 812.50.Not you?SMS BLOCKUPI to 9901771222-CanaraBank', date: 1765791000000 })
+  expect(await importSms()).toBe(1)
+  expect(saved.map((e) => [e.title, e.amount])).toEqual([['RAMESH KUMAR', 45]])
+  expect(settings.smsLastRead).toBe(1765791000000)
+  expect(settings.smsScan).toMatchObject({ read: 2, added: 1 })
+})
+
+test('entries an older parser saved are corrected once from the inbox; edited ones stay', async () => {
+  settings.smsLastRead = Date.now()
+  const at = Date.now() - 864e5
+  const mandate = { id: '5', address: 'JK-CANBNK-S', body: 'UPI Autopay Mandate for PhonePe Mutual Funds BSECL debit of Rs.600.00 is scheduled on 16/12/2026 for the PhonePe Recurri with abc@ybl Please ensure sufficient balance in your account. To stop, PAUSE/REVOKE mandate- Canara Bank.', date: at }
+  const upi = { id: '6', address: 'JK-CANBNK-S', body: 'Dear Customer, Acct XXX123 Dr. INR 45.00 on 15/12/26 to RAMESH KUMAR; UPI: 634512345678; Bal INR 812.50.Not you?SMS BLOCKUPI to 9901771222-CanaraBank', date: at + 1 }
+  inbox.push(mandate, upi)
+  const old = (id: string, title: string, amount: number, date: number, edited = false) =>
+    ({ id, type: 'expense', title, amount, kind: 'spent', category: 'Other', source: 'sms', smsHash: `JK-CANBNK-S|${date}|${amount}`, createdAt: 1000, updatedAt: edited ? 99999 : 1000 })
+  records.a = old('a', 'stop', 600, at)
+  records.b = old('b', 'CANBNK-S', 45, at + 1)
+  records.c = old('c', 'my own name', 45, at + 1, true)
+  expect(await scanSms()).toEqual({ added: 0, fixed: 2 })
+  expect(trashed).toEqual(['a'])
+  expect(saved).toMatchObject([{ id: 'b', title: 'RAMESH KUMAR', amount: 45, kind: 'spent' }])
+  expect(settings.smsRepaired).toBe(1)
+  saved.length = 0; trashed.length = 0
+  expect(await scanSms()).toEqual({ added: 0, fixed: 0 })
 })

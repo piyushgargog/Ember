@@ -219,6 +219,11 @@ test('with Google connected, the server keeps Ember\'s hidden Drive folder the s
   google.drive.set('old-header', { name: 'ember-vault.json', bytes: Buffer.from('old header') })
   google.drive.set('backup', { name: 'ember-backup-2026-12-15.json', bytes: Buffer.from('backup') })
 
+  const put = (id, name, bytes) => call(`/api/v1/files/${id}`, authed(web.token, { method: 'PUT', headers: { Authorization: `Bearer ${web.token}`, 'X-Ember-Name': name, 'Content-Type': 'application/octet-stream' }, body: bytes }))
+  // Saved before Google was connected: it must reach Drive without waiting for another change.
+  const early = 'b'.repeat(32) + '.bin'
+  assert.equal((await put('file-early-1', early, Buffer.from('early'))).status, 200)
+
   const save = await call('/api/v1/google/config', authed(web.token, { method: 'PUT', body: JSON.stringify({ code: CODE, clientId: '123456789012-abcdefghijklmnop.apps.googleusercontent.com', clientSecret: 'GOCSPX-test-secret-value-123' }) }))
   assert.equal(save.status, 200)
   const start = await (await call('/api/v1/google/start', authed(web.token, { method: 'POST' }))).json()
@@ -226,8 +231,8 @@ test('with Google connected, the server keeps Ember\'s hidden Drive folder the s
   assert.ok(url.searchParams.get('scope').split(' ').includes('https://www.googleapis.com/auth/drive.appdata'))
   const back = await call(`/api/v1/google/callback?state=${url.searchParams.get('state')}&code=ok`)
   assert.equal(back.status, 200, await back.text())
-
-  const put = (id, name, bytes) => call(`/api/v1/files/${id}`, authed(web.token, { method: 'PUT', headers: { Authorization: `Bearer ${web.token}`, 'X-Ember-Name': name, 'Content-Type': 'application/octet-stream' }, body: bytes }))
+  await until(() => [...google.drive.values()].some((f) => f.name === early), 'the first copy right after connecting')
+  await call('/api/v1/files/file-early-1', authed(web.token, { method: 'DELETE' }))
   const batch = 'a'.repeat(32) + '.bin'
   const sealed = Buffer.from(Array.from({ length: 300 }, (_, i) => i % 256))
   assert.equal((await put('file-header-1', 'ember-vault.json', Buffer.from('header v1'))).status, 200)

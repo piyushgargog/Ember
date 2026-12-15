@@ -13,7 +13,7 @@ import { startWebReminderLoop, rescheduleNative, flushPending, setReplyHandler }
 import { applyPendingRestore, maybeDailyPhoneBackup, maybeWeeklyBackup } from './sync/backup'
 import { getMeta } from './db/db'
 import { startDriveSync } from './sync/autoSync'
-import { importSms } from './lib/smsImport'
+import { scanSms, smsAutoOn } from './lib/smsImport'
 import { listen } from './ai/voice'
 
 type Tab = 'today' | 'tasks' | 'money' | 'vault' | 'more'
@@ -53,9 +53,10 @@ async function afterUnlock() {
 // so today's spending is current even when the app stayed unlocked in the background.
 let lastSmsRead = 0
 async function readNewSms() {
-  if (!Capacitor.isNativePlatform() || Date.now() - lastSmsRead < 60_000 || !(await getMeta('smsAuto'))) return
+  if (!Capacitor.isNativePlatform() || Date.now() - lastSmsRead < 60_000) return
   lastSmsRead = Date.now()
-  await importSms().catch(() => null)
+  if (!(await smsAutoOn(await getMeta<boolean>('smsAuto')))) return
+  await scanSms().catch(() => null)
 }
 
 /** Prompt for the on-device brief without passing its contents to the OS. */

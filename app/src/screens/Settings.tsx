@@ -23,7 +23,7 @@ import { serverLink } from '../sync/server'
 import { WEB_MODELS, useWebDownload, webDelete, webDownload, webExport, webImport, webStatus, type WebModelStatus } from '../ai/webllm'
 import { Biometric } from './Unlock'
 import { useVault } from '../store/vault'
-import { importSms, askGemmaAboutSms, saveSmsExpense, dismissUnreadSms } from '../lib/smsImport'
+import { scanSms, smsAutoOn, askGemmaAboutSms, saveSmsExpense, dismissUnreadSms } from '../lib/smsImport'
 import type { SmsExpense, SmsMsg } from '../lib/sms'
 
 export default function Settings() {
@@ -49,7 +49,7 @@ export default function Settings() {
     getClientId().then((v) => setCid(v ?? ''))
     hasBackgroundDrive().then(setBackgroundDrive).catch(() => null)
     getMeta<string>('rpId').then((v) => setRpId(v ?? ''))
-    getMeta<boolean>('smsAuto').then((v) => setSmsOn(!!v))
+    if (Capacitor.isNativePlatform()) getMeta<boolean>('smsAuto').then(smsAutoOn).then(setSmsOn).catch(() => null)
     if (!isNative()) hasBrowserUnlock().then(setLocalUnlock).catch(() => null)
     if (isNative()) {
       Gemma.status().then(setModel).catch(() => null)
@@ -223,8 +223,9 @@ export default function Settings() {
       <Card>
         <div class="flex items-center gap-2 font-medium"><MessageSquare size={16} />Auto-add expenses from bank/UPI SMS</div>
         <p class="text-sm text-neutral-400">SMS are read only on this phone and saved encrypted. OTPs and promotional messages are ignored.</p>
-        <Toggle on={smsOn()} label="Auto-read SMS" onChange={(v) => run(async () => { await setMeta('smsAuto', v); setSmsOn(v); if (v) { const n = await importSms(); toast(`${n} expenses added from SMS`) } })} />
-        <Show when={smsOn()}><Btn variant="soft" disabled={busy()} onClick={() => run(async () => toast(`${await importSms()} new expenses`))}>Scan now</Btn></Show>
+        <Toggle on={smsOn()} label="Auto-read SMS" onChange={(v) => run(async () => { await setMeta('smsAuto', v); setSmsOn(v); if (v) toast(smsResult(await scanSms())) })} />
+        <Show when={smsOn()}><Btn variant="soft" disabled={busy()} onClick={() => run(async () => toast(smsResult(await scanSms())))}>Scan now</Btn></Show>
+        <Show when={settings().smsScan}>{(s) => <p class={`mt-2 text-sm ${s().error ? 'text-red-400' : 'text-neutral-500'}`}>{smsScanText(s())}</p>}</Show>
         <Show when={smsUnread().length > 0 && !smsAi()}><div class="mt-3 rounded-lg border border-neutral-800 p-3 text-sm">
           <div class="text-neutral-300">{smsUnread().length} bank SMS couldn't be read automatically.</div>
           <div class="mt-2 flex gap-2">
@@ -318,4 +319,17 @@ function AddPasskey() {
       </div>
     </form></Show>
   </div>
+}
+
+function smsResult(r: { added: number; fixed: number }) {
+  const added = r.added === 1 ? '1 new expense' : `${r.added} new expenses`
+  return r.fixed ? `${added}, ${r.fixed} older SMS entries corrected` : added
+}
+
+function smsScanText(s: { at: number; read?: number; added?: number; skipped?: number; error?: string }) {
+  const when = new Date(s.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  if (s.error) return `Last check ${when} failed: ${s.error}`
+  const parts = [`${s.read ?? 0} new bank SMS`, `${s.added ?? 0} added`]
+  if (s.skipped) parts.push(`${s.skipped} could not be handled`)
+  return `Last check ${when}: ${parts.join(', ')}.`
 }

@@ -24,6 +24,8 @@ export interface Settings {
   lastSummary?: Record<string, string> // 'morning'|'night' -> date
   smsLastRead?: number
   smsUnread?: { id: string; address: string; body: string; date: number }[] // bank SMS our parsers couldn't read
+  smsScan?: { at: number; read?: number; added?: number; skipped?: number; error?: string } // the last SMS check, shown in Settings
+  smsRepaired?: number // version of the one-time fix of entries an older parser saved
 }
 const DEFAULT_SETTINGS: Settings = { morningTime: '08:00', nightTime: '21:30' }
 

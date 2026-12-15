@@ -6,7 +6,7 @@ import { guessCategory } from './parse'
 import { useVault, live } from '../store/vault'
 import { blank } from './blank'
 
-interface SmsPlugin { requestPermission(): Promise<{ granted: boolean }>; inbox(o: { since: number; limit: number }): Promise<{ messages: SmsMsg[] }> }
+interface SmsPlugin { checkPermissions(): Promise<{ sms: string }>; requestPermission(): Promise<{ granted: boolean }>; inbox(o: { since: number; limit: number }): Promise<{ messages: SmsMsg[] }> }
 const Sms = registerPlugin<SmsPlugin>('Sms')
 
 export async function importSms(): Promise<number> {
@@ -16,20 +16,63 @@ export async function importSms(): Promise<number> {
   const since = v.settings.smsLastRead ?? Date.now() - 30 * 864e5
   const { messages } = await Sms.inbox({ since, limit: 500 })
   const seen = new Set(live(v.records, 'expense').map((e) => e.smsHash).filter(Boolean))
-  let added = 0, newest = since
+  let added = 0, skipped = 0, newest = since
   // Messages an older parser couldn't read wait in "unread": try them again with today's parser.
   const unread: SmsMsg[] = []
-  for (const m of [...(v.settings.smsUnread ?? []), ...messages]) {
-    newest = Math.max(newest, m.date)
-    const e = parseSms(m)
-    if (!e && looksLikeMoney(m.body) && !unread.some((u) => u.id === m.id)) unread.push(m)
-    if (!e || seen.has(e.hash)) continue
-    await v.save(blank('expense', { title: e.title, amount: e.amount, kind: e.kind, category: e.category, at: e.at, source: 'sms', smsHash: e.hash }))
-    seen.add(e.hash); added++
+  for (const raw of [...(v.settings.smsUnread ?? []), ...messages]) {
+    // One odd message must never stop the rest, or the last-read time would never move on.
+    try {
+      const m = { ...raw, body: String(raw.body ?? ''), address: String(raw.address ?? '') }
+      if (Number.isFinite(m.date) && m.date <= Date.now() + 864e5) newest = Math.max(newest, m.date)
+      const e = parseSms(m)
+      if (!e && looksLikeMoney(m.body) && !unread.some((u) => u.id === m.id)) unread.push(m)
+      if (!e || seen.has(e.hash)) continue
+      await v.save(blank('expense', { title: e.title, amount: e.amount, kind: e.kind, category: e.category, at: e.at, source: 'sms', smsHash: e.hash }))
+      seen.add(e.hash); added++
+    } catch { skipped++ }
   }
   // kept encrypted inside settings, only until the user asks Gemma about them or dismisses them
-  await useVault.getState().updateSettings({ smsLastRead: newest, smsUnread: unread.slice(-50) })
+  await useVault.getState().updateSettings({ smsLastRead: newest, smsUnread: unread.slice(-50), smsScan: { at: Date.now(), read: messages.length, added, skipped } })
   return added
+}
+
+/** Notes a failed check, so Settings can say why nothing was added. */
+export async function noteSmsError(err: unknown) {
+  const v = useVault.getState()
+  if (v.status !== 'unlocked') return
+  await v.updateSettings({ smsScan: { at: Date.now(), error: err instanceof Error ? err.message : String(err) } }).catch(() => null)
+}
+
+/** True when the user already let Ember read SMS, without asking again. */
+export async function smsAllowed() {
+  try { return (await Sms.checkPermissions()).sms === 'granted' } catch { return false }
+}
+
+const REPAIR = 1
+/**
+ * Once: entries an older parser saved from SMS are read again from the phone's inbox (last 60 days)
+ * and corrected: the real payee, spent or income, the amount. Scheduled autopays, offers and failed
+ * payments it took for spending go to Trash (restorable for 30 days). Entries the user edited stay.
+ */
+export async function repairOldSmsEntries(): Promise<number> {
+  const v = useVault.getState()
+  if ((v.settings.smsRepaired ?? 0) >= REPAIR) return 0
+  const { messages } = await Sms.inbox({ since: Date.now() - 60 * 864e5, limit: 3000 })
+  const byKey = new Map(messages.map((m) => [`${m.address}|${m.date}`, m]))
+  let fixed = 0
+  for (const r of live(v.records, 'expense')) {
+    if (r.source !== 'sms' || !r.smsHash || r.updatedAt - r.createdAt > 5000) continue
+    const m = byKey.get(r.smsHash.slice(0, r.smsHash.lastIndexOf('|')))
+    if (!m) continue
+    let e: SmsExpense | null
+    try { e = parseSms({ ...m, body: String(m.body ?? '') }) } catch { continue }
+    if (!e) { await useVault.getState().trash(r.id); fixed++; continue }
+    if (e.title === r.title && e.kind === r.kind && e.amount === r.amount) continue
+    await useVault.getState().save({ ...r, title: e.title, kind: e.kind, amount: e.amount, category: e.category, smsHash: e.hash })
+    fixed++
+  }
+  await useVault.getState().updateSettings({ smsRepaired: REPAIR })
+  return fixed
 }
 
 const SMS_SYSTEM = `You read Indian bank / UPI SMS. Reply with ONLY JSON: {"amount": number, "kind": "spent" | "income", "merchant": string}. If the SMS is not a completed payment or credit (OTP, offer, reminder, failed), reply {"amount": 0}.`
@@ -64,4 +107,20 @@ export async function saveSmsExpense(e: SmsExpense) {
 export async function dismissUnreadSms(ids: string[]) {
   const v = useVault.getState()
   await v.updateSettings({ smsUnread: (v.settings.smsUnread ?? []).filter((m) => !ids.includes(m.id)) })
+}
+
+/** One SMS check: fix old entries once, then add new payments. A failure is noted for Settings, then thrown. */
+export async function scanSms(): Promise<{ added: number; fixed: number }> {
+  try {
+    const fixed = await repairOldSmsEntries()
+    return { added: await importSms(), fixed }
+  } catch (err) {
+    await noteSmsError(err)
+    throw err
+  }
+}
+
+/** Auto-read is on unless the user turned it off; before they ever chose, it follows the SMS permission. */
+export async function smsAutoOn(stored: boolean | undefined) {
+  return stored ?? (await smsAllowed())
 }
