@@ -56,3 +56,23 @@ test.each(cases)('%s', async (text, type, fields) => {
     expect(r.proposals[0].fields).toMatchObject(fields)
   } finally { vi.useRealTimers() }
 })
+
+// Typed by a real user on the web: "hi" and "Hi lol" became saved tasks. Chat is answered, never saved.
+test.each(['hi', 'Hi', 'Hi lol', 'hii', 'hello', 'hey there', 'Hey Ember!', 'good morning', 'gm', 'thanks', 'thank you bhai', 'ok', 'okay thanks', 'hmm', 'haha', 'kaise ho', 'kya haal hai', 'how are you?', 'namaste ji', 'bye', 'test'])('chat is not saved: %s', async (line) => {
+  const r = await ask(line, [])
+  expect(r.proposals).toEqual([])
+  expect(r.taskPlan ?? r.agentPlan ?? r.repayPlan).toBeUndefined()
+  expect(r.text).toMatch(/kya yaad rakhna hai/)
+})
+
+// Lines that start like chat but are real things to keep still become cards.
+test.each([
+  ['hi ko 5 baje call karna', 'task'],
+  ['ok kal 10 baje bank jaana', 'task'],
+  ['thank you card kharidna', 'task'],
+  ['good morning alarm 6 baje', 'task'],
+  ['ok 200 chai pe kharch', 'expense'],
+])('a real capture after a greeting word is kept: %s', async (line, type) => {
+  const r = await ask(line, [])
+  expect(r.proposals[0]?.type).toBe(type)
+})

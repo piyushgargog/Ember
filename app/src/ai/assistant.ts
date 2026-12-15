@@ -14,6 +14,20 @@ import { AGENT_SYSTEM, asProposals, lookUp, parseAgentTurn, planChanges, Refs, t
 export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan }
 
 const QUESTION_START = /^\s*(kya|kab|kaha|kahan|kitna|kitne|kitni|kaun|kaunsa|konsa|kaise|kyu|kyun|batao|bata|dikhao|show|list|what|when|where|how|which|who|summary)\b/i
+// Greetings, thanks and chat fillers ("hi", "Hi lol", "ok thanks", "kaise ho") are not things to save.
+const SMALL_TALK_WORDS = new Set(('hi hii hiii hiiii hello helo hello hey heyy heyyy hlo hola yo sup wassup namaste namaskar ' +
+  'good morning afternoon evening night gm gn thanks thank you thx ty tysm shukriya dhanyawad dhanyavaad ok okay okk k kk ' +
+  'hmm hm hmmm lol lmao haha hahaha hehe nice cool great awesome bye tata bro bhai dude yaar ji test testing ' +
+  'there ember kaise kaisa kaisi ho hai haal kya chal raha rha sab badhiya mast how are u doing whats what up').split(' '))
+const CORE_SMALL_TALK = /\b(?:hi+|hello|helo|hey+|hlo|hola|yo|sup|wassup|namaste|namaskar|gm|gn|good (?:morning|afternoon|evening|night)|thanks?|thank you|thx|tysm|ty|shukriya|dhanya?vaa?d|ok+|okay|k+|hm+|lol|lmao|(?:ha)+|(?:he)+|nice|cool|great|awesome|bye|tata|test(?:ing)?|kaise ho|kaisa hai|kya haal|how are (?:you|u))\b/i
+export function isSmallTalk(input: string) {
+  const plain = input.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').trim()
+  if (!plain || plain.length > 40 || /\d/.test(plain)) return false
+  const ws = plain.split(/\s+/)
+  return ws.length <= 6 && ws.every((w) => SMALL_TALK_WORDS.has(w)) && CORE_SMALL_TALK.test(plain)
+}
+export const SMALL_TALK_REPLY = 'Hi! Bolo kya yaad rakhna hai. Jaise “kal 10 baje bank jaana”, “250 lunch pe kharch hue” ya “passport kaha rakha hai?”'
+
 const isQuestion = (input: string) => QUESTION_START.test(input) || (input.includes('?') && !REMINDER_REQUEST.test(input))
 const DURATION_HINT = /\b(?:\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten|half|ek|do|teen|chaar|paanch|das|aadha|aadhe|dedh)\b/i
 
@@ -124,6 +138,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
     const roman = await spokenHinglish(input)
     if (REMINDER_REQUEST.test(roman)) input = roman
   }
+  // Answer at once: nothing to save, and no need to wait for the model.
+  if (isSmallTalk(input)) return { text: SMALL_TALK_REPLY, proposals: [], usedModel: false }
   const isQ = isQuestion(input)
   const repay = isQ ? undefined : planRepayment(input, records)
   if (repay) {
