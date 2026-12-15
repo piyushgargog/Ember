@@ -45,8 +45,17 @@ async function afterUnlock() {
   maybeDailyPhoneBackup().catch((e) => logCrash('phone backup', e))
   // After the phone backup: a daily sealed copy in the owner's Google Drive (builds with their Google project).
   import('./sync/driveBackup').then((m) => m.maybeDailyDriveBackup()).catch((e) => logCrash('drive backup', e))
-  if (Capacitor.isNativePlatform() && (await getMeta('smsAuto'))) importSms().catch(() => null)
+  void readNewSms()
   scheduleSummaryNotifications()
+}
+
+// Bank SMS are read after unlock and each time Ember comes back to the screen (at most once a minute),
+// so today's spending is current even when the app stayed unlocked in the background.
+let lastSmsRead = 0
+async function readNewSms() {
+  if (!Capacitor.isNativePlatform() || Date.now() - lastSmsRead < 60_000 || !(await getMeta('smsAuto'))) return
+  lastSmsRead = Date.now()
+  await importSms().catch(() => null)
 }
 
 /** Prompt for the on-device brief without passing its contents to the OS. */
@@ -87,6 +96,9 @@ export default function Shell() {
     }))
     void afterUnlock()
     onCleanup(startDriveSync())
+    const backOnScreen = () => { if (document.visibilityState === 'visible') void readNewSms() }
+    document.addEventListener('visibilitychange', backOnScreen)
+    onCleanup(() => document.removeEventListener('visibilitychange', backOnScreen))
     // Builds with the owner's Google project also keep Drive's backup current after every change.
     let stopDriveBackup: (() => void) | undefined
     let closed = false
