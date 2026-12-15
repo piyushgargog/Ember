@@ -45,7 +45,7 @@ Gemma sees only the records Ember picks for the request, never Secure Space or s
 
 - Records are encrypted with XChaCha20-Poly1305 using a key only your devices hold. Opening the vault on a new device needs your master password, Secret Key and passkey, or the Recovery Code.
 - **Backups**: Android writes an encrypted backup to `Documents/Ember` every day and keeps 7. **Settings → Backup** exports a file anytime. Today reminds you when no backup has left the device for 30 days.
-- **Sync** (optional) goes through your own Google Drive's hidden app folder, as padded encrypted batches.
+- **Sync** (optional, in your own copy of Ember) goes through your own Google Drive's hidden app folder, as padded encrypted batches. The release APK is standalone: no sync and no connection to the developer at all.
 - **AI**: Gemma 4 runs on the phone (E2B, about 2.6 GB; E4B is optional and smarter but slower) or in the browser with WebGPU. No record goes to a cloud AI.
 - Nothing is sent to the developer. There are no analytics.
 

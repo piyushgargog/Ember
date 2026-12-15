@@ -4,7 +4,7 @@ Ember has no server that holds your data. Your vault is encrypted on your device
 
 | Option | You get | You need |
 | --- | --- | --- |
-| A. Android app from Releases | Everything on the phone, offline Gemma, reminders, daily phone backups, backup files | An Android 8+ phone |
+| A. Android app from Releases | Everything on the phone, offline Gemma, reminders, daily phone backups, backup files. No sync, no connection to the developer | An Android 8+ phone |
 | B. Your own web Ember | Ember in any desktop browser, at your own address, with optional sync through your own Google Drive | A free static host, Node.js, Rust, optionally a Google Cloud project |
 | C. Your own Android build | Option B plus a phone app that syncs with your web Ember through your Drive | Option B, Android Studio and your own signing key |
 
@@ -20,7 +20,9 @@ Ember has no server that holds your data. Your vault is encrypted on your device
 
 Nothing else is needed. Your data stays on your phone.
 
-Two connections in the released app use the developer's Google project. **Google Drive sync** keeps only encrypted data in a hidden app folder of *your own* Drive. Google may show "access blocked" if that project is not open to every Google account; use backups then, or follow option C. **Background reminder push** needs a relay you control (see [Reminder relay](#reminder-relay-optional)); the app's own reminders work without it.
+The release app is built **standalone**: it never signs in to the developer's Google project (no Drive sync, no Calendar) and never contacts the developer's reminder relay. Nothing about you or your vault reaches the developer. For sync between devices, run your own copy (options B and C).
+
+**Passkey domain.** A passkey is tied to a domain name. The release app suggests the developer's domain, which only publishes a small `assetlinks.json` file that tells Android this app may use passkeys there; no vault data ever goes to it. To be fully independent, use your own domain instead: host [`hosting/assetlinks.example.json`](../hosting/assetlinks.example.json) at `https://YOUR-DOMAIN/.well-known/assetlinks.json` with package `app.ember` and the release app's signing certificate (listed in the release notes), then type `YOUR-DOMAIN` in **Passkey domain** while creating the vault. You need a domain only for creating or adding passkeys; daily unlock uses the phone PIN or fingerprint, and the Recovery Code always works without any domain.
 
 ## B. Your own web Ember
 
@@ -90,7 +92,7 @@ Drive sync keeps encrypted batches in the hidden app folder of your Drive and le
 
 Google's "Testing" mode limits sign-in to the test users you added and asks you to sign in again every 7 days. Publishing the consent screen removes both limits.
 
-Drive's app folder belongs to one Google Cloud project. Devices sync with each other only when they use the same project: your web Ember and the release APK (which uses the developer's project) do not see each other's Drive data. Move a vault between them with a backup file (below), or build your own APK (option C).
+Drive's app folder belongs to one Google Cloud project, so devices sync only when they use the same project. The release APK has no Drive sync; to sync your phone with your web Ember, build your own APK (option C). To move a vault once, use a backup file (below).
 
 ### Reminder relay (optional)
 

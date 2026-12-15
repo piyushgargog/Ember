@@ -1,3 +1,4 @@
+import { STANDALONE_MESSAGE, standaloneApp } from '../lib/build'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { dataKey, useVault } from '../store/vault'
 import { getMeta } from '../db/db'
@@ -66,6 +67,7 @@ async function renewDriveToken(force = false) {
 }
 
 export async function getToken(interactive = true, service: GoogleService = 'drive'): Promise<string> {
+  if (standaloneApp()) throw new Error(STANDALONE_MESSAGE)
   const previous = tokens[service]
   if (previous && previous.exp > Date.now() + 60_000) return previous.value
   if (service === 'drive' && !Capacitor.isNativePlatform()) {
