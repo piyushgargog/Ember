@@ -2,7 +2,7 @@
 
 Ember is a private life organizer for Android and the web. Tell it things in Hinglish or English, typed or spoken: tasks, reminders, bills, spending, money you lent, notes, birthdays, document expiry dates, medicines and where you kept something. Everything is encrypted on your device before it is stored or synced, and the AI runs offline on your phone.
 
-**Get the Android app:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Your own server (5 min, free):** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Security:** [SECURITY.md](SECURITY.md)
+**Get the Android app:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Your own server (5 min, free):** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Gemma agent:** [docs/GEMMA-AGENT.md](docs/GEMMA-AGENT.md) · **Security:** [SECURITY.md](SECURITY.md) · **FAQ:** [docs/FAQ.md](docs/FAQ.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/piyushgargog/Ember/tree/main/server)
 
@@ -24,7 +24,7 @@ Every person runs Ember on their own: the app on the phone, plus a small server 
 
 New things are saved at once and the card offers **Undo** and **Edit**.
 
-**The assistant uses the app for you.** With the offline Gemma model, Ember looks through your records and acts on them at once, with one **Undo**:
+**Gemma runs the app for you, offline.** Ember carries an on-device AI agent: Gemma 4 reads your records, decides what to do, and does it at once, with one **Undo**. It works in Hinglish, English and Hindi (देवनागरी too), and nothing leaves the phone:
 
 - `gym wala task done kar do` → finds the task and marks it done.
 - `is hafte ke bill dikhao aur wifi wala paid kar do` → lists the week's bills and marks Wifi paid.
@@ -32,6 +32,12 @@ New things are saved at once and the card offers **Undo** and **Edit**.
 - `budget 20000 kar do aur sms check karke money dikhao` → changes the setting, reads bank SMS, opens Money.
 - `kal 5 baje dentist aur 300 chai pe kharch` → adds both.
 - `mera kitna udhaar baaki hai?` → answers from your records.
+- `vitamin d ka time 9 aur raat 9 baje kar do` → medicine times 09:00 and 21:00.
+- `groceries note mein eggs bhi jod do` → adds a line to that note; the old text stays.
+- `रेंट का अमाउंट 16000 कर दो` → the same change, said in Hindi script.
+- `bill paid kar do` with two bills due → asks which one instead of guessing.
+
+On the phone, the engine holds Gemma to Ember's answer format while it writes (constrained decoding), so even the small model cannot produce a broken answer. All the steps, examples and limits are in [docs/GEMMA-AGENT.md](docs/GEMMA-AGENT.md).
 
 Gemma can change any everyday field of a task, bill, money entry, note, date, item or medicine; run Ember's jobs (read SMS, backup, Drive backup, Calendar sync, open a screen); and change a few plain settings (brief times, budget, phone backup, Auto-read SMS). It never sees Secure Space, the vault or secret items, and never touches passwords, passkeys, the server or the Google connection. Moving something to Trash always waits for your yes, and only when you said "delete" yourself.
 
@@ -50,6 +56,8 @@ Gemma can change any everyday field of a task, bill, money entry, note, date, it
 - **Android extras**: home-screen widget, long-press shortcuts (Add, Voice, Search), a Quick Settings tile, **Share to Ember** from any app, and bank SMS reading (optional, on device). SMS from the common Indian banks and UPI apps become expenses with the real payee. OTPs, collect requests, failed payments and scheduled autopays are skipped, and Gemma reads the rest by itself. **Settings → Bank SMS** shows when Ember last checked and what it added.
 
 ## Your data
+
+The full design is written down: [how encryption works](docs/ENCRYPTION.md), [system design](docs/SYSTEM-DESIGN.md), [where your data goes](docs/PRIVACY.md).
 
 - Records are encrypted with XChaCha20-Poly1305 using a key only your devices hold. Opening the vault on a new device needs your master password, Secret Key and passkey, or the Recovery Code.
 - **Backups**: Android writes an encrypted backup to `Documents/Ember` every day and keeps 7. **Settings → Backup** exports a file anytime. Today reminds you when no backup has left the device for 30 days. With your own Google project, your Google Drive also keeps sealed copies: your Ember server copies itself there a second or two after every change, and builds with your Google project add a dated backup for each of the last 30 days.
@@ -88,7 +96,7 @@ Hosting your own web copy, Google Drive sync, your own APK and the reminder rela
 | `rust/relay/`, `push-relay/` | Optional reminder relays |
 | `server/` | Your own Ember server in Rust: Cloudflare Worker for the web app, passkey domain (`assetlinks.json`), encrypted sync, phone alerts and the Drive copy |
 | `hosting/` | Header and hosting templates for your own web copy |
-| `docs/` | Self-hosting guide |
+| `docs/` | [Self-hosting](docs/SELF-HOSTING.md), [Gemma agent](docs/GEMMA-AGENT.md), [encryption](docs/ENCRYPTION.md), [system design](docs/SYSTEM-DESIGN.md), [architecture](docs/ARCHITECTURE.md), [privacy and data flow](docs/PRIVACY.md), [FAQ](docs/FAQ.md), [testing](docs/TESTING.md) |
 
 ## License
 

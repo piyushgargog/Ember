@@ -1,0 +1,113 @@
+# Ember system design
+
+This page explains how Ember works inside and why it was built that way. For a shorter tour, see [ARCHITECTURE.md](ARCHITECTURE.md). For the AI, see [GEMMA-AGENT.md](GEMMA-AGENT.md).
+
+## Goals
+
+1. **Your data is yours.** Only your devices can read it. Servers, Google and the developer see sealed bytes.
+2. **Local first.** The app works fully offline, AI included. Sync is a copy, not the source of truth.
+3. **Instant.** Adding, searching and opening screens never wait for the network.
+4. **Nothing to run for the developer.** Each person runs their own small server in their own free Cloudflare account.
+5. **Recoverable.** A lost phone or a forgotten password must not mean lost data, as long as the Recovery Kit is kept.
+
+What Ember chooses not to do: no shared vaults, no server-side search, no cloud AI, no analytics.
+
+## Keys
+
+```
+ master password ──Argon2id(salt, ops, mem)──┐
+ Secret Key (20 bytes, on the Recovery Kit) ─┼─ BLAKE2b("tracker/kek/v1") ─▶ KEK per passkey
+ passkey PRF output (32 bytes) ──────────────┘                                 │
+                                                                               ▼
+                                            Data key (32 bytes) ◀── wrapped with each KEK ("dk/<credential>")
+                                                 ▲                ◀── wrapped with the Recovery Code
+                                                 └── device PIN: Argon2id(PIN) + a device factor ("tracker/pin/v1")
+```
+
+- **Data key.** One random 32-byte key seals every record, file and backup with XChaCha20-Poly1305. Each item's id is bound in as associated data (for example `rec/<id>`), so a sealed item cannot be moved to another slot.
+- **Unlocking on a new device** needs all three: master password, Secret Key and a registered passkey. Each passkey has its own wrapped copy of the data key, stored in the vault header.
+- **Recovery Code.** A second wrapped copy opens the vault when the password, Secret Key or passkey is lost.
+- **Daily unlock** on a device you already set up uses the device PIN or biometrics. That wrap never leaves the device.
+- **Secure Space** sits behind its own passphrase, inside the vault.
+- Key material lives in Rust (`rust/vault`) and is wiped from memory after use.
+
+## Records
+
+Every item in Ember (task, bill, money entry, note, date, item, medicine, vault entry) is a record:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Random, unique |
+| `type` | Which kind of record |
+| `updatedAt` | Last change time |
+| `vv` | Version vector: one counter per device that changed it |
+| `box` | The sealed content |
+| `deletedAt` | Set when moved to Trash; the record syncs as a tombstone |
+
+Records are stored sealed in the device database (IndexedDB). They are opened in memory only while the vault is unlocked, and the app locks after one minute of inactivity.
+
+## Sync
+
+```
+ Device A                        Your server (Durable Object)               Device B
+ changed records ─seal+pad─▶ PUT /api/v1/files/<random id> ──▶ stored as-is
+                                                         ◀── GET /api/v1/files (list)
+                                                         ◀── GET /api/v1/files/<id> ─── open, verify, merge
+```
+
+1. **Batching.** Changed records are packed into a batch, sealed with the data key and padded to a 64 KB block, so file sizes say little about what changed.
+2. **Names.** Each batch gets a random name. The server cannot tell a task from a password.
+3. **Devices.** Pairing needs your setup code. Each device then gets its own token; the server keeps only its hash. Ten wrong codes lock pairing for 15 minutes. Changing the code disconnects every device.
+4. **Merge.** A device opens each new batch, checks its tag (a changed or foreign batch is rejected), and merges record by record with version vectors:
+   - newer on one side → that side wins;
+   - edited on two devices at once ("concurrent") → the later `updatedAt` wins on every device the same way, the vectors are merged, and the losing version is kept as a conflict copy so nothing is silently lost.
+5. **Drive copy.** If you connected Google, your server copies the same sealed batches to your Drive's hidden app folder a second or two after each change. Phone builds with their own Google project also keep a dated backup for each of the last 30 days.
+
+## Reminders
+
+- Android schedules exact alarms on the phone, so reminders ring offline.
+- With phone alerts set up, the reminder plan is sealed with the vault key and sent to your server, which wakes the phone through Firebase at the right time, even when Ember is closed. What goes through Firebase is sealed, and the notification shows a generic text.
+- Interval reminders ("every 30 min, 8 am–11 pm") ring once per slot and keep going until you stop them.
+
+## Bank SMS
+
+With your permission, Android reads new bank SMS on the phone:
+
+1. The parser handles the common Indian banks and UPI apps. It skips OTPs, collect requests, failed payments and scheduled autopays.
+2. Gemma reads the SMS the parser could not, and checks SMS-made entries against their SMS.
+3. The result is a normal expense record, sealed like any other. Ember remembers only a hash of the SMS it came from, so it can recognise it later. Nothing from an SMS leaves the phone unsealed.
+
+## The Gemma agent
+
+| Step | Where | Guarantee |
+| --- | --- | --- |
+| Gather | `assistant.ts` | Only today's facts and records that match; never vault, Secure Space or secret items |
+| Decide | Gemma on the device | One JSON answer; on Android it is constrained to `AGENT_SCHEMA` while it is written |
+| Check | `agent.ts`, `fields.ts` | Refs must be ones it was shown; fields and values must fit; unknown jobs or settings void the answer |
+| Ask | `agent.ts` | Delete needs your own word and your Confirm; the same step on unnamed records asks "which one?" |
+| Act | `agent.ts`, `appActions.ts` | Applied at once; one Undo restores every record, only if unchanged since |
+
+When you ask to change something, Gemma sees record names only, so instructions hidden in a note's text cannot steer a change. Totals and who owes whom are computed by Ember and given to Gemma as facts.
+
+## Failure modes
+
+| What fails | What happens |
+| --- | --- |
+| No network | Everything works; sync and the Drive copy catch up later |
+| Server down or deleted | Devices keep working; pair a new server and the next sync uploads everything again; Drive and phone backups remain |
+| Phone lost | Open the vault on a new device with password + Secret Key + passkey, or the Recovery Code; data comes from your server, Drive or a backup file |
+| Two devices edit the same record offline | One version wins the same way everywhere; the other is kept as a conflict copy |
+| A batch is tampered with | Its tag fails; it is not merged |
+| Gemma not downloaded or too slow | The built-in parser handles single requests; nothing is lost |
+| Gemma answers in a broken format | On Android this cannot happen (constrained decoding); in the browser Ember mends bracket slips, asks once more, and otherwise does nothing |
+
+## Trade-offs
+
+- **Your own server per person** means no shared infrastructure to attack and nothing for the developer to run. The cost is a one-time five-minute setup.
+- **A small on-device model** keeps every word private and works offline. It is weaker than a cloud model, so Ember gives it facts instead of asking it to count, checks every value it writes, and keeps Undo on everything.
+- **Padding and random names** cost a little storage and bandwidth, and hide what you store.
+- **Rust for the vault** gives one audited implementation for web and Android, and memory that is wiped after use.
+
+## Scale
+
+Ember is built for one person's life. Search and screens work on the records already open in memory, so they don't wait for the network. Sync sends only changed records. Your server runs in your own free Cloudflare account, which is sized for personal use.
