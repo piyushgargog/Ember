@@ -94,6 +94,7 @@ export function balanceBrackets(s: string): string {
   for (const ch of s) {
     if (inStr) { out += ch; if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue }
     if (ch === '"') { inStr = true; out += ch; continue }
+    if (ch === '`') continue // ```json fences are not part of the answer
     if (ch === '{' || ch === '[') { stack.push(ch); out += ch; continue }
     if (ch === '}' || ch === ']') {
       if (!stack.length) continue

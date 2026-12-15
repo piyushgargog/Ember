@@ -377,3 +377,12 @@ test('"reminder band" put on repeat still turns the reminder off', async () => {
   const r = await ask('gym ka reminder band kar do', records)
   expect(r.agentPlan?.changes[0]).toMatchObject({ patch: { remind: false } })
 })
+
+test('job names never reach the user; spending questions are counted; fenced broken JSON is mended', async () => {
+  replies({ reply: 'Details ke liye open_money use karo.' })
+  expect((await ask('rent ke baare mein kuch batao yaar', records)).text).toMatch(/Money screen/)
+  vi.mocked(llm).mockReset()
+  expect((await ask('tell me this month spending and where I spent them', records)).text).toMatch(/^Aaj ₹\d+, is mahine ₹\d+ kharch hue/)
+  expect(vi.mocked(llm)).not.toHaveBeenCalled()
+  expect(parseAgentTurn('```json { "reply":"x","setting":[{"key":"monthlyBudget","value":"15000"},{"run":["open_money"]} } ```')).toMatchObject({ run: ['open_money'], setting: [{ key: 'monthlyBudget' }] })
+})

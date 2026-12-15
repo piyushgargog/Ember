@@ -29,7 +29,7 @@ export function isSmallTalk(input: string) {
 }
 export const SMALL_TALK_REPLY = 'Hi! Bolo kya yaad rakhna hai. Jaise “kal 10 baje bank jaana”, “250 lunch pe kharch hue” ya “passport kaha rakha hai?”'
 
-const isQuestion = (input: string) => QUESTION_START.test(input) || ((input.includes('?') || /\b(?:kidhar|kidhr|kahan|kahaan|where)\b/i.test(input)) && !REMINDER_REQUEST.test(input))
+const isQuestion = (input: string) => QUESTION_START.test(input) || /^\s*(?:tell me|bata(?:o|na)?|mujhe bata\w*)\b/i.test(input) || ((input.includes('?') || /\b(?:kidhar|kidhr|kahan|kahaan|where)\b/i.test(input)) && !REMINDER_REQUEST.test(input))
 const DURATION_HINT = /\b(?:\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten|half|ek|do|teen|chaar|paanch|das|aadha|aadhe|dedh)\b/i
 
 // ---------- retrieval ----------
@@ -152,7 +152,7 @@ const KIND_WORDS: [RegExp, 'note' | 'bill' | 'task' | 'expense' | 'date' | 'med'
   [/\bnotes?\b/i, 'note'], [/\bbills?\b/i, 'bill'], [/\b(?:tasks?|todos?|kaam)\b/i, 'task'], [/\b(?:kharch\w*|expenses?)\b/i, 'expense'],
   [/\b(?:birthdays?|anniversar\w*|dates?|expiry)\b/i, 'date'], [/\b(?:dawai|dawa|dawaiyan|medicines?|meds?|goli)\b/i, 'med'], [/\b(?:items?|saman|samaan|cheezein)\b/i, 'item'],
 ]
-const SPEND_Q = /\b(?:kitna|kitne|how much|total)\b.*\b(?:kharch\w*|spent|spend)\b|\b(?:kharch\w*|spent|spend\w*)\b.*\b(?:kitna|kitne|how much)\b/i
+const SPEND_Q = /\b(?:kitna|kitne|how much|total|tell|batao|bata|where|kahan|kaha|kis\w*)\b.*\b(?:kharch\w*|spent|spend\w*|expenses?)\b|\b(?:kharch\w*|spent|spend\w*|expenses?)\b.*\b(?:kitna|kitne|how much|kahan|kaha|where|batao|bata)\b/i
 const UDHAAR_Q = /\b(?:udhaar|udhar|udhari|owe|owes|lena|dena|lene|dene)\b/i
 function udhaarAnswer(f: ReturnType<typeof facts>) {
   const a = f.lentOpen.map((e) => `• ${e.person} se lene hain ₹${e.amount}`), b = f.borrowedOpen.map((e) => `• ${e.person} ko dene hain ₹${e.amount}`)
@@ -278,7 +278,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
     if (kept.length) return { text: kept.map((r) => r.type === 'item' ? `📍 ${r.title}: ${r.place}` : `📝 ${r.title}: ${r.body.slice(0, 300)}`).join('\n'), proposals: [], usedModel: false }
   }
   // Spending totals are sums: counted here, never guessed by the model.
-  if (isQ && SPEND_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: ruleAnswer(input, [], f), proposals: [], usedModel: false }
+  if (isQ && SPEND_Q.test(input) && !/\b(?:aur|and)\b.*\b(?:kar|karo|add|daal|set|bana|delete|hata|likh)\w*/i.test(input)) return { text: ruleAnswer(input, [], f), proposals: [], usedModel: false }
   // Only a setting or an app job, said plainly: done here at once, no model needed.
   const saidSettings = isQ ? [] : ruleSettings(input)
   const saidRuns = isQ ? [] : ruleRuns(input, saidSettings)
@@ -309,6 +309,11 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         prompt += `\n${out.slice(0, 300)}\nThat answer could not be read. Answer again with ONE JSON object exactly in the format above, nothing else.`
         continue
       }
+      // Unreadable twice: what the user's own words said plainly (a setting, a job) still happens.
+      if (!turn && (saidSettings.length || saidRuns.length)) {
+        const { ok, bad } = checkSettings(saidSettings)
+        return { text: 'Theek hai.' + (bad.length ? `\n(Nahi kiya: ${bad.join('; ')})` : ''), proposals: [], usedModel: true, ...(ok.length ? { settings: ok } : {}), ...(saidRuns.length ? { runs: saidRuns } : {}) }
+      }
       if (!turn) return legacyReply(out, input, isQ, changeRequested, original, records, now)
       // Asked to change something, Gemma said "done" but changed nothing: remind it once.
       if (changeRequested && !nudged && !turn.look && !turn.change?.length && !turn.add?.length && !turn.setting?.length && !turn.run?.length) {
@@ -323,7 +328,10 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         continue
       }
       // Gemma's short refs ("note r1") are shown to the user by the record's name.
+      // Gemma's short refs ("note r1") and job names ("open_money") are shown to the user in plain words.
+      const SCREEN: Record<string, string> = { open_today: 'Today', open_tasks: 'Tasks', open_money: 'Money', open_notes: 'Notes', open_calendar: 'Calendar', open_settings: 'Settings', sms_scan: 'SMS check', backup: 'backup', drive_backup: 'Drive backup', calendar_sync: 'Calendar sync' }
       const named = (t?: string) => (t ?? '').replace(/\b(?:note |task |bill )?r(\d{1,3})\b/gi, (m, n) => { const rec = refs.get(`r${n}`); return rec ? recordName(rec) : m })
+        .replace(/\b(?:open|sms|drive|calendar)_[a-z]+\b/g, (m) => SCREEN[m] ? `${SCREEN[m]}${m.startsWith('open_') ? ' screen' : ''}` : m)
       let proposals = isQ ? [] : asProposals(turn.add ?? [], now)
       // "night review 10 baje kar do" is a setting; a new task in its place would be wrong.
       if (SETTING_NAMED.test(input) && !turn.setting?.length && proposals.length && !turn.change?.length) {
