@@ -12,11 +12,13 @@ const CREDIT = /\b(credited|received|deposited|cr\.?|credit|refund)\b/i
 const BARE_AMT = /\b(?:debited|credited)\s+(?:by|for|with)\s+(?:rs\.?|inr|₹)?\s*:?\s*([\d,]+(?:\.\d{1,2})?)/i
 // Not money that moved: OTPs, bills due, offers, failed payments, and autopays that are only scheduled
 // ("UPI Autopay Mandate … debit of Rs.600 is scheduled … To stop, PAUSE/REVOKE mandate").
-const SKIP = /\b(otp|one time password|verification code|will be debited|due|minimum amount|statement|offer|cashback upto|loan approved|pre-approved|declined|failed|request(ed)? .*collect|is scheduled|scheduled on|ensure sufficient balance|pause\/revoke|credit limit|is loaded with|evaluation of your folio)\b/i
+const SKIP = /\b(otp|one time password|verification code|will be debited|due|minimum amount|statement|offer|cashback upto|loan approved|pre-approved|declined|failed|request(ed)? .*collect|is scheduled|scheduled on|ensure sufficient balance|pause\/revoke|credit limit|is loaded with|evaluation of your folio|unsuccessful|has been activated|recurring deposit|max limit|can initiate|successfully created|fund bal|expired on|expiring on|recharge now)\b/i
+/** TRAI marks promotional senders with "-P" ("JD-JIOPRM-P"): never a payment. */
+export const isPromotional = (address: string) => /-P$/i.test(address.trim())
 
 export function parseSms(m: SmsMsg): SmsExpense | null {
   const b = m.body.replace(/\s+/g, ' ')
-  if (SKIP.test(b)) return null
+  if (isPromotional(m.address) || SKIP.test(b)) return null
   // Open-source parser first (handles many bank formats); our regexes fill whatever it misses.
   let lib: ReturnType<typeof getTransactionInfo> | null = null
   try { lib = getTransactionInfo(b) } catch { lib = null }
@@ -39,14 +41,14 @@ const PAYEE: RegExp[] = [
   /\bto\s+([A-Za-z][A-Za-z0-9 .&_-]{1,40}?)\s*;\s*UPI\b/i, // Canara: "Dr. INR 45.00 on 15/12/26 to RAMESH KUMAR; UPI: 6345…"
   /\bUPI\/(?:P2[MAP]|DR|CR)\/\d+\/([A-Za-z][A-Za-z0-9 .&_-]{1,30}?)(?:\/|\s{2,}|\n|\.\s|$|\s+Not\b)/i, // Axis, Canara
   /;\s*([A-Za-z][A-Za-z0-9 .&_-]{1,40}?)\s+credited\b/i, // ICICI: "...; BLINKIT credited"
-  /\btrf to\s+([A-Za-z][A-Za-z0-9 .&_-]{1,40}?)\s+ref/i, // SBI
+  /\btrf to\s+([A-Za-z][A-Za-z .&_-]{1,40}?)\s+(?:ref|\d{6,})/i, // SBI: "trf to ZOMATO Refno …" or "trf to ZOMATO 634512345678"
   /\d\s+on\s+([A-Za-z][A-Za-z0-9 .&*_-]{1,30}?)\.(?:\s|$)/i, // ICICI card: "on 15-Dec-26 on NETFLIX."
   /\b(?:sent\s+)?to\s+(?:vpa\s+)?([A-Za-z][A-Za-z0-9 .&@_-]{1,40}?)(?:\s+on\b|\s+ref\b|\s+upi\b|\s+from\b|\s*\(|\.(?:\s|$)|,|\s+avl|\s+-|\n|$)/i,
   /\bat\s+([A-Za-z][A-Za-z0-9 .&@*_-]{1,40}?)(?:\s+on\b|\s+ref\b|\.(?:\s|$)|,|\n|$)/i,
   /\btowards\s+([A-Za-z][A-Za-z0-9 .&_-]{1,30}?)(?:\s+on\b|\.(?:\s|$)|,|$)/i, // "towards EMI on ..."
 ]
 const PAYER: RegExp[] = [
-  /\bfrom\s+(?:vpa\s+)?([A-Za-z][A-Za-z0-9 .&@_-]{1,40}?)(?:\s+on\b|\s+ref\b|\s*\(|\.(?:\s|$)|,|\s+upi\b|\n|$)/i,
+  /\bfrom\s+(?:vpa\s+)?([A-Za-z][A-Za-z0-9 .&@_-]{1,40}?)(?:\s*;|\s+on\b|\s+ref\b|\s*\(|\.(?:\s|$)|,|\s+upi\b|\s+with\b|\n|$)/i,
   /\btransfer from\s+([A-Za-z][A-Za-z0-9 .&_-]{1,40}?)\s+ref/i,
 ]
 const NOT_A_NAME = /^(?:no|ref|upi|a\/?c|ac|account|your|you|bank|card|mob bk|imps|neft|rtgs|vpa|stop|transaction|txn|unded|funded|merchant|beneficiary|mandate)$|^nav\b|block|call|not you|\bsms\b|\bavl\b|bal\b|^\d|\d{5,}/i
@@ -63,7 +65,7 @@ function merchant(b: string, kind: 'spent' | 'income', fromLibrary?: string | nu
   return clean(fromLibrary ?? undefined)
 }
 
-const BANKS: [RegExp, string][] = [[/HDFC/i, 'HDFC Bank'], [/SBI/i, 'SBI'], [/ICICI/i, 'ICICI Bank'], [/AXIS/i, 'Axis Bank'], [/KOTAK|KMB/i, 'Kotak Bank'], [/PNB/i, 'PNB'], [/BOB|BARODA/i, 'Bank of Baroda'], [/IDFC/i, 'IDFC First'], [/PAYTM|PYTM/i, 'Paytm'], [/YES/i, 'Yes Bank'], [/CANBNK|CANARA/i, 'Canara Bank'], [/UNION|UBOI/i, 'Union Bank']]
+const BANKS: [RegExp, string][] = [[/HDFC/i, 'HDFC Bank'], [/SBI/i, 'SBI'], [/ICICI/i, 'ICICI Bank'], [/AXIS/i, 'Axis Bank'], [/KOTAK|KMB/i, 'Kotak Bank'], [/PNB/i, 'PNB'], [/BOB|BARODA/i, 'Bank of Baroda'], [/IDFC/i, 'IDFC First'], [/PAYTM|PYTM/i, 'Paytm'], [/YES/i, 'Yes Bank'], [/CANBNK|CANARA/i, 'Canara Bank'], [/UNION|UBOI/i, 'Union Bank'], [/SSFBNK|SURYODAY/i, 'Suryoday Bank'], [/JIOPAY/i, 'Jio'], [/TRIOTK|FAMPAY/i, 'FamApp'], [/MF$|MUTUAL/i, 'Mutual fund']]
 /** When the SMS names no payee: the bank, from the sender ("AX-HDFCBK" → "HDFC Bank"). */
 function bankName(address: string) {
   const code = address.replace(/^[A-Z]{2}-/, '').replace(/-[A-Z]$/, '')

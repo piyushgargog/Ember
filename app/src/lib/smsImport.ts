@@ -1,6 +1,6 @@
 // Reads bank SMS through the native SmsPlugin.kt (Android only) and adds expenses.
 import { registerPlugin } from '@capacitor/core'
-import { looksLikeMoney, parseSms, type SmsExpense, type SmsMsg } from './sms'
+import { isPromotional, looksLikeMoney, parseSms, type SmsExpense, type SmsMsg } from './sms'
 import { llm } from '../ai/engine'
 import { guessCategory } from './parse'
 import { useVault, live } from '../store/vault'
@@ -28,7 +28,7 @@ export async function importSms(): Promise<number> {
       const m = { ...raw, body: String(raw.body ?? ''), address: String(raw.address ?? '') }
       if (Number.isFinite(m.date) && m.date <= Date.now() + 60_000) newest = Math.max(newest, m.date)
       const e = parseSms(m)
-      if (!e && looksLikeMoney(m.body) && !unread.some((u) => u.id === m.id)) unread.push(m)
+      if (!e && !isPromotional(m.address) && looksLikeMoney(m.body) && !unread.some((u) => u.id === m.id)) unread.push(m)
       if (!e || seen.has(e.hash)) continue
       await v.save(blank('expense', { title: e.title, amount: e.amount, kind: e.kind, category: e.category, at: e.at, source: 'sms', smsHash: e.hash }))
       seen.add(e.hash); added++
@@ -51,7 +51,7 @@ export async function smsAllowed() {
   try { return (await Sms.checkPermissions()).sms === 'granted' } catch { return false }
 }
 
-const REPAIR = 1
+const REPAIR = 2
 /**
  * Once: entries an older parser saved from SMS are read again from the phone's inbox (last 60 days)
  * and corrected: the real payee, spent or income, the amount. Scheduled autopays, offers and failed

@@ -39,3 +39,24 @@ test.each(samples)('%s', (_name, body, amount, kind, title) => {
   if (kind === null) return expect(r).toBeNull()
   expect(r).toMatchObject({ amount, kind, title })
 })
+
+// More layouts from a real phone (numbers and names made up), with their senders.
+const real: [string, string, string, number, 'spent' | 'income' | null, string?][] = [
+  ['promo sender', 'JD-JIOPRM-P', "Don't miss! Recharge now your Jio no. 9876543210 with Rs.349 on PayZapp & get upto Rs.50 back.", 0, null],
+  ['SBI payee without Refno', 'JD-SBIUPI-S', 'Dear UPI user A/C X1234 debited by 60.0 on date 12Dec26 trf to RAVI TEA 634512345678 If not u? call-1800111109 for other services-18001234-SBI', 60, 'spent', 'RAVI TEA'],
+  ['Canara credit payer', 'JK-CANBNK-S', 'Dear Customer, Acct XXX123 credited with INR 500.00 on 12/12/26 from AMIT KUMAR; UPI:634512345678; Bal INR 1,312.50-CanaraBank', 500, 'income', 'AMIT KUMAR'],
+  ['Suryoday card spend', 'AX-SSFBNK-T', 'Rs 199 spent on Stable Money Suryoday SFB CC 1234 on 12-12-26 at 10:11:12 Avlb Rs 4801 Not you SMS BLOCK CC 1234 to 9999999999', 199, 'spent', 'Suryoday Bank'],
+  ['card activated', 'AX-SSFBNK-S', 'Your Stable Money Suryoday SFB Credit Card 1234 has been activated on 04-12-26 10:11:12 and the available balance is Rs 5000.', 0, null],
+  ['first-transaction limit', 'AX-SSFBNK-S', 'Dear Customer, You can initiate your first transaction with max limit of Rs.5000 After the freeze period of 24 hours,', 0, null],
+  ['RD top-up', 'AX-SSFBNK-S', 'Dear Customer,Top up of Rs. 900 credited to your Suryoday SFB Recurring Deposit A/c XXXXXXXXX1234 on 04-12-26- Suryoday SFB', 0, null],
+  ['recharge failed', 'JM-JIOPAY-S', 'Your last payment attempt of Rs. 349 on Dec 12 2026 10:11:12 PM for Jio number 9876543210 was unsuccessful. Please try again.', 0, null],
+  ['plan expired', 'JM-JIOPAY-S', 'Recharge plan Expired on 12-Dec-26 10:11 Hrs ! Plan Name : Rs 349_28D_2GB/D Jio Number : 9876543210 Recharge using MyJio', 0, null],
+  ['mandate created', 'JD-SBIUPI-S', 'Your UPI-Mandate for Rs.299 is successfully created towards JioHotstar from A/c No: XXXXXX1234 UMN:abc@ybl If not you, kindly report on 1800111109 -SBI', 0, null],
+  ['broker balance', 'JM-NSESMS-S', 'ZERODHABROKINGLIMITED on 12-12-26 reported your Fund bal Rs.120 & Securities bal 0 This excludes your Bank, DP & PMS bal with the broker-NSE', 0, null],
+  ['fund purchase', 'JM-BNDNMF-S', 'Your Purchase of Rs.199.99 for folio 1234/56 in Bandhan Small Cap Fund-Reg-Growth is processed at NAV 51.23 - Team Bandhan', 199.99, 'spent', 'Mutual fund'],
+]
+test.each(real)('%s', (_name, address, body, amount, kind, title) => {
+  const r = parseSms(S(body, address))
+  if (kind === null) return expect(r).toBeNull()
+  expect(r).toMatchObject({ amount, kind, title })
+})
