@@ -1,32 +1,46 @@
 # Run your own private Ember
 
-Ember has no server that holds your data. Your vault is encrypted on your device. Copies go only to places you choose: a backup file, your phone's Documents folder, or your own Google Drive. This guide covers three ways to use Ember, from easiest to most independent.
+Ember has no central server, and its makers never see your data. Your vault is encrypted on your device. To use more than one device, you run **your own Ember server**: one click in your own free Cloudflare account. It holds only sealed files and gives your passkey its home address. Nothing is shared with anyone else's setup, including the developer's.
 
 | Option | You get | You need |
 | --- | --- | --- |
-| A. Android app from Releases | Everything on the phone, offline Gemma, reminders, daily phone backups, backup files. No sync, no connection to the developer | An Android 8+ phone |
-| B. Your own web Ember | Ember in any desktop browser, at your own address, with optional sync through your own Google Drive | A free static host, Node.js, Rust, optionally a Google Cloud project |
-| C. Your own Android build | Option B plus a phone app that syncs with your web Ember through your Drive | Option B, Android Studio and your own signing key |
+| **1. Your Ember server + the Android app** (recommended) | Phone app, Ember in any browser at your own address, encrypted sync between them, passkeys on your own domain | Free Cloudflare and GitHub accounts, about 5 minutes |
+| 2. Build everything yourself | Your own web build and APK, your own signing key, optionally Google Drive sync in your own Google project | Node.js, Rust, Android Studio |
 
-## A. Android app (no setup)
+## 1. Your Ember server (about 5 minutes, free)
 
-1. Download `ember-<version>.apk` from the [latest release](https://github.com/piyushgargog/Ember/releases/latest).
-2. Check the file: the release notes list its SHA-256 and its signing certificate. On a computer, `sha256sum ember-<version>.apk` must print the same hash.
-3. Open the APK on the phone and allow the install.
-4. In Ember, choose **Create new vault**. Set a master password and create the passkey.
-5. Save the **Recovery Kit** (Recovery Code + Secret Key). Print it or write it down and keep it at home. Without it, nobody can open your vault if you lose the phone or forget the password, including the developer.
-6. Optional: **Settings → Offline AI** downloads Gemma (about 2.6 GB) once. After that, the assistant works with no internet.
-7. **Settings → Backup → Daily backup on this phone** (on by default) writes an encrypted backup to `Documents/Ember` every day and keeps the last 7.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/piyushgargog/Ember/tree/main/server)
 
-Nothing else is needed. Your data stays on your phone.
+1. Click the button above. Sign in to Cloudflare (create a free account if needed) and connect GitHub when it asks. Cloudflare copies the `server/` folder into a new repository in **your** GitHub account and deploys it to **your** Cloudflare account.
+2. On the setup page, for **EMBER_SETUP_CODE** make up a long phrase (12 or more characters), such as `orange-kite-river-7421`. Write it down. Leave **ANDROID_APPS** as it is.
+3. Click **Deploy** and wait about two minutes. Your address appears at the end, such as `ember.yourname.workers.dev`. Open it in a browser: you should see Ember.
+4. Install the Android app: download `ember-<version>.apk` from the [latest release](https://github.com/piyushgargog/Ember/releases/latest), check its SHA-256 against the release notes, and open it on the phone.
+5. In the app, choose **Create new vault**, set a master password, then type your server address and setup code. Ember creates your passkey on your own domain.
+6. Save the **Recovery Kit** (Secret Key + Recovery Code). Print it or write it down and keep it at home. Without it, nobody can open your vault if you lose the phone or forget the password, including the developer.
+7. On a computer, open your address and choose **I already have a vault → From your Ember server**. Type the setup code, then unlock with your Recovery Code (or password + Secret Key + passkey). Both devices now sync through your server.
 
-The release app is built **standalone**: it never signs in to the developer's Google project (no Drive sync, no Calendar) and never contacts the developer's reminder relay. Nothing about you or your vault reaches the developer. For sync between devices, run your own copy (options B and C).
+Optional: **Settings → Offline AI** downloads Gemma (about 2.6 GB) once, from Hugging Face; the app checks its SHA-256. **Settings → Backup → Daily backup on this phone** (on by default) keeps the last 7 encrypted backups in `Documents/Ember`.
 
-**Passkey domain.** A passkey is tied to a domain name. The release app suggests the developer's domain, which only publishes a small `assetlinks.json` file that tells Android this app may use passkeys there; no vault data ever goes to it. To be fully independent, use your own domain instead: host [`hosting/assetlinks.example.json`](../hosting/assetlinks.example.json) at `https://YOUR-DOMAIN/.well-known/assetlinks.json` with package `app.ember` and the release app's signing certificate (listed in the release notes), then type `YOUR-DOMAIN` in **Passkey domain** while creating the vault. You need a domain only for creating or adding passkeys; daily unlock uses the phone PIN or fingerprint, and the Recovery Code always works without any domain.
+### What your server sees
 
-## B. Your own web Ember
+| It stores | It never gets |
+| --- | --- |
+| Sealed sync files (random names, padded sizes), the times they change, the device names you type, and a hash of each device's token | Your password, Secret Key, passkey, Recovery Code, vault key, or any record in readable form |
 
-### 1. Build it
+Cloudflare runs the server, so Cloudflare can see the same things plus IP addresses, as any host would. Someone who learns your setup code can connect a device and delete or replace sealed files; they still cannot read them, and a replaced file fails its authentication check. Ten wrong setup codes lock pairing for 15 minutes.
+
+### Look after it
+
+- **Lost a device:** remove it under **Settings → Sync → Connected devices**. To disconnect every device at once, change the `EMBER_SETUP_CODE` secret in Cloudflare (**Workers & Pages → ember → Settings → Variables and Secrets**), then connect your devices again with the new code.
+- **Limits:** the free Cloudflare plan allows 100,000 requests a day and 5 GB of storage, far more than one person needs. Ember keeps the server at 900 MB at most.
+- **Updates:** the web app version is pinned in `web.json` in your copy of the repository, with its SHA-256. To update, copy the newer `server/web.json` from this repository into yours; Cloudflare redeploys by itself.
+- **Delete everything:** delete the `ember` Worker in Cloudflare and the repository in GitHub. Your devices keep their own copies.
+- **Your own domain:** in Cloudflare, add a custom domain to the Worker. Passkeys are bound to the address you used when creating the vault, so pick the address before you create the vault, or move the vault with a backup file (below).
+- **Your own APK:** add it to `ANDROID_APPS` in `wrangler.jsonc` as `your.package=AA:BB:…` (your signing certificate's SHA-256), separated from the existing entry by `;`.
+
+## 2. Build everything yourself
+
+### Your own web build
 
 Install [Node.js](https://nodejs.org) (a current release) and [Rust](https://rustup.rs). Then:
 
@@ -48,6 +62,7 @@ Edit `app/.env.production.local`. Every value is optional:
 | `VITE_EMBER_GOOGLE_CLIENT_ID` | Your Web OAuth client ID from step 3, for Drive sync and Calendar. Leave empty for local-only use. You can also paste it later in **Settings → Sync & calendar → Advanced connection settings**. |
 | `VITE_EMBER_PUSH_RELAY` | Your relay's URL, only if you run one (see below). |
 | `VITE_EMBER_ENABLE_SITE_MIGRATION` | Leave empty. |
+| `VITE_EMBER_STANDALONE` | `1` for the public kind of build: sync through an Ember server, no Google sign-in in the Android app. |
 
 Build and check:
 
@@ -56,9 +71,9 @@ npm test
 npm run build
 ```
 
-The site is now in `app/dist`. Every file in it is static. There is no server code.
+The site is now in `app/dist`. Every file in it is static. To serve it from your Ember server instead of the release build, set `EMBER_WEB_DIR` to that folder when you deploy the server (`cd server && EMBER_WEB_DIR=../app/dist npx wrangler deploy`).
 
-### 2. Host it
+### Host the web build elsewhere
 
 Use a host that serves HTTPS and lets you set response headers. The headers stop other sites from framing Ember and keep the browser strict.
 
@@ -79,7 +94,7 @@ Avoid hosts that cannot set headers, such as plain GitHub Pages, for a vault you
 
 Open your address, choose **Create new vault**, and save the Recovery Kit. You need a passkey that supports the PRF extension. A recent Chrome, Edge or Brave with Google Password Manager, or a hardware security key, works.
 
-### 3. Google Drive sync (optional)
+### Google Drive sync instead of a server (optional)
 
 Drive sync keeps encrypted batches in the hidden app folder of your Drive and lets several browsers or phones share one vault.
 
@@ -92,20 +107,20 @@ Drive sync keeps encrypted batches in the hidden app folder of your Drive and le
 
 Google's "Testing" mode limits sign-in to the test users you added and asks you to sign in again every 7 days. Publishing the consent screen removes both limits.
 
-Drive's app folder belongs to one Google Cloud project, so devices sync only when they use the same project. The release APK has no Drive sync; to sync your phone with your web Ember, build your own APK (option C). To move a vault once, use a backup file (below).
+Drive's app folder belongs to one Google Cloud project, so devices sync only when they use the same project. The release APK syncs only through an Ember server; for Drive on the phone, build your own APK (below).
 
 ### Reminder relay (optional)
 
-Ember schedules reminders on the device. A relay only wakes the phone for reminders and changes made on another device while Ember is closed. Two choices:
+Ember schedules reminders on each device, so they ring without any relay. A relay only wakes the phone for reminders and changes made on another device while Ember is closed. Two choices:
 
 - **Google Apps Script relay**: free, runs in your Google account. Follow [`push-relay/README.md`](../push-relay/README.md).
 - **Rust relay**: for your own server. Follow [`rust/README.md`](../rust/README.md#relay-setup).
 
 Then set `VITE_EMBER_PUSH_RELAY` and rebuild. A relay never receives a vault key; reminder packets are sealed with your vault key.
 
-## C. Your own Android build
+### Your own Android build
 
-Needs option B first (your domain and, for sync, your Google project).
+Sync through your Ember server works in your own APK too: add your package and certificate to `ANDROID_APPS` on the server. For Google Drive or background reminders instead, you also need your own Google project, as below.
 
 1. Install Android Studio with the Android SDK and a JDK.
 2. Change `applicationId` in `app/android/app/build.gradle` to your own, such as `com.yourname.ember`.
@@ -134,7 +149,7 @@ Now your phone and your web Ember share one vault through your own Drive.
 
 ## Moving a vault
 
-Passkeys and browser storage belong to one address. To move a vault to a new address, a new phone, or between the release APK and your own web Ember:
+Passkeys and browser storage belong to one address. To move a vault to a new address or a new server:
 
 1. On the old device: **Settings → Backup → Export encrypted backup** saves an encrypted file.
 2. On the new device: **I already have a vault → From backup file**.
@@ -142,7 +157,7 @@ Passkeys and browser storage belong to one address. To move a vault to a new add
 
 ## Keep it private
 
-- Never commit `.env.production.local`, `google-services.json`, signing keys, `keystore.properties`, OAuth client secrets, relay pairing codes or Recovery Kits. The repository's `.gitignore` already skips the usual ones.
+- Never commit your setup code, `.dev.vars`, `.env.production.local`, `google-services.json`, signing keys, `keystore.properties`, OAuth client secrets, relay pairing codes or Recovery Kits. The repository's `.gitignore` already skips the usual ones.
 - Keep the Recovery Kit on paper, at home. Keep at least one recent backup off the phone.
-- Ember sends nothing to the developer. The only network calls are the ones you set up: your host, your Google Drive or Calendar, your relay, and the one-time Gemma download from Hugging Face (the app checks its SHA-256 before use).
+- Ember sends nothing to the developer. The only network calls are the ones you set up: your Ember server, your Google Drive or Calendar if you built that in, your relay, and the one-time Gemma download from Hugging Face (the app checks its SHA-256 before use). When Cloudflare deploys your server, it downloads the web app from this project's GitHub release and checks its SHA-256 from `web.json`.
 - Read [SECURITY.md](../SECURITY.md) for what Ember protects against and what it cannot.

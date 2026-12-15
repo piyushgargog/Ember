@@ -4,7 +4,7 @@ import {
   ready, createVault, unlockWithFactors, unlockWithRecovery, rewrap, formatSecretKey, parseSecretKey,
   formatRecovery, rand, b64, unb64, seal, open, pinKey, type VaultHeader, type Box,
 } from '../crypto/core'
-import { createPasskey, assertAny, DEFAULT_PASSKEY_RP_ID } from '../crypto/passkey'
+import { createPasskey, assertAny, getRpId } from '../crypto/passkey'
 import { useVault } from '../store/vault'
 import { browserUnlockAvailable, enrollBrowserUnlock, openBrowserUnlock, removeBrowserUnlock } from './browserUnlock'
 
@@ -223,7 +223,8 @@ export async function addSitePasskeyFromRecovery(code: string, secretKeyInput: s
   let opened = false
   try {
     dk = unlockWithRecovery(header, code)
-    const rpId = Capacitor.isNativePlatform() ? DEFAULT_PASSKEY_RP_ID : undefined
+    // The phone uses the passkey domain saved with this vault (your Ember server), else the build default.
+    const rpId = Capacitor.isNativePlatform() ? (await getRpId()) || undefined : undefined
     const label = rpId ? 'Phone' : 'This site'
     const passkey = await createPasskey(label, false, rpId)
     prf = passkey.prf

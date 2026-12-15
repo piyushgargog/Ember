@@ -47,3 +47,9 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - run: npm test
       - run: npm run build
+      - name: Test the Ember server (Cloudflare Worker) against this build
+        if: runner.os == 'Linux'
+        working-directory: server
+        run: |
+          npm ci
+          npm test

@@ -15,7 +15,8 @@ import { clearDriveAccess, getClientId, signedIn } from '../sync/google'
 import { backgroundDriveAvailable, beginBackgroundDrive, disconnectBackgroundDrive, hasBackgroundDrive } from '../sync/driveOAuth'
 import { getMeta, setMeta } from '../db/db'
 import { Gemma, MODELS, isNative, type ModelStatus } from '../ai/engine'
-import { STANDALONE_MESSAGE, standaloneApp } from '../lib/build'
+import { standaloneApp } from '../lib/build'
+import { ServerSyncCard } from '../components/ServerConnect'
 import { WEB_MODELS, useWebDownload, webDelete, webDownload, webExport, webImport, webStatus, type WebModelStatus } from '../ai/webllm'
 import { Biometric } from './Unlock'
 import { useVault } from '../store/vault'
@@ -76,7 +77,8 @@ export default function Settings() {
       </Card>
     </Section>
 
-    {standaloneApp() ? <Section title="Sync & calendar"><Card><p className="text-sm text-neutral-400">{STANDALONE_MESSAGE}</p></Card></Section> : <Section title="Sync & calendar">
+    {standaloneApp() ? <Section title="Sync"><ServerSyncCard deviceName="Phone" /></Section> : <Section title="Sync & calendar">
+      <ServerSyncCard deviceName={isNative() ? 'Phone' : 'Web'} />
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div><h3 className="font-medium">Google Drive</h3><p className="mt-1 text-sm text-neutral-400">Encrypted vault sync{settings.googleEmail ? ` · ${settings.googleEmail}` : ''}</p></div>

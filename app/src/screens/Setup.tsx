@@ -1,5 +1,5 @@
 import { saveOrShare } from '../lib/files'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Flame, KeyRound, Fingerprint, FileDown, Upload, Cloud } from 'lucide-react'
 import { Btn, Input, Label, Card, toast, toastErr, cx } from '../components/ui'
 import { setupVault, setPin, importHeader } from '../lib/session'
@@ -10,8 +10,11 @@ import { fetchHeaderFromDrive } from '../sync/drive'
 import { getClientId } from '../sync/google'
 import { setMeta } from '../db/db'
 import { Capacitor } from '@capacitor/core'
+import { standaloneApp } from '../lib/build'
+import { ServerConnectForm, useSameOriginServer } from '../components/ServerConnect'
+import { serverHost, serverLink, type ServerLink } from '../sync/server'
 
-type Step = 'welcome' | 'password' | 'passkey' | 'kit' | 'pin' | 'restore'
+type Step = 'welcome' | 'password' | 'server' | 'passkey' | 'kit' | 'pin' | 'restore'
 
 export function strength(pw: string) {
   let s = 0
@@ -31,6 +34,13 @@ export default function Setup() {
   const [busy, setBusy] = useState(false)
   const [rpId, setRpId] = useState(DEFAULT_PASSKEY_RP_ID)
   const st = strength(pw)
+  // The public app keeps its passkey and sync on your own Ember server; so does the web app it serves.
+  const sameOrigin = useSameOriginServer()
+  const useServer = standaloneApp() || !!sameOrigin
+  const connected = async (link: ServerLink) => {
+    if (Capacitor.isNativePlatform()) { const host = serverHost(link.url); await setMeta('rpId', host); setRpId(host) }
+    setStep('passkey')
+  }
 
   const createVault = async () => {
     setBusy(true)
@@ -65,16 +75,24 @@ export default function Setup() {
       <div className="mt-2 flex gap-1">{[0, 1, 2, 3, 4].map((i) => <div key={i} className={cx('h-1.5 flex-1 rounded', i < st ? (st >= 4 ? 'bg-orange-400' : st >= 3 ? 'bg-amber-400' : 'bg-red-400') : 'bg-neutral-800')} />)}</div>
       <Label>Confirm</Label><Input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
       <Label>Device name</Label><Input value={label} onChange={(e) => setLabel(e.target.value)} />
-      <Btn className="mt-6" disabled={pw.length < 12 || pw !== pw2 || st < 3} onClick={() => setStep('passkey')}>Next</Btn>
+      <Btn className="mt-6" disabled={pw.length < 12 || pw !== pw2 || st < 3} onClick={() => setStep(useServer ? 'server' : 'passkey')}>Next</Btn>
       {pw && pw2 && pw !== pw2 && <p className="mt-2 text-sm text-red-400">Passwords don’t match</p>}
       {pw && pw.length < 12 && <p className="mt-2 text-sm text-neutral-500">{12 - pw.length} more characters needed</p>}
       {pw.length >= 12 && st < 3 && <p className="mt-2 text-sm text-amber-400">Too easy to guess — make it longer or mix in words and numbers</p>}
     </>}
 
+    {step === 'server' && <>
+      <h2 className="text-lg font-semibold">Connect your Ember server</h2>
+      <p className="mb-2 text-sm text-neutral-400">Your passkey and encrypted sync live on a server only you own, in your free Cloudflare account. The server never sees your password, Secret Key or data.</p>
+      <ServerConnectForm fixedUrl={sameOrigin} deviceName={label} onConnected={connected} action="Connect and continue" />
+      {sameOrigin && <Btn variant="ghost" className="mt-2" onClick={() => setStep('passkey')}>Skip: keep this vault only in this browser</Btn>}
+    </>}
+
     {step === 'passkey' && <>
       <h2 className="text-lg font-semibold">Create your passkey</h2>
       <p className="mb-6 text-sm text-neutral-400">Use your device’s passkey prompt. Choose a passkey provider that supports PRF, such as Google Password Manager.</p>
-      {Capacitor.isNativePlatform() && <><Label hint="where assetlinks.json is hosted">Passkey domain</Label><Input value={rpId} onChange={(e) => setRpId(e.target.value.trim())} placeholder="yourname.github.io" className="mb-4" /></>}
+      {Capacitor.isNativePlatform() && standaloneApp() && <p className="mb-4 text-sm text-neutral-400">Passkey domain: <b className="text-neutral-200">{rpId}</b></p>}
+      {Capacitor.isNativePlatform() && !standaloneApp() && <><Label hint="where assetlinks.json is hosted">Passkey domain</Label><Input value={rpId} onChange={(e) => setRpId(e.target.value.trim())} placeholder="yourname.github.io" className="mb-4" /></>}
       <Btn disabled={busy || (Capacitor.isNativePlatform() && !rpId)} onClick={async () => { if (Capacitor.isNativePlatform()) await setMeta('rpId', rpId); await createVault() }}><Fingerprint size={16} className="mr-2 inline" />{busy ? 'Creating vault… (strong encryption, ~2s)' : 'Create passkey & vault'}</Btn>
     </>}
 
@@ -106,6 +124,18 @@ export default function Setup() {
 function Restore({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false)
   const [cid, setCid] = useState('')
+  const sameOrigin = useSameOriginServer()
+  // The public app needs your server for the passkey, even when the vault comes from a backup file.
+  const [linked, setLinked] = useState<boolean>()
+  useEffect(() => { serverLink().then((l) => setLinked(!!l)) }, [])
+  const fileNeedsServer = standaloneApp() && !linked
+  const fromServer = async (link: ServerLink) => {
+    setLinked(true)
+    if (Capacitor.isNativePlatform()) await setMeta('rpId', serverHost(link.url))
+    await importHeader(await fetchHeaderFromDrive()); toast('Vault found. Unlock and your data will sync.')
+    await setMeta('syncAfterUnlock', true)
+    await useVault.getState().init()
+  }
   const fromFile = async (f: File) => {
     setBusy(true)
     try { await stageBackupForRestore(f); toast('Backup loaded. Unlock to restore it.'); await useVault.getState().init() } catch (e) { toastErr(e) } finally { setBusy(false) }
@@ -121,15 +151,18 @@ function Restore({ onBack }: { onBack: () => void }) {
   }
   return <>
     <h2 className="text-lg font-semibold">Restore</h2>
-    <Card className="mt-3"><div className="mb-2 flex items-center gap-2 font-medium"><Cloud size={16} />From Google Drive</div>
+    {(standaloneApp() || sameOrigin) && <Card className="mt-3"><div className="mb-2 flex items-center gap-2 font-medium"><Cloud size={16} />From your Ember server</div>
+      <ServerConnectForm fixedUrl={sameOrigin} deviceName={Capacitor.isNativePlatform() ? 'Phone' : 'Web'} onConnected={fromServer} action="Connect & fetch vault" /></Card>}
+    {!standaloneApp() && <Card className="mt-3"><div className="mb-2 flex items-center gap-2 font-medium"><Cloud size={16} />From Google Drive</div>
       <p className="mb-2 text-sm text-neutral-400">Sign in with the Google account that holds your Ember backup.</p>
       {!Capacitor.isNativePlatform() && <details className="mb-2 text-sm text-neutral-400">
         <summary>Custom OAuth client</summary>
         <Input placeholder="Google OAuth Client ID (optional)" value={cid} onChange={(e) => setCid(e.target.value)} className="mt-2" />
       </details>}
-      <Btn disabled={busy} onClick={fromDrive}>Sign in & fetch vault</Btn></Card>
+      <Btn disabled={busy} onClick={fromDrive}>Sign in & fetch vault</Btn></Card>}
     <Card className="mt-3"><div className="mb-2 flex items-center gap-2 font-medium"><Upload size={16} />From backup file</div>
-      <input type="file" accept="application/json" disabled={busy} onChange={(e) => e.target.files?.[0] && fromFile(e.target.files[0])} className="text-sm" /></Card>
+      {fileNeedsServer && <p className="mb-2 text-sm text-neutral-400">Connect your Ember server above first: your passkey lives on its address.</p>}
+      <input type="file" accept="application/json" disabled={busy || fileNeedsServer} onChange={(e) => e.target.files?.[0] && fromFile(e.target.files[0])} className="text-sm" /></Card>
     <p className="mt-3 flex items-start gap-2 text-sm text-neutral-500"><KeyRound size={16} className="mt-0.5 shrink-0" />Then unlock with password + Secret Key + passkey. If this device has no passkey, use your Recovery Code.</p>
     <Btn variant="ghost" className="mt-4" onClick={onBack}>Back</Btn>
   </>

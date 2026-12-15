@@ -1,0 +1,2 @@
+# Choose a long phrase (at least 12 characters). Ember asks for it once on each new device.
+EMBER_SETUP_CODE=

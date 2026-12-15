@@ -14,6 +14,7 @@ import { dataKey, useVault } from '../store/vault'
 import { androidDriveOutbox, cachedBackgroundDriveFile, enableBackgroundDrive, getToken, gfetch, signedInEmail } from './google'
 import { headerIsNewer, keepConflictCopies, mergeHeader, mergeRows, reloadIfUnlocked } from './backup'
 import type { PushBinding } from './pushCrypto'
+import { serverFiles, serverLink } from './server'
 
 const API = 'https://www.googleapis.com/drive/v3/files'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files'
@@ -37,7 +38,18 @@ type AndroidBatch = {
 }
 
 type DriveFile = { id: string; name: string; modifiedTime: string; headRevisionId?: string }
+// The same sync runs against Google Drive's app folder or against your own Ember server (sync/server.ts).
+const onServer = async () => !!(await serverLink())
+/** Who the pending uploads belong to: the Google account, or the Ember server address. */
+async function account() { const link = await serverLink(); return link ? link.url : signedInEmail() }
+async function connect(interactive = true) { if (!await onServer()) await getToken(interactive) }
+async function newId() {
+  if (await onServer()) return serverFiles.newId()
+  const { ids } = await (await gfetch(`${API}/generateIds?count=1&space=appDataFolder`, {}, false)).json() as { ids?: string[] }
+  return ids?.[0]
+}
 async function list(): Promise<DriveFile[]> {
+  if (await onServer()) return serverFiles.list()
   const out: DriveFile[] = []
   let page = ''
   do {
@@ -46,9 +58,10 @@ async function list(): Promise<DriveFile[]> {
   } while (page)
   return out
 }
-async function download(id: string) { return (await gfetch(`${API}/${id}?alt=media`, {}, false)).text() }
-async function remove(id: string) { await gfetch(`${API}/${id}`, { method: 'DELETE' }, false).catch(() => null) }
+async function download(id: string) { if (await onServer()) return serverFiles.download(id); return (await gfetch(`${API}/${id}?alt=media`, {}, false)).text() }
+async function remove(id: string) { if (await onServer()) return serverFiles.remove(id); await gfetch(`${API}/${id}`, { method: 'DELETE' }, false).catch(() => null) }
 async function upload(name: string, body: string, existingId?: string, createId?: string): Promise<string> {
+  if (await onServer()) return serverFiles.upload(name, body, existingId, createId)
   if (existingId) {
     await gfetch(`${UPLOAD}/${existingId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body }, false)
     return existingId
@@ -77,7 +90,7 @@ function coverAndroidBatch(mine: Mine, batch: AndroidBatch) {
 
 /** Seal pending changes while the vault is open. The OS can deliver them after lock. */
 export async function stageAndroidDriveChanges() {
-  if (!Capacitor.isNativePlatform()) return
+  if (!Capacitor.isNativePlatform() || await onServer()) return
   const stage = async () => {
     const state = useVault.getState()
     const account = state.settings.googleEmail
@@ -124,7 +137,7 @@ export async function stageAndroidDriveChanges() {
 }
 
 async function finishAndroidUploads(mine: Mine, account: string | undefined, vault: string, remoteFiles: Set<string>) {
-  if (!Capacitor.isNativePlatform() || !account) return { pushed: 0, pending: false }
+  if (!Capacitor.isNativePlatform() || !account || await onServer()) return { pushed: 0, pending: false }
   const outbox = await loadAndroidOutbox()
   const remaining: AndroidBatch[] = []
   const received: { name: string; id: string; count: number }[] = []
@@ -155,7 +168,7 @@ async function finishAndroidUploads(mine: Mine, account: string | undefined, vau
 }
 
 async function finishBatch(batch: PendingBatch, publishing = false) {
-  if (batch.account !== signedInEmail()) throw new Error('Reconnect the Google account for your pending changes.')
+  if (batch.account !== await account()) throw new Error(await onServer() ? 'These pending changes belong to another sync place. Connect it again.' : 'Reconnect the Google account for your pending changes.')
   let verified = false
   try {
     if (await upload(batch.name, batch.ciphertext, undefined, batch.id) !== batch.id) throw new Error('Drive returned an unexpected file ID.')
@@ -181,7 +194,7 @@ async function pushFile() {
 }
 
 export async function readReminderPushBinding(): Promise<PushBinding | undefined> {
-  await getToken(false)
+  await connect(false)
   const { current } = await pushFile()
   if (!current) return
   const payload = await download(current.id)
@@ -189,13 +202,13 @@ export async function readReminderPushBinding(): Promise<PushBinding | undefined
 }
 
 export async function writeReminderPushBinding(binding?: PushBinding) {
-  await getToken()
+  await connect()
   const { current, name, files } = await pushFile()
   const local = await getMeta<VaultHeader>('header')
   const remote = await readHeader(files)
   if (!local || !remote || remote.header.recovery.c !== local.recovery.c) throw new Error('Sync the current vault to Drive before pairing background reminders.')
   if (!binding) {
-    if (current) await gfetch(`${API}/${current.id}`, { method: 'DELETE' }, false)
+    if (current) await remove(current.id)
     return
   }
   await upload(name, JSON.stringify(sealJSON(dataKey(), binding, PUSH_AD)), current?.id)
@@ -270,7 +283,7 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
   dataKey()
   const localHeader = await getMeta<VaultHeader>('header')
   if (!localHeader) throw new Error('Open your Ember vault before syncing.')
-  await getToken(interactive)
+  await connect(interactive)
   const me = await deviceId()
   let mine = await loadMine()
   const seen = (await getMeta<Record<string, string>>('driveSeen')) ?? {}
@@ -290,14 +303,14 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
     files = await list()
   }
   const alive = new Set(files.map((f) => f.id))
-  const android = replacing ? { pushed: 0, pending: false } : await finishAndroidUploads(mine, signedInEmail(), localHeader.recovery.c, alive)
+  const android = replacing ? { pushed: 0, pending: false } : await finishAndroidUploads(mine, await account(), localHeader.recovery.c, alive)
   const own = new Set([mine.snapId, ...mine.batchIds].filter(Boolean) as string[])
 
   // ---- pull: download unseen files from other devices; snapshots first, then batches in order
   const incoming: { f: DriveFile; p: Payload }[] = []
   for (const f of files) {
     if (!/^[a-f0-9]{32}\.bin$/.test(f.name) || own.has(f.id) || seen[f.id] === f.modifiedTime || unreadable[f.id] === f.modifiedTime) continue
-    const cached = await cachedBackgroundDriveFile(f.id, f.modifiedTime).catch(() => undefined)
+    const cached = await onServer() ? undefined : await cachedBackgroundDriveFile(f.id, f.modifiedTime).catch(() => undefined)
     const body = cached ?? await download(f.id)
     const key = dataKey()
     try {
@@ -349,11 +362,10 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
 
   const pushNow = !android.pending && (needSnapshot || dirty.length > 0 || newFiles.length > 0)
   if (pushNow) {
-    const account = signedInEmail()
-    if (!account) throw new Error('Reconnect Google before uploading changes.')
-    const { ids } = await (await gfetch(`${API}/generateIds?count=1&space=appDataFolder`, {}, false)).json() as { ids?: string[] }
-    const id = ids?.[0]
-    if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Drive could not reserve a file for sync.')
+    const owner = await account()
+    if (!owner) throw new Error('Reconnect Google before uploading changes.')
+    const id = await newId()
+    if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Could not reserve a file for sync.')
     mine.seq++
     const rows = needSnapshot ? allRows : dirty
     const ciphertext = seal({ kind: needSnapshot ? 'snapshot' : 'batch', device: me, seq: mine.seq, at: now, rows,
@@ -364,7 +376,7 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
     } else mine.batchIds.push(id)
     for (const row of rows) mine.pushed[row.id] = row.vv?.[me] ?? 0
     mine.filesPushedAt = now
-    const batch = { id, name: randomName(), ciphertext, account, vault: header.recovery.c, mine, count: rows.length }
+    const batch = { id, name: randomName(), ciphertext, account: owner, vault: header.recovery.c, mine, count: rows.length }
     await setMeta(PENDING_BATCH, batch)
     await finishBatch(batch, replacing)
   }
@@ -392,9 +404,11 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
   })
   if (!replacing) for (const id of compact) await remove(id)
   await delMeta('syncAfterUnlock')
-  void enableBackgroundDrive().catch(() => null)
+  const server = await onServer()
+  if (!server) void enableBackgroundDrive().catch(() => null)
   if (useVault.getState().status === 'unlocked') {
-    await useVault.getState().updateSettings({ lastDriveSync: now, googleEmail: signedInEmail() ?? useVault.getState().settings.googleEmail })
+    const googleEmail = server ? useVault.getState().settings.googleEmail : signedInEmail() ?? useVault.getState().settings.googleEmail
+    await useVault.getState().updateSettings({ lastDriveSync: now, googleEmail })
   }
   if (pulled) {
     const { rescheduleNative } = await import('../lib/reminders')
@@ -407,8 +421,8 @@ async function performSync({ interactive = true, publishPhoneVault = false }: { 
 
 /** New device: fetch the vault header so the user can unlock (password + Secret Key + passkey, or recovery code). */
 export async function fetchHeaderFromDrive() {
-  await getToken()
+  await connect()
   const h = await readHeader(await list())
-  if (!h) throw new Error('No Ember vault found in this Google account')
+  if (!h) throw new Error(await onServer() ? 'No Ember vault on this server yet. Create one, or restore from a backup file.' : 'No Ember vault found in this Google account')
   return h.header
 }

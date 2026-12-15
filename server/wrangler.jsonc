@@ -1,0 +1,18 @@
+{
+  // Your own Ember server: the web app, your passkey domain and encrypted sync, all in your Cloudflare account.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ember",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "build": { "command": "node scripts/fetch-web.mjs" },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "VaultStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VaultStore"] }],
+  "observability": { "enabled": false },
+  "vars": {
+    // Android apps allowed to make passkeys for this domain: package=SHA-256 signing certificate, separated by ;
+    // The default is the Ember app from GitHub Releases. Add your own APK here if you build one.
+    "ANDROID_APPS": "app.ember=7C:38:37:68:48:BC:8F:04:2B:8F:E5:8D:0B:52:94:58:62:D8:BC:B8:6E:29:A9:F8:13:7D:5B:54:FB:FB:7D:F1"
+  }
+}

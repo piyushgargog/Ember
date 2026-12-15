@@ -2,7 +2,11 @@
 
 Ember is a private life organizer for Android and the web. Tell it things in Hinglish or English, typed or spoken: tasks, reminders, bills, spending, money you lent, notes, birthdays, document expiry dates, medicines and where you kept something. Everything is encrypted on your device before it is stored or synced, and the AI runs offline on your phone.
 
-**Get the Android app:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Run your own copy:** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Security:** [SECURITY.md](SECURITY.md)
+**Get the Android app:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Your own server (5 min, free):** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Security:** [SECURITY.md](SECURITY.md)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/piyushgargog/Ember/tree/main/server)
+
+Every person runs Ember on their own: the app on the phone, plus a small server in their own free Cloudflare account for the web app, passkeys and encrypted sync. Nothing goes through the developer.
 
 ## What it does
 
@@ -45,7 +49,7 @@ Gemma sees only the records Ember picks for the request, never Secure Space or s
 
 - Records are encrypted with XChaCha20-Poly1305 using a key only your devices hold. Opening the vault on a new device needs your master password, Secret Key and passkey, or the Recovery Code.
 - **Backups**: Android writes an encrypted backup to `Documents/Ember` every day and keeps 7. **Settings → Backup** exports a file anytime. Today reminds you when no backup has left the device for 30 days.
-- **Sync** (optional, in your own copy of Ember) goes through your own Google Drive's hidden app folder, as padded encrypted batches. The release APK is standalone: no sync and no connection to the developer at all.
+- **Sync** goes through **your own Ember server** (one click, in your own Cloudflare account) as padded, sealed batches with random names. The server never gets a key. Builds you make yourself can use your own Google Drive's hidden app folder instead.
 - **AI**: Gemma 4 runs on the phone (E2B, about 2.6 GB; E4B is optional and smarter but slower) or in the browser with WebGPU. No record goes to a cloud AI.
 - Nothing is sent to the developer. There are no analytics.
 
@@ -78,6 +82,7 @@ Hosting your own web copy, Google Drive sync, your own APK and the reminder rela
 | `app/src/lib/` | Parsing, reminders, money, backups |
 | `rust/vault/` | Encryption, vault format, backups, Drive batches (compiled to WebAssembly) |
 | `rust/relay/`, `push-relay/` | Optional reminder relays |
+| `server/` | Your own Ember server: Cloudflare Worker for the web app, passkey domain (`assetlinks.json`) and encrypted sync |
 | `hosting/` | Header and hosting templates for your own web copy |
 | `docs/` | Self-hosting guide |
 

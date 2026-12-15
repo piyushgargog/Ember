@@ -1,0 +1,28 @@
+{
+  "name": "ember-server",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Your own Ember server on Cloudflare: web app, passkey domain and end-to-end encrypted sync.",
+  "scripts": {
+    "build": "node scripts/fetch-web.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.50.0"
+  },
+  "cloudflare": {
+    "label": "Ember",
+    "products": ["Workers", "Durable Objects"],
+    "categories": ["storage"],
+    "bindings": {
+      "EMBER_SETUP_CODE": {
+        "description": "Make up a long phrase (12+ characters), for example `orange-kite-river-7421`. You type it once on each new device to connect it to this server. It cannot open your vault: your data stays encrypted with your password, Secret Key and passkey."
+      },
+      "ANDROID_APPS": {
+        "description": "Leave as is to use the Ember app from GitHub Releases."
+      }
+    }
+  }
+}

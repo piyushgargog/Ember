@@ -9,6 +9,7 @@ import { createDriveChangePoller } from './driveChanges'
 import { signedIn } from './google'
 import { DriveReconnectError, hasBackgroundDrive } from './driveOAuth'
 import { pushBrowserReminder, startDriveSignals } from './reminderPush'
+import { serverLink } from './server'
 
 /** Starts every sync trigger and returns a function that stops them. */
 export function startDriveSync() {
@@ -19,14 +20,15 @@ export function startDriveSync() {
     if (!navigator.onLine || useVault.getState().status !== 'unlocked') return
     const restoring = await getMeta<boolean>('syncAfterUnlock')
     const connected = !!useVault.getState().settings.googleEmail || restoring
-    if (!signedIn() && !(Capacitor.isNativePlatform() && connected) && !await hasBackgroundDrive()) {
+    const server = !!(await serverLink())
+    if (!server && !signedIn() && !(Capacitor.isNativePlatform() && connected) && !await hasBackgroundDrive()) {
       if (restoring && !warned) { warned = true; toast('Open Settings → Sync Drive to finish restoring your vault.', true) }
       return
     }
     try {
       const result = await syncDrive({ interactive: false, afterCurrent })
       warned = false
-      if (announceUpload && result.pushed > 0) toast('Encrypted changes uploaded to Drive')
+      if (announceUpload && result.pushed > 0) toast(server ? 'Encrypted changes synced' : 'Encrypted changes uploaded to Drive')
       return true
     } catch (error) {
       if (!warned && (restoring || error instanceof DriveVaultMismatchError || error instanceof DriveReconnectError)) {
@@ -37,8 +39,8 @@ export function startDriveSync() {
   }
   const unsubscribe = onRecordSaved((record) => {
     if (!Capacitor.isNativePlatform() && useVault.getState().settings.googleEmail && !signedIn()) {
-      if (!reconnectWarned) void hasBackgroundDrive().then((connected) => {
-        if (!connected) toast('Saved here. Open Settings → Sync Drive to reconnect Google.', true)
+      if (!reconnectWarned) void Promise.all([hasBackgroundDrive(), serverLink()]).then(([connected, server]) => {
+        if (!connected && !server) toast('Saved here. Open Settings → Sync Drive to reconnect Google.', true)
       }).catch(() => null)
       reconnectWarned = true
     } else reconnectWarned = false
@@ -60,7 +62,7 @@ export function startDriveSync() {
   const stopDriveSignals = startDriveSignals(() => sync(true))
   const changeTimer = Capacitor.isNativePlatform() ? undefined : setInterval(() => {
     if (document.visibilityState === 'visible' && navigator.onLine && useVault.getState().status === 'unlocked') {
-      void pollDriveChanges()
+      void serverLink().then((server) => { if (!server) void pollDriveChanges() })
     }
   }, 5_000)
   const syncOnAvailability = () => { void sync() }
