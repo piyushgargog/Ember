@@ -15,6 +15,8 @@ vi.mock('../store/vault', () => ({ dataKey: () => testState.key }))
 vi.mock('./drive', () => ({ readReminderPushBinding: testState.readBinding, writeReminderPushBinding: vi.fn() }))
 vi.mock('./google', () => ({ signedIn: () => true }))
 vi.mock('./driveOAuth', () => ({ hasBackgroundDrive: () => false }))
+vi.mock('./server', () => ({ serverLink: async () => undefined }))
+vi.mock('./serverNative', () => ({ NativeServer: {}, enableServerBackground: vi.fn() }))
 vi.mock('./relayEndpoint', () => ({
   defaultRelay: testState.relay,
   isAppsScriptRelay: () => false,
