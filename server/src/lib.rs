@@ -852,8 +852,10 @@ impl VaultStore {
             return fail(400, "Send the login as JSON.");
         };
         let now = now();
-        self.sql()
-            .exec("DELETE FROM failures WHERE at < ?", vec![(now - FAILURE_WINDOW).into()])?;
+        self.sql().exec(
+            "DELETE FROM failures WHERE at < ?",
+            vec![(now - FAILURE_WINDOW).into()],
+        )?;
         if self.count("SELECT COUNT(*) AS n FROM failures", vec![])? >= MAX_FAILURES {
             return respond(
                 &json!({ "error": "Too many failed sign-ins. Try again in 15 minutes." }),
@@ -866,9 +868,13 @@ impl VaultStore {
                 .exec("INSERT INTO failures (at) VALUES (?)", vec![now.into()])?;
             fail(401, "Sign-in refused.")
         };
-        let id = body.get("device").and_then(Value::as_str).unwrap_or_default();
+        let id = body
+            .get("device")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let t = body.get("t").and_then(Value::as_i64).unwrap_or(0);
-        let Ok(sig) = STANDARD.decode(body.get("sig").and_then(Value::as_str).unwrap_or_default()) else {
+        let Ok(sig) = STANDARD.decode(body.get("sig").and_then(Value::as_str).unwrap_or_default())
+        else {
             return refuse(self);
         };
         if (now - t).abs() > 120_000 || sig.len() != ember_vault::pq::SIGNATURE_LEN {
@@ -882,10 +888,17 @@ impl VaultStore {
         }
         let rows: Vec<Row> = self
             .sql()
-            .exec("SELECT code_hash, pq_pk, pq_active FROM devices WHERE id = ?", vec![id.into()])?
+            .exec(
+                "SELECT code_hash, pq_pk, pq_active FROM devices WHERE id = ?",
+                vec![id.into()],
+            )?
             .to_array()?;
         let setup = env_text(&self.env, "EMBER_SETUP_CODE");
-        let Some(row) = rows.into_iter().next().filter(|r| setup.len() >= 12 && same_text(&r.code_hash, &code_hash(&setup))) else {
+        let Some(row) = rows
+            .into_iter()
+            .next()
+            .filter(|r| setup.len() >= 12 && same_text(&r.code_hash, &code_hash(&setup)))
+        else {
             return refuse(self);
         };
         let Some(pk) = row.pq_pk.as_deref().and_then(|p| STANDARD.decode(p).ok()) else {
@@ -896,9 +909,14 @@ impl VaultStore {
             return refuse(self);
         }
         // Each signature works once.
-        self.sql().exec("DELETE FROM used_sigs WHERE expires < ?", vec![now.into()])?;
+        self.sql()
+            .exec("DELETE FROM used_sigs WHERE expires < ?", vec![now.into()])?;
         let sig_hash = sha256_hex(&STANDARD.encode(&sig));
-        if self.count("SELECT COUNT(*) AS n FROM used_sigs WHERE hash = ?", vec![sig_hash.as_str().into()])? > 0 {
+        if self.count(
+            "SELECT COUNT(*) AS n FROM used_sigs WHERE hash = ?",
+            vec![sig_hash.as_str().into()],
+        )? > 0
+        {
             return refuse(self);
         }
         self.sql().exec(
@@ -912,7 +930,8 @@ impl VaultStore {
                 vec![format!("retired:{id}").into(), id.into()],
             )?;
         }
-        self.sql().exec("DELETE FROM sessions WHERE expires < ?", vec![now.into()])?;
+        self.sql()
+            .exec("DELETE FROM sessions WHERE expires < ?", vec![now.into()])?;
         let token = random_token();
         let expires = now + 3_600_000;
         self.sql().exec(
@@ -950,11 +969,16 @@ impl VaultStore {
         }
         let rows: Vec<Row> = self
             .sql()
-            .exec("SELECT id, name, inbox_pk, inbox_tag FROM devices WHERE inbox_pk IS NOT NULL", None)?
+            .exec(
+                "SELECT id, name, inbox_pk, inbox_tag FROM devices WHERE inbox_pk IS NOT NULL",
+                None,
+            )?
             .to_array()?;
         let keys: Vec<Value> = rows
             .iter()
-            .map(|r| json!({ "device": r.id, "name": r.name, "pk": r.inbox_pk, "tag": r.inbox_tag }))
+            .map(
+                |r| json!({ "device": r.id, "name": r.name, "pk": r.inbox_pk, "tag": r.inbox_tag }),
+            )
             .collect();
         respond(&json!({ "keys": keys }), 200, &[])
     }
@@ -966,13 +990,26 @@ impl VaultStore {
         };
         let to = body.get("to").and_then(Value::as_str).unwrap_or_default();
         let wire = body.get("w").and_then(Value::as_str).unwrap_or_default();
-        if wire.len() > 24 * 1024 || STANDARD.decode(wire).map(|b| b.len() < 1 + 1120 + 24 + 16).unwrap_or(true) {
+        if wire.len() > 24 * 1024
+            || STANDARD
+                .decode(wire)
+                .map(|b| b.len() < 1 + 1120 + 24 + 16)
+                .unwrap_or(true)
+        {
             return fail(400, "Invalid drop.");
         }
-        if self.count("SELECT COUNT(*) AS n FROM devices WHERE id = ? AND inbox_pk IS NOT NULL", vec![to.into()])? == 0 {
+        if self.count(
+            "SELECT COUNT(*) AS n FROM devices WHERE id = ? AND inbox_pk IS NOT NULL",
+            vec![to.into()],
+        )? == 0
+        {
             return fail(404, "That device has no locked inbox.");
         }
-        if self.count("SELECT COUNT(*) AS n FROM drops WHERE device = ?", vec![to.into()])? >= 100 {
+        if self.count(
+            "SELECT COUNT(*) AS n FROM drops WHERE device = ?",
+            vec![to.into()],
+        )? >= 100
+        {
             return fail(429, "That device's inbox is full until it is unlocked.");
         }
         let id = random_token();
@@ -992,9 +1029,15 @@ impl VaultStore {
         }
         let rows: Vec<Row> = self
             .sql()
-            .exec("SELECT id, data, at FROM drops WHERE device = ? ORDER BY at", vec![device.id.as_str().into()])?
+            .exec(
+                "SELECT id, data, at FROM drops WHERE device = ? ORDER BY at",
+                vec![device.id.as_str().into()],
+            )?
             .to_array()?;
-        let drops: Vec<Value> = rows.iter().map(|r| json!({ "id": r.id, "w": r.data, "at": r.at as i64 })).collect();
+        let drops: Vec<Value> = rows
+            .iter()
+            .map(|r| json!({ "id": r.id, "w": r.data, "at": r.at as i64 }))
+            .collect();
         respond(&json!({ "drops": drops }), 200, &[])
     }
 
