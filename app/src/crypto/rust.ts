@@ -4,6 +4,7 @@ import init, {
   passkey_kek, pin_kek, recovery_kek, compare_sync_versions, merge_sync_versions,
   plan_android_alarms, reminder_id, parse_model_reply,
   open_drive_batch, seal_drive_batch, parse_google_services, reminder_push_key, seal_reminder_push,
+  pq_inbox_public, pq_inbox_seal, pq_inbox_open, pq_sign_public, pq_sign, pq_verify,
 } from '../generated/ember_vault.js'
 
 const encoder = new TextEncoder()
@@ -97,3 +98,19 @@ export const sealReminderPush = (key: Uint8Array, packet: unknown) =>
   JSON.parse(seal_reminder_push(key, utf8(JSON.stringify(packet)))) as { nonce: string; ciphertext: string }
 export const parseGoogleServicesFile = (text: string, packageName: string) =>
   JSON.parse(parse_google_services(text, packageName)) as { appId: string; apiKey: string; projectId: string; senderId: string }
+
+// Post-quantum hybrid (rust/vault/src/pq.rs): X-Wing (X25519 + ML-KEM-768) sealing, ML-DSA-65 + Ed25519 signatures.
+// Seeds are copied into Rust and wiped there; callers wipe their own copy when done.
+export const pqInboxPublic = (seed: Uint8Array) => pq_inbox_public(seed.slice())
+export const pqInboxSeal = (publicKey: Uint8Array, text: string, purpose: string) => {
+  const bytes = utf8(text)
+  try { return pq_inbox_seal(publicKey, bytes, purpose) } finally { bytes.fill(0) }
+}
+export const pqInboxOpen = (seed: Uint8Array, wire: Uint8Array, purpose: string) => {
+  const bytes = pq_inbox_open(seed.slice(), wire, purpose)
+  try { return decodeText(bytes) } finally { bytes.fill(0) }
+}
+export const pqSignPublic = (seed: Uint8Array) => pq_sign_public(seed.slice())
+export const pqSign = (seed: Uint8Array, purpose: string, message: string) => pq_sign(seed.slice(), purpose, utf8(message))
+export const pqVerify = (publicKey: Uint8Array, purpose: string, message: string, signature: Uint8Array) =>
+  pq_verify(publicKey, purpose, utf8(message), signature)

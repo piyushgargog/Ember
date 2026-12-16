@@ -3,6 +3,7 @@
 
 pub mod backup;
 pub mod drive;
+pub mod pq;
 pub mod push;
 pub mod rules;
 pub mod space;

@@ -301,3 +301,42 @@ pub fn parse_google_services(text: &str, package: &str) -> Result<String, JsErro
         .map_err(|error| JsError::new(&error.to_string()))?;
     serde_json::to_string(&app).map_err(|_| js_error(VaultError::InvalidEncoding))
 }
+
+// Post-quantum hybrid (see pq.rs). Seeds come in as bytes and are wiped here after use.
+
+#[wasm_bindgen]
+pub fn pq_inbox_public(seed: Vec<u8>) -> Result<Vec<u8>, JsError> {
+    let seed = Zeroizing::new(fixed::<32>(&Zeroizing::new(seed))?);
+    pq::inbox_public(&seed).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn pq_inbox_seal(public: &[u8], plaintext: Vec<u8>, purpose: &str) -> Result<Vec<u8>, JsError> {
+    let plaintext = Zeroizing::new(plaintext);
+    pq::inbox_seal(public, &plaintext, purpose).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn pq_inbox_open(seed: Vec<u8>, wire: &[u8], purpose: &str) -> Result<Vec<u8>, JsError> {
+    let seed = Zeroizing::new(fixed::<32>(&Zeroizing::new(seed))?);
+    pq::inbox_open(&seed, wire, purpose)
+        .map(|clear| clear.to_vec())
+        .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn pq_sign_public(seed: Vec<u8>) -> Result<Vec<u8>, JsError> {
+    let seed = Zeroizing::new(fixed::<32>(&Zeroizing::new(seed))?);
+    Ok(pq::sign_public(&seed))
+}
+
+#[wasm_bindgen]
+pub fn pq_sign(seed: Vec<u8>, purpose: &str, message: &[u8]) -> Result<Vec<u8>, JsError> {
+    let seed = Zeroizing::new(fixed::<32>(&Zeroizing::new(seed))?);
+    pq::hybrid_sign(&seed, purpose, message).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn pq_verify(public: &[u8], purpose: &str, message: &[u8], signature: &[u8]) -> bool {
+    pq::hybrid_verify(public, purpose, message, signature)
+}

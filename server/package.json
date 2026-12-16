@@ -11,12 +11,18 @@
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
+    "@noble/post-quantum": "^0.8.0",
     "wrangler": "^4.50.0"
   },
   "cloudflare": {
     "label": "Ember",
-    "products": ["Workers", "Durable Objects"],
-    "categories": ["storage"],
+    "products": [
+      "Workers",
+      "Durable Objects"
+    ],
+    "categories": [
+      "storage"
+    ],
     "bindings": {
       "EMBER_SETUP_CODE": {
         "description": "Make up a long phrase (12+ characters), for example `orange-kite-river-7421`. You type it once on each new device to connect it to this server. It cannot open your vault: your data stays encrypted with your password, Secret Key and passkey."

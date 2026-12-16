@@ -9,10 +9,21 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, cpSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { checkRelease } from './verify-release.mjs'
 
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const web = JSON.parse(readFileSync(join(root, 'web.json'), 'utf8'))
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: 'inherit', cwd: root, shell: process.platform === 'win32', ...options })
+
+// Signed releases (0.1.7+): SIGNATURES.json must carry a valid ML-DSA-65 + Ed25519 signature from the release key
+// in ./release-key.pub, and list the exact files web.json pins. Checked before anything is downloaded or built.
+if (web.signatures) {
+  const pinned = [web.sha256, ...(web.server && process.env.EMBER_SERVER_FROM_SOURCE !== '1' ? [web.server.sha256] : [])]
+  const doc = await checkRelease(web.signatures, readFileSync(join(root, 'release-key.pub'), 'utf8'), pinned)
+  console.log(`Release ${doc.version} signature verified (ML-DSA-65 + Ed25519)`)
+} else {
+  console.warn('web.json names no release signatures (releases before 0.1.7): only the SHA-256 pins are checked.')
+}
 
 run(process.execPath, [join(root, 'scripts', 'fetch-web.mjs')], { shell: false })
 
