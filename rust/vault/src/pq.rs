@@ -7,8 +7,8 @@
 //!
 //! Every key pair comes from one 32-byte seed, so a device stores (and wipes) only the seed.
 
-use libcrux_ml_kem::mlkem768;
 use libcrux_ml_dsa::ml_dsa_65;
+use libcrux_ml_kem::mlkem768;
 use zeroize::Zeroizing;
 
 use crate::{VaultError, decrypt, domain_key, encrypt};
@@ -54,13 +54,23 @@ fn inbox_keys(seed: &[u8; 32]) -> InboxKeys {
     libcrux_curve25519::clamp(&mut x_secret);
     let mut x_public = [0u8; 32];
     libcrux_curve25519::secret_to_public(&mut x_public, &x_secret);
-    InboxKeys { ml, x_secret, x_public }
+    InboxKeys {
+        ml,
+        x_secret,
+        x_public,
+    }
 }
 
 /// X-Wing combiner: SHA3-256(ss_M ‖ ss_X ‖ ct_X ‖ pk_X ‖ "\\.//^\\").
 fn combiner(ss_m: &[u8], ss_x: &[u8], ct_x: &[u8], pk_x: &[u8]) -> Zeroizing<[u8; 32]> {
     let mut input = Zeroizing::new(Vec::with_capacity(32 * 4 + 6));
-    for part in [ss_m, ss_x, ct_x, pk_x, &[0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c]] {
+    for part in [
+        ss_m,
+        ss_x,
+        ct_x,
+        pk_x,
+        &[0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c],
+    ] {
         input.extend_from_slice(part);
     }
     Zeroizing::new(libcrux_sha3::sha256(&input))
@@ -85,12 +95,19 @@ fn inbox_ad(purpose: &str, ct: &[u8]) -> Vec<u8> {
 
 /// X-Wing encapsulation with caller-supplied randomness (m ‖ ek_X). Returns (shared secret, ct_M ‖ ct_X).
 #[doc(hidden)]
-pub fn xwing_encapsulate(public: &[u8], eseed: &[u8; 64]) -> Result<(Zeroizing<[u8; 32]>, Vec<u8>), VaultError> {
+pub fn xwing_encapsulate(
+    public: &[u8],
+    eseed: &[u8; 64],
+) -> Result<(Zeroizing<[u8; 32]>, Vec<u8>), VaultError> {
     if public.len() != INBOX_PUBLIC_LEN {
         return Err(VaultError::InvalidEncoding);
     }
-    let pk_m: [u8; 1184] = public[..1184].try_into().map_err(|_| VaultError::InvalidEncoding)?;
-    let pk_x: [u8; 32] = public[1184..].try_into().map_err(|_| VaultError::InvalidEncoding)?;
+    let pk_m: [u8; 1184] = public[..1184]
+        .try_into()
+        .map_err(|_| VaultError::InvalidEncoding)?;
+    let pk_x: [u8; 32] = public[1184..]
+        .try_into()
+        .map_err(|_| VaultError::InvalidEncoding)?;
     let pk_m = mlkem768::MlKem768PublicKey::from(pk_m);
     if !mlkem768::validate_public_key(&pk_m) {
         return Err(VaultError::InvalidEncoding);
@@ -145,11 +162,19 @@ pub fn inbox_open(
         .map_err(|_| VaultError::InvalidEncoding)?;
     let sealed = &wire[1 + INBOX_CT_LEN + 24..];
     let keys = inbox_keys(seed);
-    let ct_m: [u8; 1088] = ct[..1088].try_into().map_err(|_| VaultError::InvalidEncoding)?;
-    let ct_x: [u8; 32] = ct[1088..].try_into().map_err(|_| VaultError::InvalidEncoding)?;
-    let ss_m = mlkem768::decapsulate(keys.ml.private_key(), &mlkem768::MlKem768Ciphertext::from(ct_m));
+    let ct_m: [u8; 1088] = ct[..1088]
+        .try_into()
+        .map_err(|_| VaultError::InvalidEncoding)?;
+    let ct_x: [u8; 32] = ct[1088..]
+        .try_into()
+        .map_err(|_| VaultError::InvalidEncoding)?;
+    let ss_m = mlkem768::decapsulate(
+        keys.ml.private_key(),
+        &mlkem768::MlKem768Ciphertext::from(ct_m),
+    );
     let mut ss_x = Zeroizing::new([0u8; 32]);
-    libcrux_curve25519::ecdh(&mut ss_x, &ct_x, &keys.x_secret).map_err(|_| VaultError::Authentication)?;
+    libcrux_curve25519::ecdh(&mut ss_x, &ct_x, &keys.x_secret)
+        .map_err(|_| VaultError::Authentication)?;
     let ss = combiner(ss_m.as_slice(), &*ss_x, &ct_x, &keys.x_public);
     let key = domain_key(b"ember/inbox/v1", &*ss);
     decrypt(&key, &nonce, sealed, &inbox_ad(purpose, ct))
@@ -215,14 +240,24 @@ pub fn hybrid_sign(seed: &[u8; 32], purpose: &str, message: &[u8]) -> Result<Vec
 
 /// True only when both the ML-DSA-65 and the Ed25519 signature verify.
 pub fn hybrid_verify(public: &[u8], purpose: &str, message: &[u8], signature: &[u8]) -> bool {
-    let Ok(ctx) = context(purpose) else { return false };
+    let Ok(ctx) = context(purpose) else {
+        return false;
+    };
     if public.len() != SIGN_PUBLIC_LEN || signature.len() != SIGNATURE_LEN {
         return false;
     }
-    let Ok(ml_pk) = <[u8; ML_DSA_PK]>::try_from(&public[..ML_DSA_PK]) else { return false };
-    let Ok(ed_pk) = <[u8; 32]>::try_from(&public[ML_DSA_PK..]) else { return false };
-    let Ok(ml_sig) = <[u8; ML_DSA_SIG]>::try_from(&signature[..ML_DSA_SIG]) else { return false };
-    let Ok(ed_sig) = <[u8; 64]>::try_from(&signature[ML_DSA_SIG..]) else { return false };
+    let Ok(ml_pk) = <[u8; ML_DSA_PK]>::try_from(&public[..ML_DSA_PK]) else {
+        return false;
+    };
+    let Ok(ed_pk) = <[u8; 32]>::try_from(&public[ML_DSA_PK..]) else {
+        return false;
+    };
+    let Ok(ml_sig) = <[u8; ML_DSA_SIG]>::try_from(&signature[..ML_DSA_SIG]) else {
+        return false;
+    };
+    let Ok(ed_sig) = <[u8; 64]>::try_from(&signature[ML_DSA_SIG..]) else {
+        return false;
+    };
     let ml_ok = ml_dsa_65::verify(
         &ml_dsa_65::MLDSA65VerificationKey::new(ml_pk),
         message,
@@ -244,7 +279,10 @@ mod tests {
         let pk = inbox_public(&seed).unwrap();
         assert_eq!(pk.len(), INBOX_PUBLIC_LEN);
         let wire = inbox_seal(&pk, b"doodh lana hai", "local").unwrap();
-        assert_eq!(&*inbox_open(&seed, &wire, "local").unwrap(), b"doodh lana hai");
+        assert_eq!(
+            &*inbox_open(&seed, &wire, "local").unwrap(),
+            b"doodh lana hai"
+        );
         // Every region of the wire is authenticated.
         for at in [0, 1, 500, INBOX_CT_LEN, INBOX_CT_LEN + 5, wire.len() - 1] {
             let mut bad = wire.clone();
@@ -260,7 +298,10 @@ mod tests {
     #[test]
     fn inbox_seals_are_randomised() {
         let pk = inbox_public(&[1u8; 32]).unwrap();
-        assert_ne!(inbox_seal(&pk, b"a", "local").unwrap(), inbox_seal(&pk, b"a", "local").unwrap());
+        assert_ne!(
+            inbox_seal(&pk, b"a", "local").unwrap(),
+            inbox_seal(&pk, b"a", "local").unwrap()
+        );
         assert_eq!(inbox_public(&[1u8; 32]).unwrap(), pk);
     }
 

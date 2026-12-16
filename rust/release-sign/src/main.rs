@@ -52,8 +52,10 @@ pub struct Signatures {
 
 /// The exact bytes that are signed: a fixed header, the version, then "sha256  size  name" per file, sorted.
 pub fn signed_message(version: &str, files: &[FileEntry]) -> String {
-    let mut lines: Vec<String> =
-        files.iter().map(|f| format!("{}  {}  {}", f.sha256, f.size, f.name)).collect();
+    let mut lines: Vec<String> = files
+        .iter()
+        .map(|f| format!("{}  {}  {}", f.sha256, f.size, f.name))
+        .collect();
     lines.sort();
     format!("ember-release/v1\n{version}\n{}\n", lines.join("\n"))
 }
@@ -64,15 +66,24 @@ fn fail(message: &str) -> ExitCode {
 }
 
 fn arg(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 fn positional(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     let mut skip = false;
     for a in args.iter().skip(2) {
-        if skip { skip = false; continue }
-        if a.starts_with("--") { skip = true; continue }
+        if skip {
+            skip = false;
+            continue;
+        }
+        if a.starts_with("--") {
+            skip = true;
+            continue;
+        }
         out.push(a.clone());
     }
     out
@@ -80,7 +91,9 @@ fn positional(args: &[String]) -> Vec<String> {
 
 fn read_password(stdin: &mut impl BufRead) -> Result<Zeroizing<String>, String> {
     let mut line = Zeroizing::new(String::new());
-    stdin.read_line(&mut line).map_err(|_| "could not read the password".to_string())?;
+    stdin
+        .read_line(&mut line)
+        .map_err(|_| "could not read the password".to_string())?;
     let trimmed = Zeroizing::new(line.trim_end_matches(['\r', '\n']).to_string());
     if trimmed.chars().count() < 12 {
         return Err("the password must be at least 12 characters".into());
@@ -88,7 +101,12 @@ fn read_password(stdin: &mut impl BufRead) -> Result<Zeroizing<String>, String> 
     Ok(trimmed)
 }
 
-fn derive(password: &str, salt: &[u8; 16], ops: u32, mem_kib: u32) -> Result<Zeroizing<[u8; 32]>, String> {
+fn derive(
+    password: &str,
+    salt: &[u8; 16],
+    ops: u32,
+    mem_kib: u32,
+) -> Result<Zeroizing<[u8; 32]>, String> {
     if !(1..=10).contains(&ops) || !(64 * 1024..=1024 * 1024).contains(&mem_kib) {
         return Err("unsupported key file parameters".into());
     }
@@ -102,7 +120,11 @@ fn derive(password: &str, salt: &[u8; 16], ops: u32, mem_kib: u32) -> Result<Zer
 
 fn file_entry(path: &str) -> Result<FileEntry, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-    let name = Path::new(path).file_name().and_then(|n| n.to_str()).ok_or("bad file name")?.to_string();
+    let name = Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("bad file name")?
+        .to_string();
     let sha = Sha256::digest(&bytes);
     Ok(FileEntry {
         name,
@@ -115,7 +137,9 @@ fn keygen(args: &[String]) -> Result<(), String> {
     let key_path = arg(args, "--key").ok_or("--key is required")?;
     let public_path = arg(args, "--public").ok_or("--public is required")?;
     if Path::new(&key_path).exists() {
-        return Err(format!("{key_path} already exists; refusing to overwrite a signing key"));
+        return Err(format!(
+            "{key_path} already exists; refusing to overwrite a signing key"
+        ));
     }
     let mut stdin = std::io::stdin().lock();
     let password = read_password(&mut stdin)?;
@@ -137,20 +161,30 @@ fn keygen(args: &[String]) -> Result<(), String> {
         sealed: seal(&lock, &*seed, KEY_AD).map_err(|e| e.to_string())?,
         public: public.clone(),
     };
-    std::fs::write(&key_path, serde_json::to_vec_pretty(&file).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&key_path, serde_json::to_vec_pretty(&file).unwrap())
+        .map_err(|e| e.to_string())?;
     std::fs::write(&public_path, format!("{public}\n")).map_err(|e| e.to_string())?;
     eprintln!("New release key written (locked). Public key: {public_path}");
     Ok(())
 }
 
 fn unlock_key(key_path: &str) -> Result<(Zeroizing<[u8; 32]>, Vec<u8>), String> {
-    let file: KeyFile = serde_json::from_slice(&std::fs::read(key_path).map_err(|e| format!("cannot read the key: {e}"))?)
-        .map_err(|_| "the key file is damaged")?;
-    let salt: [u8; 16] = STANDARD.decode(&file.salt).ok().and_then(|s| s.try_into().ok()).ok_or("bad salt")?;
+    let file: KeyFile = serde_json::from_slice(
+        &std::fs::read(key_path).map_err(|e| format!("cannot read the key: {e}"))?,
+    )
+    .map_err(|_| "the key file is damaged")?;
+    let salt: [u8; 16] = STANDARD
+        .decode(&file.salt)
+        .ok()
+        .and_then(|s| s.try_into().ok())
+        .ok_or("bad salt")?;
     let password = read_password(&mut std::io::stdin().lock())?;
     let lock = derive(&password, &salt, file.ops, file.mem_kib)?;
     let clear = open(&lock, &file.sealed, KEY_AD).map_err(|_| "wrong password")?;
-    let seed: [u8; 32] = clear.as_slice().try_into().map_err(|_| "the key file is damaged")?;
+    let seed: [u8; 32] = clear
+        .as_slice()
+        .try_into()
+        .map_err(|_| "the key file is damaged")?;
     let seed = Zeroizing::new(seed);
     let public = pq::sign_public(&seed);
     if STANDARD.encode(&public) != file.public {
@@ -167,10 +201,14 @@ fn sign(args: &[String]) -> Result<(), String> {
     if paths.is_empty() {
         return Err("no files to sign".into());
     }
-    let files = paths.iter().map(|p| file_entry(p)).collect::<Result<Vec<_>, _>>()?;
+    let files = paths
+        .iter()
+        .map(|p| file_entry(p))
+        .collect::<Result<Vec<_>, _>>()?;
     let (seed, public) = unlock_key(&key_path)?;
     let message = signed_message(&version, &files);
-    let signature = pq::hybrid_sign(&seed, PURPOSE, message.as_bytes()).map_err(|e| e.to_string())?;
+    let signature =
+        pq::hybrid_sign(&seed, PURPOSE, message.as_bytes()).map_err(|e| e.to_string())?;
     if !pq::hybrid_verify(&public, PURPOSE, message.as_bytes(), &signature) {
         return Err("the fresh signature did not verify".into());
     }
@@ -190,23 +228,45 @@ fn verify(args: &[String]) -> Result<(), String> {
     let public_path = arg(args, "--public").ok_or("--public is required")?;
     let sigs_path = arg(args, "--sigs").ok_or("--sigs is required")?;
     let public = STANDARD
-        .decode(std::fs::read_to_string(&public_path).map_err(|e| e.to_string())?.trim())
+        .decode(
+            std::fs::read_to_string(&public_path)
+                .map_err(|e| e.to_string())?
+                .trim(),
+        )
         .map_err(|_| "bad public key")?;
-    let doc: Signatures = serde_json::from_slice(&std::fs::read(&sigs_path).map_err(|e| e.to_string())?)
-        .map_err(|_| "bad SIGNATURES.json")?;
-    let signature = STANDARD.decode(&doc.signature).map_err(|_| "bad signature encoding")?;
-    if !pq::hybrid_verify(&public, PURPOSE, signed_message(&doc.version, &doc.files).as_bytes(), &signature) {
+    let doc: Signatures =
+        serde_json::from_slice(&std::fs::read(&sigs_path).map_err(|e| e.to_string())?)
+            .map_err(|_| "bad SIGNATURES.json")?;
+    let signature = STANDARD
+        .decode(&doc.signature)
+        .map_err(|_| "bad signature encoding")?;
+    if !pq::hybrid_verify(
+        &public,
+        PURPOSE,
+        signed_message(&doc.version, &doc.files).as_bytes(),
+        &signature,
+    ) {
         return Err("SIGNATURE INVALID: SIGNATURES.json was not signed by this release key".into());
     }
     for path in positional(args) {
         let actual = file_entry(&path)?;
         match doc.files.iter().find(|f| f.name == actual.name) {
-            Some(f) if f.sha256 == actual.sha256 && f.size == actual.size => println!("OK  {}", actual.name),
-            Some(_) => return Err(format!("MISMATCH: {} differs from the signed release", actual.name)),
+            Some(f) if f.sha256 == actual.sha256 && f.size == actual.size => {
+                println!("OK  {}", actual.name)
+            }
+            Some(_) => {
+                return Err(format!(
+                    "MISMATCH: {} differs from the signed release",
+                    actual.name
+                ));
+            }
             None => return Err(format!("{} is not part of the signed release", actual.name)),
         }
     }
-    println!("Signature valid (ML-DSA-65 + Ed25519), release {}", doc.version);
+    println!(
+        "Signature valid (ML-DSA-65 + Ed25519), release {}",
+        doc.version
+    );
     Ok(())
 }
 

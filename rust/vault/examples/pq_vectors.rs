@@ -1,7 +1,9 @@
 //! Prints cross-check vectors (fixed test seeds only) for checking libcrux against another implementation.
 use ember_vault::pq;
 
-fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
 
 fn main() {
     let seed = [0x42u8; 32];

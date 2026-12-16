@@ -94,10 +94,10 @@ Hosting your own web copy, Google Drive sync, your own APK and the reminder rela
 | `app/` | SolidJS + TypeScript app (web and Android via Capacitor) |
 | `app/src/ai/` | Assistant, the Gemma tool loop (`agent.ts`), voice |
 | `app/src/lib/` | Parsing, reminders, money, bank SMS, backups |
-| `rust/vault/` | Encryption, vault format, backups, Drive batches, post-quantum sealing and signatures (compiled to WebAssembly) |
+| `rust/vault/` | Encryption, vault format, backups, Drive batches, post-quantum sealing and signatures (compiled to WebAssembly; also published as the npm package `@piyushgargog/ember-vault`) |
 | `rust/android/` | The same signatures for Android's background sync (JNI) |
 | `rust/release-sign/` | Signs releases and checks downloads |
-| `rust/relay/`, `push-relay/` | Optional reminder relays |
+| `rust/relay/`, `push-relay/` | Optional reminder relays (the Rust relay is also a Docker image: `ghcr.io/piyushgargog/ember-relay`) |
 | `server/` | Your own Ember server in Rust: Cloudflare Worker for the web app, passkey domain (`assetlinks.json`), encrypted sync, phone alerts and the Drive copy |
 | `hosting/` | Header and hosting templates for your own web copy |
 | `docs/` | [Self-hosting](docs/SELF-HOSTING.md), [Gemma agent](docs/GEMMA-AGENT.md), [encryption](docs/ENCRYPTION.md), [system design](docs/SYSTEM-DESIGN.md), [architecture](docs/ARCHITECTURE.md), [privacy and data flow](docs/PRIVACY.md), [FAQ](docs/FAQ.md), [testing](docs/TESTING.md) |

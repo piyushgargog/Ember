@@ -136,7 +136,7 @@ Drive's app folder belongs to one Google Cloud project, so devices sync only whe
 Ember schedules reminders on each device, so they ring without any relay. A relay only wakes the phone for reminders and changes made on another device while Ember is closed. Two choices:
 
 - **Google Apps Script relay**: free, runs in your Google account. Follow [`push-relay/README.md`](../push-relay/README.md).
-- **Rust relay**: for your own server. Follow [`rust/README.md`](../rust/README.md#relay-setup).
+- **Rust relay**: for your own server, from source or as a ready Docker image (`ghcr.io/piyushgargog/ember-relay`). Follow [`rust/README.md`](../rust/README.md#relay-setup).
 
 Then set `VITE_EMBER_PUSH_RELAY` and rebuild. A relay never receives a vault key; reminder packets are sealed with your vault key.
 

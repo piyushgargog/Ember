@@ -46,4 +46,23 @@ The relay runs on loopback by default. Deploy it behind HTTPS with a persistent,
 
 FCM uses [Google Application Default Credentials](https://firebase.google.com/docs/cloud-messaging/send/v1-api). Give the runtime identity permission to send messages to the configured Firebase project. Start the relay with `cargo run --locked -p ember-relay`. A new relay needs an initial phone pairing and Google consent.
 
+### With Docker
+
+Each release publishes the relay as an image, `ghcr.io/piyushgargog/ember-relay` (tags `latest` and the version, such as `0.1.7.1`). It runs as a non-root user, listens on port 8090 and keeps its encrypted state in the `/data` volume. The image holds no key or secret: pass every setting above at run time, and mount Google credentials for FCM:
+
+```sh
+docker run -d --name ember-relay -p 127.0.0.1:8090:8090 \
+  -v ember-relay-data:/data \
+  -v /path/to/service-account.json:/secrets/gcp.json:ro \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/gcp.json \
+  --env-file relay.env \
+  ghcr.io/piyushgargog/ember-relay:latest
+```
+
+`relay.env` holds the other variables (keep it private). Put HTTPS in front, as above. To build the image yourself, run `docker build -f relay/Dockerfile -t ember-relay .` in `rust/`.
+
+### Vault as an npm package
+
+Each release also publishes the vault's WebAssembly build as `@piyushgargog/ember-vault` on GitHub Packages, for anyone who wants Ember's crypto (including the post-quantum part) in their own code. See [`vault/npm/README.md`](vault/npm/README.md).
+
 Set `VITE_EMBER_PUSH_RELAY` to the relay's exact HTTPS URL when building the client. Run a single relay instance for live Drive signals and allow at least 35 seconds for held requests through the HTTPS proxy. The regular Drive check reconciles missed wake signals. Without this relay, Ember uses the Apps Script relay in `push-relay/`, which delivers reminder pushes but no live Drive signals.
