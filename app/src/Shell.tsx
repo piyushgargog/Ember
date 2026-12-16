@@ -114,6 +114,14 @@ export default function Shell() {
       else if (link) setAi({ open: true })
     }))
     void afterUnlock()
+    // Notes written while locked (here or sent from another device) open now; shown for review, never acted on alone.
+    void import('./sync/inboxSync').then((m) => m.inboxAfterUnlock()).then(({ texts, failed }) => {
+      if (texts.length) {
+        setAi({ open: true, draft: texts.join('\n').slice(0, 4000) })
+        toast(texts.length === 1 ? 'Lock ke time likha note — dekh ke bhej do' : `Lock ke time ke ${texts.length} notes — dekh ke bhej do`)
+      }
+      if (failed) toastErr(new Error(`${failed} locked note${failed > 1 ? 's' : ''} could not be opened and ${failed > 1 ? 'were' : 'was'} kept.`))
+    }).catch((e) => logCrash('inbox', e))
     onCleanup(startDriveSync())
     const backOnScreen = () => { if (document.visibilityState === 'visible') void readNewSms() }
     document.addEventListener('visibilitychange', backOnScreen)

@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use futures_channel::oneshot;
 use futures_util::{StreamExt, TryStreamExt};
 use serde::Deserialize;
@@ -406,6 +406,19 @@ impl DurableObject for VaultStore {
             sql.exec(statement, None).expect("create table");
         }
         let _ = sql.exec("ALTER TABLE devices ADD COLUMN push TEXT", None); // fails once it exists
+        // Post-quantum device login: the device's hybrid ML-DSA-65 + Ed25519 key, active after its first login.
+        let _ = sql.exec("ALTER TABLE devices ADD COLUMN pq_pk TEXT", None);
+        let _ = sql.exec("ALTER TABLE devices ADD COLUMN pq_active INTEGER", None);
+        // Locked inbox: the device's X-Wing public key and the tag its vault made for it (checked by devices).
+        let _ = sql.exec("ALTER TABLE devices ADD COLUMN inbox_pk TEXT", None);
+        let _ = sql.exec("ALTER TABLE devices ADD COLUMN inbox_tag TEXT", None);
+        for statement in [
+            "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, device TEXT NOT NULL, expires INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS used_sigs (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS drops (id TEXT PRIMARY KEY, device TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL)",
+        ] {
+            sql.exec(statement, None).expect("create table");
+        }
         // Keeps idle sockets alive without waking this object up.
         if let Ok(pair) = worker::worker_sys::WebSocketRequestResponsePair::new("ping", "pong") {
             state.set_websocket_auto_response(&pair);
@@ -587,6 +600,9 @@ impl VaultStore {
         if parts == ["pair"] && method == Method::Post {
             return self.pair(&mut req).await;
         }
+        if parts == ["login"] && method == Method::Post {
+            return self.login(&mut req).await;
+        }
         if parts == ["google", "callback"] && method == Method::Get {
             return self.google_callback(&url).await;
         }
@@ -625,9 +641,25 @@ impl VaultStore {
             (Method::Delete, ["devices", id]) => {
                 self.sql()
                     .exec("DELETE FROM devices WHERE id = ?", vec![(*id).into()])?;
+                self.sql()
+                    .exec("DELETE FROM sessions WHERE device = ?", vec![(*id).into()])?;
+                self.sql()
+                    .exec("DELETE FROM drops WHERE device = ?", vec![(*id).into()])?;
                 for socket in self.state.get_websockets_with_tag(id) {
                     let _ = socket.close(Some(4001), Some("removed"));
                 }
+                respond(&json!({ "ok": true }), 200, &[])
+            }
+            (Method::Put, ["device", "keys"]) => self.register_keys(&mut req, &device).await,
+            (Method::Put, ["inbox", "key"]) => self.inbox_key(&mut req, &device).await,
+            (Method::Get, ["inbox", "keys"]) => self.inbox_keys(),
+            (Method::Post, ["inbox", "drops"]) => self.inbox_drop(&mut req).await,
+            (Method::Get, ["inbox", "drops"]) => self.inbox_drops(&device),
+            (Method::Delete, ["inbox", "drops", id]) => {
+                self.sql().exec(
+                    "DELETE FROM drops WHERE id = ? AND device = ?",
+                    vec![(*id).into(), device.id.as_str().into()],
+                )?;
                 respond(&json!({ "ok": true }), 200, &[])
             }
             (Method::Get, ["files"]) => {
@@ -789,6 +821,183 @@ impl VaultStore {
         Ok(None)
     }
 
+    /// Stores this device's hybrid public key. It takes over only after a signed login succeeds, so a
+    /// device whose upgrade fails keeps working with its token.
+    async fn register_keys(&self, req: &mut Request, device: &Device) -> Result<Response> {
+        let Ok(body) = req.json::<Value>().await else {
+            return fail(400, "Send the key as JSON.");
+        };
+        let pk = body.get("pk").and_then(Value::as_str).unwrap_or_default();
+        if STANDARD.decode(pk).map(|b| b.len()) != Ok(ember_vault::pq::SIGN_PUBLIC_LEN) {
+            return fail(400, "Invalid device key.");
+        }
+        if self.count(
+            "SELECT COUNT(*) AS n FROM devices WHERE id = ? AND pq_active = 1",
+            vec![device.id.as_str().into()],
+        )? > 0
+        {
+            return fail(409, "This device already signs in with its key.");
+        }
+        self.sql().exec(
+            "UPDATE devices SET pq_pk = ? WHERE id = ?",
+            vec![pk.into(), device.id.as_str().into()],
+        )?;
+        respond(&json!({ "ok": true }), 200, &[])
+    }
+
+    /// Signed login: {device, t, sig} where sig is ML-DSA-65 + Ed25519 over "ember-login/v1\n<device>\n<t>".
+    /// The first success activates the key and retires the device's old token for good.
+    async fn login(&self, req: &mut Request) -> Result<Response> {
+        let Ok(body) = req.json::<Value>().await else {
+            return fail(400, "Send the login as JSON.");
+        };
+        let now = now();
+        self.sql()
+            .exec("DELETE FROM failures WHERE at < ?", vec![(now - FAILURE_WINDOW).into()])?;
+        if self.count("SELECT COUNT(*) AS n FROM failures", vec![])? >= MAX_FAILURES {
+            return respond(
+                &json!({ "error": "Too many failed sign-ins. Try again in 15 minutes." }),
+                429,
+                &[("Retry-After", "900")],
+            );
+        }
+        let refuse = |this: &Self| -> Result<Response> {
+            this.sql()
+                .exec("INSERT INTO failures (at) VALUES (?)", vec![now.into()])?;
+            fail(401, "Sign-in refused.")
+        };
+        let id = body.get("device").and_then(Value::as_str).unwrap_or_default();
+        let t = body.get("t").and_then(Value::as_i64).unwrap_or(0);
+        let Ok(sig) = STANDARD.decode(body.get("sig").and_then(Value::as_str).unwrap_or_default()) else {
+            return refuse(self);
+        };
+        if (now - t).abs() > 120_000 || sig.len() != ember_vault::pq::SIGNATURE_LEN {
+            return refuse(self);
+        }
+        #[derive(Deserialize)]
+        struct Row {
+            code_hash: String,
+            pq_pk: Option<String>,
+            pq_active: Option<f64>,
+        }
+        let rows: Vec<Row> = self
+            .sql()
+            .exec("SELECT code_hash, pq_pk, pq_active FROM devices WHERE id = ?", vec![id.into()])?
+            .to_array()?;
+        let setup = env_text(&self.env, "EMBER_SETUP_CODE");
+        let Some(row) = rows.into_iter().next().filter(|r| setup.len() >= 12 && same_text(&r.code_hash, &code_hash(&setup))) else {
+            return refuse(self);
+        };
+        let Some(pk) = row.pq_pk.as_deref().and_then(|p| STANDARD.decode(p).ok()) else {
+            return refuse(self);
+        };
+        let message = format!("ember-login/v1\n{id}\n{t}");
+        if !ember_vault::pq::hybrid_verify(&pk, "device-login", message.as_bytes(), &sig) {
+            return refuse(self);
+        }
+        // Each signature works once.
+        self.sql().exec("DELETE FROM used_sigs WHERE expires < ?", vec![now.into()])?;
+        let sig_hash = sha256_hex(&STANDARD.encode(&sig));
+        if self.count("SELECT COUNT(*) AS n FROM used_sigs WHERE hash = ?", vec![sig_hash.as_str().into()])? > 0 {
+            return refuse(self);
+        }
+        self.sql().exec(
+            "INSERT INTO used_sigs (hash, expires) VALUES (?, ?)",
+            vec![sig_hash.into(), (now + 300_000).into()],
+        )?;
+        if row.pq_active.unwrap_or(0.0) < 1.0 {
+            // The old long-lived token stops working from now on.
+            self.sql().exec(
+                "UPDATE devices SET pq_active = 1, token_hash = ? WHERE id = ?",
+                vec![format!("retired:{id}").into(), id.into()],
+            )?;
+        }
+        self.sql().exec("DELETE FROM sessions WHERE expires < ?", vec![now.into()])?;
+        let token = random_token();
+        let expires = now + 3_600_000;
+        self.sql().exec(
+            "INSERT INTO sessions (token_hash, device, expires) VALUES (?, ?, ?)",
+            vec![sha256_hex(&token).into(), id.into(), expires.into()],
+        )?;
+        respond(&json!({ "token": token, "expires": expires }), 200, &[])
+    }
+
+    async fn inbox_key(&self, req: &mut Request, device: &Device) -> Result<Response> {
+        let Ok(body) = req.json::<Value>().await else {
+            return fail(400, "Send the key as JSON.");
+        };
+        let pk = body.get("pk").and_then(Value::as_str).unwrap_or_default();
+        let tag = body.get("tag").and_then(Value::as_str).unwrap_or_default();
+        if STANDARD.decode(pk).map(|b| b.len()) != Ok(ember_vault::pq::INBOX_PUBLIC_LEN)
+            || STANDARD.decode(tag).map(|b| b.len()) != Ok(32)
+        {
+            return fail(400, "Invalid inbox key.");
+        }
+        self.sql().exec(
+            "UPDATE devices SET inbox_pk = ?, inbox_tag = ? WHERE id = ?",
+            vec![pk.into(), tag.into(), device.id.as_str().into()],
+        )?;
+        respond(&json!({ "ok": true }), 200, &[])
+    }
+
+    fn inbox_keys(&self) -> Result<Response> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: String,
+            name: String,
+            inbox_pk: String,
+            inbox_tag: String,
+        }
+        let rows: Vec<Row> = self
+            .sql()
+            .exec("SELECT id, name, inbox_pk, inbox_tag FROM devices WHERE inbox_pk IS NOT NULL", None)?
+            .to_array()?;
+        let keys: Vec<Value> = rows
+            .iter()
+            .map(|r| json!({ "device": r.id, "name": r.name, "pk": r.inbox_pk, "tag": r.inbox_tag }))
+            .collect();
+        respond(&json!({ "keys": keys }), 200, &[])
+    }
+
+    /// A sealed drop for another device. The server only stores the sealed bytes.
+    async fn inbox_drop(&self, req: &mut Request) -> Result<Response> {
+        let Ok(body) = req.json::<Value>().await else {
+            return fail(400, "Send the drop as JSON.");
+        };
+        let to = body.get("to").and_then(Value::as_str).unwrap_or_default();
+        let wire = body.get("w").and_then(Value::as_str).unwrap_or_default();
+        if wire.len() > 24 * 1024 || STANDARD.decode(wire).map(|b| b.len() < 1 + 1120 + 24 + 16).unwrap_or(true) {
+            return fail(400, "Invalid drop.");
+        }
+        if self.count("SELECT COUNT(*) AS n FROM devices WHERE id = ? AND inbox_pk IS NOT NULL", vec![to.into()])? == 0 {
+            return fail(404, "That device has no locked inbox.");
+        }
+        if self.count("SELECT COUNT(*) AS n FROM drops WHERE device = ?", vec![to.into()])? >= 100 {
+            return fail(429, "That device's inbox is full until it is unlocked.");
+        }
+        let id = random_token();
+        self.sql().exec(
+            "INSERT INTO drops (id, device, data, at) VALUES (?, ?, ?, ?)",
+            vec![id.as_str().into(), to.into(), wire.into(), now().into()],
+        )?;
+        respond(&json!({ "id": id }), 200, &[])
+    }
+
+    fn inbox_drops(&self, device: &Device) -> Result<Response> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: String,
+            data: String,
+            at: f64,
+        }
+        let rows: Vec<Row> = self
+            .sql()
+            .exec("SELECT id, data, at FROM drops WHERE device = ? ORDER BY at", vec![device.id.as_str().into()])?
+            .to_array()?;
+        let drops: Vec<Value> = rows.iter().map(|r| json!({ "id": r.id, "w": r.data, "at": r.at as i64 })).collect();
+        respond(&json!({ "drops": drops }), 200, &[])
+    }
+
     async fn pair(&self, req: &mut Request) -> Result<Response> {
         let Ok(body) = req.json::<Value>().await else {
             return fail(400, "Send the setup code as JSON.");
@@ -851,13 +1060,25 @@ impl VaultStore {
         if setup.len() < 12 {
             return Ok(None);
         }
-        let rows: Vec<Device> = self
+        // A 1-hour session from a signed login, or (until the device has logged in once with its
+        // post-quantum key) its original device token.
+        let hashed = sha256_hex(&token);
+        let mut rows: Vec<Device> = self
             .sql()
             .exec(
-                "SELECT id, name, code_hash, seen, push FROM devices WHERE token_hash = ?",
-                vec![sha256_hex(&token).into()],
+                "SELECT d.id, d.name, d.code_hash, d.seen, d.push FROM sessions s JOIN devices d ON d.id = s.device WHERE s.token_hash = ? AND s.expires > ?",
+                vec![hashed.as_str().into(), now().into()],
             )?
             .to_array()?;
+        if rows.is_empty() {
+            rows = self
+                .sql()
+                .exec(
+                    "SELECT id, name, code_hash, seen, push FROM devices WHERE token_hash = ?",
+                    vec![hashed.as_str().into()],
+                )?
+                .to_array()?;
+        }
         // A token made under an older setup code stops working once the code changes.
         let Some(row) = rows
             .into_iter()

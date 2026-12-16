@@ -57,11 +57,23 @@ Records are stored sealed in the device database (IndexedDB). They are opened in
 
 1. **Batching.** Changed records are packed into a batch, sealed with the data key and padded to a 64 KB block, so file sizes say little about what changed.
 2. **Names.** Each batch gets a random name. The server cannot tell a task from a password.
-3. **Devices.** Pairing needs your setup code. Each device then gets its own token; the server keeps only its hash. Ten wrong codes lock pairing for 15 minutes. Changing the code disconnects every device.
+3. **Devices.** Pairing needs your setup code and gives the device a token. On its next unlock the device makes a hybrid post-quantum signing key (ML-DSA-65 + Ed25519) and signs in with it from then on:
+
+   ```
+   PUT  /api/v1/device/keys  {pk}              (with the token; key waits as "pending")
+   POST /api/v1/login        {device, t, sig}  sig over "ember-login/v1 ‖ device ‖ t", |now − t| ≤ 2 min, used once
+        ◀── 1-hour session; the first success activates the key and retires the token
+   ```
+
+   A sign-in that fails leaves the token working, so an upgrade can never cut a device off; an older server simply keeps tokens. The Android background sync signs the same way through `rust/android`. The server keeps only public keys and hashes of tokens and signatures. Ten wrong codes or failed sign-ins lock both for 15 minutes. Changing the setup code disconnects every device.
 4. **Merge.** A device opens each new batch, checks its tag (a changed or foreign batch is rejected), and merges record by record with version vectors:
    - newer on one side → that side wins;
    - edited on two devices at once ("concurrent") → the later `updatedAt` wins on every device the same way, the vectors are merged, and the losing version is kept as a conflict copy so nothing is silently lost.
 5. **Drive copy.** If you connected Google, your server copies the same sealed batches to your Drive's hidden app folder a second or two after each change. Phone builds with their own Google project also keep a dated backup for each of the last 30 days.
+
+## Locked inbox
+
+Something written while Ember is locked (the lock-screen box, text shared into Ember, or a note sent from another of your devices) is sealed at once to the receiving device's X-Wing key (X25519 + ML-KEM-768) and kept sealed: on the device, or on your server until that device fetches it. After unlock the device opens the drops with its seed (itself sealed with the data key) and shows them as a draft in Add or ask; nothing is added without you sending it. Devices publish inbox keys with a tag made from the data key, so a server cannot swap in its own key. Details: [Encryption → Post-quantum](ENCRYPTION.md#post-quantum).
 
 ## Reminders
 

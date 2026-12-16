@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import type { FirebaseOptions } from './server'
 
 interface EmberServerPlugin {
-  configure(o: { url: string; token: string }): Promise<void>
+  configure(o: { url: string; token: string; device?: string; seed?: string }): Promise<void>
   clear(): Promise<void>
   stage(o: { account: string; name: string; vault: string; body: string }): Promise<{ staged: boolean }>
   receipt(o: { account: string; name: string }): Promise<{ id?: string }>
@@ -25,10 +25,11 @@ export const serverOutbox = {
 
 let configuredFor: string | undefined
 /** Lets the phone upload sealed changes and prefetch new ones while Ember is closed. */
-export async function enableServerBackground(link: { url: string; token: string }) {
-  if (!Capacitor.isNativePlatform() || configuredFor === link.url + link.token) return
-  await NativeServer.configure({ url: link.url, token: link.token })
-  configuredFor = link.url + link.token
+export async function enableServerBackground(link: { url: string; token: string; device?: string; signSeed?: string }) {
+  const key = link.url + link.token + (link.signSeed ?? '')
+  if (!Capacitor.isNativePlatform() || configuredFor === key) return
+  await NativeServer.configure({ url: link.url, token: link.token, ...(link.signSeed && link.device ? { device: link.device, seed: link.signSeed } : {}) })
+  configuredFor = key
 }
 
 export async function disableServerBackground() {

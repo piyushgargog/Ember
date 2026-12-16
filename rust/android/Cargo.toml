@@ -1,0 +1,15 @@
+[package]
+name = "ember-pq-android"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "JNI bridge so Ember's Android background sync signs device logins with the same Rust crypto."
+
+[lib]
+name = "ember_pq"
+crate-type = ["cdylib"]
+
+[dependencies]
+ember-vault = { path = "../vault" }
+jni = "0.21"
+zeroize = "1"

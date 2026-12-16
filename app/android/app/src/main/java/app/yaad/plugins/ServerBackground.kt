@@ -58,7 +58,11 @@ internal object ServerBackground {
     private val tokenFormat = Regex("^[A-Za-z0-9_-]{20,200}$")
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-    data class Link(val url: String, val token: String)
+    /** The device token, plus (after the post-quantum upgrade) the device id and its signing seed. */
+    data class Link(val url: String, val token: String, val device: String? = null, val seed: String? = null)
+
+    private data class Session(val url: String, val token: String, val expires: Long)
+    @Volatile private var session: Session? = null
 
     private fun prefs(context: Context) = context.getSharedPreferences(KEY_ALIAS, Context.MODE_PRIVATE)
     private fun keyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -76,8 +80,11 @@ internal object ServerBackground {
     fun account(context: Context): String? = prefs(context).getString("account", null)
 
     @Synchronized
-    fun configure(context: Context, url: String, token: String) {
+    fun configure(context: Context, url: String, token: String, device: String? = null, seed: String? = null) {
         require(validUrl(url) && tokenFormat.matches(token))
+        require(device == null || Regex("^[a-f0-9]{16}$").matches(device))
+        require(seed == null || decode(seed).size == 32)
+        session = null
         val previous = account(context)
         val key = keyStore().getKey(KEY_ALIAS, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
             init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -88,7 +95,9 @@ internal object ServerBackground {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         cipher.updateAAD(contextData)
-        val clear = JSONObject().put("url", url).put("token", token).toString().toByteArray(Charsets.UTF_8)
+        val json = JSONObject().put("url", url).put("token", token)
+        if (device != null && seed != null) json.put("device", device).put("seed", seed)
+        val clear = json.toString().toByteArray(Charsets.UTF_8)
         try {
             check(prefs(context).edit().putString("account", url).putString("iv", encode(cipher.iv))
                 .putString("box", encode(cipher.doFinal(clear))).commit())
@@ -111,7 +120,7 @@ internal object ServerBackground {
         val clear = cipher.doFinal(decode(box))
         val value = try { JSONObject(String(clear, Charsets.UTF_8)) } finally { clear.fill(0) }
         val url = value.getString("url")
-        return if (url == account(context)) Link(url, value.getString("token")) else null
+        return if (url == account(context)) Link(url, value.getString("token"), value.optString("device").ifEmpty { null }, value.optString("seed").ifEmpty { null }) else null
     }
 
     @Synchronized
@@ -149,14 +158,45 @@ internal object ServerBackground {
         }
     }
 
+    /**
+     * The token for a request: a 1-hour session from a hybrid ML-DSA-65 + Ed25519 signed login once this device has
+     * its key, otherwise (or if signing is impossible) the device token.
+     */
+    private fun authorization(link: Link, fresh: Boolean): String {
+        val seed = link.seed ?: return link.token
+        val device = link.device ?: return link.token
+        val now = System.currentTimeMillis()
+        if (!fresh) session?.let { if (it.url == link.url && it.expires - 60_000 > now) return it.token }
+        val seedBytes = decode(seed)
+        val signature = try { PqNative.signOrNull(seedBytes, "device-login", "ember-login/v1\n$device\n$now".toByteArray(Charsets.UTF_8)) } finally { seedBytes.fill(0) }
+            ?: return link.token
+        return try {
+            val body = JSONObject().put("device", device).put("t", now).put("sig", encode(signature)).toString().toByteArray(Charsets.UTF_8)
+            val (status, reply) = request(link.url, "POST", "login", body, mapOf("Content-Type" to "application/json"), null, 16 * 1024)
+            if (status != 200) return link.token
+            val value = JSONObject(String(reply, Charsets.UTF_8))
+            val token = value.getString("token")
+            require(tokenFormat.matches(token))
+            session = Session(link.url, token, value.getLong("expires"))
+            token
+        } catch (_: Exception) { link.token }
+    }
+
     fun call(link: Link, method: String, path: String, body: ByteArray? = null, headers: Map<String, String> = emptyMap(), limit: Int = 256 * 1024): Pair<Int, ByteArray> {
-        val connection = URL("${link.url}/api/v1/$path").openConnection() as HttpURLConnection
+        val first = request(link.url, method, path, body, headers, authorization(link, false), limit)
+        // An expired or unknown session: sign in again once.
+        if (first.first == 401 && link.seed != null) return request(link.url, method, path, body, headers, authorization(link, true), limit)
+        return first
+    }
+
+    private fun request(url: String, method: String, path: String, body: ByteArray?, headers: Map<String, String>, token: String?, limit: Int): Pair<Int, ByteArray> {
+        val connection = URL("$url/api/v1/$path").openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             connection.instanceFollowRedirects = false
             connection.requestMethod = method
-            connection.setRequestProperty("Authorization", "Bearer ${link.token}")
+            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
             for ((name, value) in headers) connection.setRequestProperty(name, value)
             if (body != null) {
                 connection.doOutput = true
@@ -345,7 +385,7 @@ class EmberServerPlugin : Plugin() {
     fun configure(call: PluginCall) {
         val url = call.getString("url") ?: return call.reject("Missing server address.")
         val token = call.getString("token") ?: return call.reject("Missing device token.")
-        try { ServerBackground.configure(context, url, token); call.resolve() } catch (_: Exception) { call.reject("Android could not save the server connection.") }
+        try { ServerBackground.configure(context, url, token, call.getString("device"), call.getString("seed")); call.resolve() } catch (_: Exception) { call.reject("Android could not save the server connection.") }
     }
 
     @PluginMethod

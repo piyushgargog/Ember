@@ -1,13 +1,10 @@
 [workspace]
-members = ["vault", "relay", "release-sign"]
+members = ["vault", "relay", "release-sign", "android"]
 resolver = "3"
 
 [profile.release]
 lto = true
 codegen-units = 1
-
-[profile.release.package.libcrux-kem]
-opt-level = "s"
 
 [profile.release.package.libcrux-ml-kem]
 opt-level = "s"
@@ -16,12 +13,6 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.release.package.libcrux-ed25519]
-opt-level = "s"
-
-[profile.release.package.libcrux-ecdh]
-opt-level = "s"
-
-[profile.release.package.libcrux-p256]
 opt-level = "s"
 
 [profile.release.package.libcrux-curve25519]

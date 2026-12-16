@@ -32,3 +32,4 @@ src/generated/
 *.gguf
 *.task
 dist-public/
+android/app/src/main/jniLibs/

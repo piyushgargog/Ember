@@ -13,6 +13,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "build-vault": "node scripts/build-vault.mjs",
+    "build-pq-android": "node scripts/build-pq-android.mjs",
     "copy-wasm": "node scripts/copy-wasm.mjs",
     "android": "npm run build -- --outDir dist-android && node scripts/copy-wasm.mjs --android && npx cap sync android"
   },

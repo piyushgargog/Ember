@@ -1,11 +1,14 @@
-import { Index, Match, Show, Switch, createSignal, onCleanup, onMount } from 'solid-js'
-import { Flame, Fingerprint, Delete } from 'lucide-solid'
+import { For, Index, Match, Show, Switch, createSignal, onCleanup, onMount } from 'solid-js'
+import { Flame, Fingerprint, Delete, PenLine } from 'lucide-solid'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Btn, Input, Label, Card, toast, toastErr } from '../components/ui'
 import { unlockWithPin, unlockFull, quickUnlockAvailable, hasLocalSecretKey, hasLocalWebPasskey, hasBrowserUnlock, unlockInThisBrowser, recover, addSitePasskeyFromRecovery } from '../lib/session'
 import { getMeta } from '../db/db'
 import { cancelPendingRestore, hasPendingRestore } from '../sync/backup'
 import { useVault } from '../store/vault'
+import { dropLocal, inboxReady, knownPeers, MAX_DROP_CHARS, type Peer } from '../lib/inbox'
+import { emberLink } from '../lib/links'
+import { consumePendingLink, whileLocked } from '../lib/deepLinks'
 
 // Android biometric unlock: data key wrapped by a Keystore key that needs fingerprint (BiometricPlugin.kt).
 interface BiometricPlugin { available(): Promise<{ available: boolean; enrolled: boolean }>; unlock(o: { reason: string }): Promise<{ secret: string }>; enroll(o: { secret: string }): Promise<void> }
@@ -53,6 +56,7 @@ export default function Unlock() {
       <Match when={m() === 'recovery'}><Recovery /></Match>
       <Match when={m() === 'new-site'}><SitePasskey /></Match>
     </Switch>
+    <LockedNote />
     <div class="mt-8 flex flex-col gap-1 border-t border-neutral-800 pt-4">
       <Show when={import.meta.env.VITE_EMBER_ENABLE_SITE_MIGRATION === '1' && m() !== 'new-site'}>
         <Btn variant="soft" onClick={() => setMode('new-site')}>{Capacitor.isNativePlatform() ? 'Add phone passkey for the new site' : 'Add a passkey for this new site'}</Btn></Show>
@@ -178,4 +182,60 @@ function Recovery() {
     <Label>Confirm</Label><Input type="password" value={pw2()} onInput={(e) => setPw2(e.currentTarget.value)} />
     <Btn class="mt-4 w-full" disabled={!code() || busy()} onClick={go}>{busy() ? 'Recovering…' : 'Recover'}</Btn>
   </>}>{(k) => <Card class="p-4"><p class="font-medium">Your new Secret Key</p><p class="mt-1 text-sm text-neutral-400">Write it in your Recovery Kit now. Every new device needs it.</p><div class="mt-3 break-all rounded-lg bg-neutral-950 p-3 font-mono text-glow">{k().sk}</div><Btn class="mt-3 w-full" onClick={() => useVault.getState().openWith(k().dk)}>I wrote it down — open Ember</Btn></Card>}</Show>
+}
+
+/**
+ * Write something down without unlocking. It is sealed at once to this device's post-quantum key (X-Wing:
+ * X25519 + ML-KEM-768), or to another of your devices through your server, and opens only after unlock.
+ * Text shared into Ember while locked is sealed the same way straight away.
+ */
+function LockedNote() {
+  const [ready, setReady] = createSignal(false)
+  const [open, setOpen] = createSignal(false)
+  const [text, setText] = createSignal('')
+  const [peers, setPeers] = createSignal<Peer[]>([])
+  const [to, setTo] = createSignal('')
+  const [busy, setBusy] = createSignal(false)
+  onMount(async () => {
+    if (!(await inboxReady())) return
+    setReady(true)
+    setPeers(await knownPeers())
+    onCleanup(whileLocked(async (url) => {
+      const link = emberLink(url)
+      const shared = link?.host === 'share' ? (link.params.get('text') ?? '').trim() : ''
+      if (shared) {
+        try { await dropLocal(shared); consumePendingLink(url); toast('Shared text sealed. It opens after unlock.') } catch (e) { toastErr(e) }
+      } else if (link?.host === 'add' || link?.host === 'voice') setOpen(true)
+    }))
+  })
+  const save = async () => {
+    if (!text().trim() || busy()) return
+    setBusy(true)
+    try {
+      const peer = peers().find((p) => p.device === to())
+      if (peer) { const { sendToPeer } = await import('../sync/inboxSync'); await sendToPeer(peer, text()); toast(`Sealed and sent to ${peer.name}. It opens after unlock there.`) }
+      else { await dropLocal(text()); toast('Sealed. It opens after you unlock.') }
+      setText(''); setOpen(false)
+    } catch (e) { toastErr(e) } finally { setBusy(false) }
+  }
+  return <Show when={ready()}>
+    <Show when={open()} fallback={<Btn class="mt-6 w-full" variant="soft" onClick={() => setOpen(true)}><PenLine size={16} class="mr-2 inline" />Note it now, add after unlock</Btn>}>
+      <Card class="mt-6 p-4">
+        <textarea ref={focusSoon} rows={3} maxLength={MAX_DROP_CHARS} value={text()} onInput={(e) => setText(e.currentTarget.value)}
+          placeholder="Doodh lana hai kal subah…" class="w-full resize-none rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2 text-base outline-none focus:border-orange-400" />
+        <Show when={peers().length}>
+          <Label>Send to</Label>
+          <select value={to()} onChange={(e) => setTo(e.currentTarget.value)} class="w-full rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2">
+            <option value="">This device</option>
+            <For each={peers()}>{(p) => <option value={p.device}>{p.name}</option>}</For>
+          </select>
+        </Show>
+        <p class="mt-2 text-xs text-neutral-500">Sealed right away with post-quantum encryption. Nobody can read it until Ember is unlocked{to() ? ' on that device' : ''}.</p>
+        <div class="mt-3 flex gap-2">
+          <Btn class="flex-1" disabled={!text().trim() || busy()} onClick={save}>{busy() ? 'Sealing…' : 'Seal and keep'}</Btn>
+          <Btn variant="ghost" onClick={() => { setOpen(false); setText('') }}>Cancel</Btn>
+        </div>
+      </Card>
+    </Show>
+  </Show>
 }
