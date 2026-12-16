@@ -53,6 +53,7 @@ Gemma can change any everyday field of a task, bill, money entry, note, date, it
 - **Daily brief and weekly review**: plan in the morning, review at night, look back on Sunday.
 - **Vault** for logins, cards and ID documents (with expiry dates), and **Secure Space** for passwords and keys behind a second passphrase.
 - **Voice** works offline on Android and understands Hinglish.
+- **Locked inbox**: write a note on the lock screen, share text into Ember, or send a note from your laptop to your phone, all without unlocking. It is sealed at once with post-quantum crypto (X25519 + ML-KEM-768) and comes back as a draft after unlock.
 - **Android extras**: home-screen widget, long-press shortcuts (Add, Voice, Search), a Quick Settings tile, **Share to Ember** from any app, and bank SMS reading (optional, on device). SMS from the common Indian banks and UPI apps become expenses with the real payee. OTPs, collect requests, failed payments and scheduled autopays are skipped, and Gemma reads the rest by itself. **Settings → Bank SMS** shows when Ember last checked and what it added.
 
 ## Your data
@@ -62,6 +63,7 @@ The full design is written down: [how encryption works](docs/ENCRYPTION.md), [sy
 - Records are encrypted with XChaCha20-Poly1305 using a key only your devices hold. Opening the vault on a new device needs your master password, Secret Key and passkey, or the Recovery Code.
 - **Backups**: Android writes an encrypted backup to `Documents/Ember` every day and keeps 7. **Settings → Backup** exports a file anytime. Today reminds you when no backup has left the device for 30 days. With your own Google project, your Google Drive also keeps sealed copies: your Ember server copies itself there a second or two after every change, and builds with your Google project add a dated backup for each of the last 30 days.
 - **Sync** goes through **your own Ember server** (one click, in your own Cloudflare account) as padded, sealed batches with random names. The server never gets a key. Connect your own Google project to the server for phone alerts (reminders ring even when Ember is closed), Google Calendar and the Drive copy. Builds you make yourself can also sync through your own Google Drive's hidden app folder instead of a server.
+- **Post-quantum** (an experiment): devices sign in to your server with hybrid ML-DSA-65 + Ed25519 keys, the locked inbox uses X-Wing (X25519 + ML-KEM-768), and releases from 0.1.7 are signed the same way. The vault itself is symmetric with 256-bit keys, which quantum computers don't break. See [Encryption → Post-quantum](docs/ENCRYPTION.md#post-quantum).
 - **AI**: Gemma 4 runs on the phone (E2B, about 2.6 GB; E4B is optional and smarter but slower) or in the browser with WebGPU. No record goes to a cloud AI.
 - Nothing is sent to the developer. There are no analytics.
 
@@ -92,7 +94,9 @@ Hosting your own web copy, Google Drive sync, your own APK and the reminder rela
 | `app/` | SolidJS + TypeScript app (web and Android via Capacitor) |
 | `app/src/ai/` | Assistant, the Gemma tool loop (`agent.ts`), voice |
 | `app/src/lib/` | Parsing, reminders, money, bank SMS, backups |
-| `rust/vault/` | Encryption, vault format, backups, Drive batches (compiled to WebAssembly) |
+| `rust/vault/` | Encryption, vault format, backups, Drive batches, post-quantum sealing and signatures (compiled to WebAssembly) |
+| `rust/android/` | The same signatures for Android's background sync (JNI) |
+| `rust/release-sign/` | Signs releases and checks downloads |
 | `rust/relay/`, `push-relay/` | Optional reminder relays |
 | `server/` | Your own Ember server in Rust: Cloudflare Worker for the web app, passkey domain (`assetlinks.json`), encrypted sync, phone alerts and the Drive copy |
 | `hosting/` | Header and hosting templates for your own web copy |

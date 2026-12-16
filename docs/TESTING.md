@@ -13,8 +13,10 @@ npx tsc -b        # type check
 From `rust/`:
 
 ```sh
-cargo test --locked -p ember-vault -p ember-relay
+cargo test --locked -p ember-vault -p ember-relay -p ember-release-sign
 ```
+
+From `server/`: `npm test` (deploy checks, including release signatures).
 
 The app tests run the real Rust vault (WebAssembly), so encryption, merge rules and Gemma's reply reading are tested through the same code the app ships.
 
@@ -26,6 +28,13 @@ The app tests run the real Rust vault (WebAssembly), so encryption, merge rules 
 - the clear slips a small model makes (a wrong verb, a field written as its own key, bad brackets, fenced JSON) and that they are read as meant;
 - what must never happen: an unknown setting or job voids the answer, a delete without your word is skipped, secret items never reach the prompt, the same step on records you didn't name asks which one, a value that doesn't fit is refused;
 - Hindi script, spelling differences and English.
+
+### Post-quantum checks
+
+- **Two implementations agree.** Keys made by libcrux (Rust) from fixed seeds match `@noble/post-quantum` (JavaScript) byte for byte, each opens the other's X-Wing ciphertexts, and JavaScript verifies Rust's hybrid signatures.
+- **Tampering fails.** A changed bit in a sealed note, a wrong purpose, a signature with only one valid half (ML-DSA or Ed25519), a changed file or version in `SIGNATURES.json`, or a different key: each is refused.
+- **Sign-in on a real server.** Against a local `wrangler dev` server: the old token works before the upgrade; a signed sign-in gives a session and retires the token; a replayed or stale signature, a broken half or another device's key is refused; a server without sign-in (old server) leaves the app on its token; locked-inbox notes go in sealed, are listed, opened and deleted; removing a device removes its sessions and notes.
+- **Old and new mixed.** An old app on a new server and a new app on an old server keep syncing.
 
 ## Real-model check
 
@@ -44,6 +53,7 @@ Each release build is installed on a real Android phone with these checks:
 
 - the APK signer matches the release key;
 - the Gemma model file is unchanged before and after the install;
+- the APK contains `libember_pq.so`, and the device signs in with its post-quantum key;
 - no crash after launch;
 - a few harmless sentences through the assistant: a question, a throwaway note added and then deleted, a setting changed and undone.
 

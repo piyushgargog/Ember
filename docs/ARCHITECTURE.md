@@ -24,10 +24,11 @@ Ember is local-first: the app on your device is the source of truth. Everything 
 | Part | Language | Where | What it does |
 | --- | --- | --- | --- |
 | App | TypeScript, SolidJS | `app/src` | Screens, Add or ask, parsing, reminders, money, sync |
-| Vault | Rust → WebAssembly | `rust/vault` | Key wrapping (Argon2id), XChaCha20-Poly1305 for records and attachments, backups, Drive batches, Secure Space, sync version vectors, reminder planning, reading Gemma's replies |
+| Vault | Rust → WebAssembly | `rust/vault` | Key wrapping (Argon2id), XChaCha20-Poly1305 for records and attachments, backups, Drive batches, Secure Space, sync version vectors, reminder planning, reading Gemma's replies, post-quantum sealing (X-Wing) and signatures (ML-DSA-65 + Ed25519) |
 | Gemma agent | TypeScript | `app/src/ai` | The look-decide-act loop, the answer schema, field checks, app jobs. See [GEMMA-AGENT.md](GEMMA-AGENT.md). |
-| Android glue | Kotlin | `app/android/app/src/main/java/app/yaad/plugins` | Gemma (LiteRT-LM, constrained decoding), bank SMS, exact alarms, widget, Quick Settings tile, passkeys, biometrics, background Drive uploads |
-| Server | Rust (workers-rs) | `server` | Serves the web app, the passkey domain (`assetlinks.json`), encrypted sync, phone alerts and the Drive copy |
+| Android glue | Kotlin | `app/android/app/src/main/java/app/yaad/plugins` | Gemma (LiteRT-LM, constrained decoding), bank SMS, exact alarms, widget, Quick Settings tile, passkeys, biometrics, background Drive and server sync (signs in through `rust/android`, JNI) |
+| Server | Rust (workers-rs) | `server` | Serves the web app, the passkey domain (`assetlinks.json`), signed device sign-in, encrypted sync, locked-inbox drops, phone alerts and the Drive copy |
+| Release signing | Rust | `rust/release-sign` | Password-locked release key, `SIGNATURES.json`, download checks |
 | Relays | Rust (Axum), Apps Script | `rust/relay`, `push-relay` | Optional: encrypted reminder pushes and Drive wake signals |
 
 ## A record's life
@@ -64,6 +65,8 @@ At no step does anything outside your devices hold the key.
 | `app/src/sync/` | Server sync, Drive, backups, Google Calendar, reminder pushes |
 | `app/src/crypto/` | The bridge to the Rust vault, passkeys |
 | `rust/vault/` | The vault crate |
+| `rust/android/` | Post-quantum signing for Android (JNI) |
+| `rust/release-sign/` | Release signing tool |
 | `rust/relay/` | The optional relay |
 | `server/` | Your own Ember server |
 | `hosting/` | Templates for hosting your own web copy |

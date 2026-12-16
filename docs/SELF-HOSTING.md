@@ -14,7 +14,7 @@ Ember has no central server, and its makers never see your data. Your vault is e
 1. Click the button above. Sign in to Cloudflare (create a free account if needed) and connect GitHub when it asks. Cloudflare copies the `server/` folder into a new repository in **your** GitHub account and deploys it to **your** Cloudflare account.
 2. If Cloudflare asks for a **workers.dev subdomain**, choose one, such as your name; your address becomes `ember.<subdomain>.workers.dev`. On the setup page, for **EMBER_SETUP_CODE** make up a long phrase (12 or more characters), such as `orange-kite-river-7421`. Write it down. Leave **ANDROID_APPS** as it is.
 3. Click **Deploy** and wait about two minutes. Your address appears at the end, such as `ember.yourname.workers.dev`. Open it in a browser: you should see Ember.
-4. Install the Android app: download `ember-<version>.apk` from the [latest release](https://github.com/piyushgargog/Ember/releases/latest), check its SHA-256 against the release notes, and open it on the phone.
+4. Install the Android app: download `ember-<version>.apk` from the [latest release](https://github.com/piyushgargog/Ember/releases/latest), check its SHA-256 against the release notes (from 0.1.7 you can also check its signature, see [Encryption → Verify a download](ENCRYPTION.md#verify-a-download)), and open it on the phone.
 5. In the app, choose **Create new vault**, set a master password, then type your server address and setup code. Ember creates your passkey on your own domain.
 6. Save the **Recovery Kit** (Secret Key + Recovery Code). Print it or write it down and keep it at home. Without it, nobody can open your vault if you lose the phone or forget the password, including the developer.
 7. On a computer, open your address and choose **I already have a vault → From your Ember server**. Type the setup code, then unlock with your Recovery Code (or password + Secret Key + passkey). Both devices now sync through your server.
@@ -25,7 +25,7 @@ Optional: **Settings → Offline AI** downloads Gemma (about 2.6 GB) once, from 
 
 | It stores | It never gets |
 | --- | --- |
-| Sealed sync files (random names, padded sizes), the times they change, the device names you type, and a hash of each device's token | Your password, Secret Key, passkey, Recovery Code, vault key, or any record in readable form |
+| Sealed sync files (random names, padded sizes), the times they change, the device names you type, hashes of device tokens and sessions, public keys, and sealed locked-inbox notes | Your password, Secret Key, passkey, Recovery Code, vault key, or any record in readable form |
 | Only if you connect Google (below): your OAuth client and its secret, Google's refresh token, each phone's push address, and which Drive file holds which sealed file | Reminder contents (they arrive already sealed) |
 
 Cloudflare runs the server, so Cloudflare can see the same things plus IP addresses, as any host would. Someone who learns your setup code can connect a device and delete or replace sealed files; they still cannot read them, and a replaced file fails its authentication check. Ten wrong setup codes lock pairing for 15 minutes.
@@ -157,12 +157,13 @@ Sync through your Ember server works in your own APK too: add your package and c
 
    ```sh
    cd app
+   npm run build-pq-android   # needs the Android NDK and: cargo install cargo-ndk
    npm run android
    cd android
    ./gradlew assembleRelease -PemberKeystoreProperties=/absolute/path/to/keystore.properties
    ```
 
-   On Windows use `gradlew.bat`. The APK is in `app/android/app/build/outputs/apk/release/`.
+   `build-pq-android` builds the post-quantum sign-in library (`libember_pq.so`). Without it the app still works and background sync keeps using the pairing token. On Windows use `gradlew.bat`. The APK is in `app/android/app/build/outputs/apk/release/`.
 5. Passkeys on Android: copy [`hosting/assetlinks.example.json`](../hosting/assetlinks.example.json) to `app/dist/.well-known/assetlinks.json` (or your hosting folder), fill in your package ID and the SHA-256 from `keytool -list -v -keystore ember-release.jks`, and deploy. Android then trusts your app for passkeys on your domain.
 6. Drive on Android: in the same Google Cloud project, create an **OAuth client ID → Android** with your package ID and the SHA-1 of your signing key. Ember finds it automatically.
 7. Background reminders (optional): register the app in Firebase, put `google-services.json` in `app/android/app/`, and set up a relay.

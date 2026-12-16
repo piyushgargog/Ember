@@ -55,6 +55,9 @@ Both devices must be paired with the same Ember server. Sync runs on its own; op
 **The same record appears twice.**
 It was edited on two devices while they were offline. Ember keeps both versions so nothing is lost; delete the one you don't want.
 
+**Can I write something down while Ember is locked?**
+Yes. On the unlock screen, tap **Note it now, add after unlock**; text shared into Ember while it is locked goes there too. You can also send a note from your laptop to your phone. The note is sealed at once, and after you unlock it waits in Add or ask for you to send.
+
 ## Vault and access
 
 **I got a new phone.**
@@ -62,6 +65,9 @@ Install Ember and open your vault with your master password, Secret Key and pass
 
 **I forgot my master password.**
 Use the Recovery Code on the Recovery Kit. If both are lost, nobody, including the developer, can open the vault. That is what keeps it private.
+
+**Is Ember safe against quantum computers?**
+The vault uses 256-bit symmetric keys, which quantum computers don't break. Where Ember uses public keys (signing in to your server, the locked inbox, release signatures), it uses hybrid post-quantum crypto: a classical algorithm and a lattice algorithm together. This is partly an experiment; see [Encryption → Post-quantum](ENCRYPTION.md#post-quantum).
 
 **I moved my web copy to a new address and my passkeys stopped working.**
 Passkeys belong to one web address. Open the vault with the Recovery Code on the new address and add a passkey there.

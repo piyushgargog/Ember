@@ -38,24 +38,26 @@ To change the setup code: Cloudflare dashboard → **Workers & Pages → ember �
 | Stored | Never stored |
 | --- | --- |
 | Sealed sync files (random names, sizes padded to 64 KB steps) and when they changed | Keys, passwords, passkeys, Recovery Codes, readable records |
-| Each device's name and a SHA-256 hash of its token | The device tokens themselves |
-| Times of wrong setup-code attempts (kept 15 minutes) | Your setup code |
+| Each device's name, a SHA-256 hash of its pairing token, its public sign-in key and inbox key, and hashes of 1-hour sessions | Device tokens, sessions or any private key |
+| Locked-inbox notes waiting for a device (sealed to that device's key, at most 100 each) | Their text |
+| Times of wrong setup codes and failed sign-ins (kept 15 minutes) | Your setup code |
 | If you connect Google: your OAuth client, its secret, Google's refresh token, each phone's push address, and which Drive file holds which sealed file | Reminder contents (they arrive already encrypted) |
 
 Cloudflare runs the Worker, so it can see what any host sees: IP addresses, request times and sizes. Workers logs (observability) are off in `wrangler.jsonc`.
 
 ## Protections
 
-- Every API call needs a device token. Tokens come only from pairing with the setup code.
-- Ten wrong setup codes lock pairing for 15 minutes.
-- Removing a device in **Settings → Sync** revokes its token at once. Changing the setup code revokes every token.
+- Every API call needs a device session or token. Tokens come only from pairing with the setup code.
+- After pairing, each device registers a hybrid post-quantum key (ML-DSA-65 + Ed25519) and signs in with it for 1-hour sessions. A signature is accepted once, within two minutes of its time. The pairing token stops working after the first signed sign-in; until then it keeps working, so a failed upgrade never cuts a device off.
+- Ten wrong setup codes or failed sign-ins lock both for 15 minutes.
+- Removing a device in **Settings → Sync** ends its sessions, token and waiting notes at once. Changing the setup code disconnects every device.
 - A new upload never overwrites an existing file. Devices check the vault header's version before replacing it.
 - Pages get strict headers: no framing, no referrer, HSTS, `nosniff`.
 - The API accepts at most 64 MB per file and 900 MB in total.
 
 ## Update
 
-`web.json` names the Ember web version and the prebuilt server, each with its SHA-256. At deploy time, `scripts/build.mjs` downloads both from GitHub Releases and refuses either one if its SHA-256 differs. Cloudflare then needs no Rust compiler. To build the server from source instead, set `EMBER_SERVER_FROM_SOURCE=1` (this needs Rust and `cargo install worker-build --version 0.9.0`). To update, copy the newer `server/web.json` (and any changed files) from [the Ember repository](https://github.com/piyushgargog/Ember/tree/main/server) into your copy. Cloudflare redeploys on each push to your repository.
+`web.json` names the Ember web version and the prebuilt server, each with its SHA-256. At deploy time, `scripts/build.mjs` downloads both from GitHub Releases and refuses either one if its SHA-256 differs. From 0.1.7, `web.json` also names the release's `SIGNATURES.json`; the build checks its hybrid ML-DSA-65 + Ed25519 signature against `release-key.pub` before downloading anything else. Cloudflare then needs no Rust compiler. To build the server from source instead, set `EMBER_SERVER_FROM_SOURCE=1` (this needs Rust and `cargo install worker-build --version 0.9.0`). To update, copy the newer `server/web.json` (and any changed files) from [the Ember repository](https://github.com/piyushgargog/Ember/tree/main/server) into your copy. Cloudflare redeploys on each push to your repository.
 
 To serve your own web build instead, deploy from your computer:
 

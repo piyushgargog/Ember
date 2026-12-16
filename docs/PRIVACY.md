@@ -10,7 +10,7 @@ This page lists every place your data can go, and what each place can see.
 | --- | --- | --- | --- |
 | Your phone or browser | Always | Your records, sealed in the device database | Everything, while unlocked |
 | `Documents/Ember` on Android | Every day | The last 7 encrypted backups | Nothing without your keys |
-| Your Ember server (your Cloudflare account) | If you paired one | Sealed, padded batches with random names; a hash of each device token | Sizes and times of sync |
+| Your Ember server (your Cloudflare account) | If you paired one | Sealed, padded batches with random names; hashes of device tokens and sessions; public keys; locked-inbox notes sealed to a device | Sizes and times of sync |
 | Your Google Drive (hidden app folder) | If you connected Google | The same sealed batches, and dated encrypted backups | Sizes and times |
 | Firebase Cloud Messaging | If you turned on phone alerts | Sealed wake-up messages for your phone | When reminders are due |
 | Google Calendar | Only for entries you choose to sync | Their titles and times | Those titles and times |
