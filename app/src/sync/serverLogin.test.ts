@@ -95,3 +95,12 @@ test('a failed sign-in never cuts the device off: it stays on its token and retr
   expect((await link()).pq).toBe('active')
   expect(server.active).toBe(true)
 })
+
+test('many calls at once share one sign-in', async () => {
+  const server = fakeServer()
+  await upgradeDeviceLogin()
+  expect(server.logins).toBe(1)
+  resetServerCache() // like a fresh app start: no session in memory
+  await Promise.all(Array.from({ length: 8 }, () => serverDevices()))
+  expect(server.logins).toBe(2)
+})

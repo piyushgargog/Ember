@@ -98,7 +98,10 @@ async function saveLink(link: ServerLink) {
 let session: { url: string; device: string; token: string; expires: number } | null = null
 
 /** Forget the in-memory link and session (they are read again from storage on next use). */
-export function resetServerCache() { cached = undefined; session = null }
+export function resetServerCache() { cached = undefined; session = null; signingIn = null }
+
+/** The sign-in in flight, shared: many calls at startup wait for one login instead of each signing in. */
+let signingIn: { key: string; promise: Promise<string> } | null = null
 
 /**
  * The bearer for a request: a session from a signed login once this device has its key, else the device token.
@@ -108,7 +111,16 @@ async function authToken(link: ServerLink, fresh = false): Promise<string> {
   if (!link.signSeed) return link.token
   const now = Date.now()
   if (!fresh && session && session.url === link.url && session.device === link.device && session.expires - 60_000 > now) return session.token
-  const seed = unb64(link.signSeed)
+  const key = `${link.url}\n${link.device}`
+  if (signingIn?.key === key) return signingIn.promise
+  const promise = signIn(link, link.signSeed).finally(() => { if (signingIn?.promise === promise) signingIn = null })
+  signingIn = { key, promise }
+  return promise
+}
+
+async function signIn(link: ServerLink, signSeed: string): Promise<string> {
+  const now = Date.now()
+  const seed = unb64(signSeed)
   let sig: Uint8Array
   try { sig = pqSign(seed, 'device-login', `ember-login/v1\n${link.device}\n${now}`) } finally { seed.fill(0) }
   const reply = await request(`${link.url}/api/v1/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: link.device, t: now, sig: b64(sig) }) })

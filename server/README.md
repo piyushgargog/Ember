@@ -57,7 +57,7 @@ Cloudflare runs the Worker, so it can see what any host sees: IP addresses, requ
 
 ## Update
 
-`web.json` names the Ember web version and the prebuilt server, each with its SHA-256. At deploy time, `scripts/build.mjs` downloads both from GitHub Releases and refuses either one if its SHA-256 differs. From 0.1.7, `web.json` also names the release's `SIGNATURES.json`; the build checks its hybrid ML-DSA-65 + Ed25519 signature against `release-key.pub` before downloading anything else. Cloudflare then needs no Rust compiler. To build the server from source instead, set `EMBER_SERVER_FROM_SOURCE=1` (this needs Rust and `cargo install worker-build --version 0.9.0`). To update, copy the newer `server/web.json` (and any changed files) from [the Ember repository](https://github.com/piyushgargog/Ember/tree/main/server) into your copy. Cloudflare redeploys on each push to your repository.
+`web.json` names the Ember web version and the prebuilt server, each with its SHA-256. At deploy time, `scripts/build.mjs` downloads both from GitHub Releases and refuses either one if its SHA-256 differs. From 0.1.7.1, `web.json` also names the release's `SIGNATURES.json`; the build checks its hybrid ML-DSA-65 + Ed25519 signature against `release-key.pub` before downloading anything else. Cloudflare then needs no Rust compiler. To build the server from source instead, set `EMBER_SERVER_FROM_SOURCE=1` (this needs Rust and `cargo install worker-build --version 0.9.0`). To update, copy the newer `server/web.json` (and any changed files) from [the Ember repository](https://github.com/piyushgargog/Ember/tree/main/server) into your copy. Cloudflare redeploys on each push to your repository.
 
 To serve your own web build instead, deploy from your computer:
 

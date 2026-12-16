@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "ember-server"
-version = "0.1.6"
+version = "0.1.7-1"
 dependencies = [
  "base64",
  "ember-vault",

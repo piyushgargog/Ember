@@ -22,7 +22,7 @@ if (web.signatures) {
   const doc = await checkRelease(web.signatures, readFileSync(join(root, 'release-key.pub'), 'utf8'), pinned)
   console.log(`Release ${doc.version} signature verified (ML-DSA-65 + Ed25519)`)
 } else {
-  console.warn('web.json names no release signatures (releases before 0.1.7): only the SHA-256 pins are checked.')
+  console.warn('web.json names no release signatures (releases before 0.1.7.1): only the SHA-256 pins are checked.')
 }
 
 run(process.execPath, [join(root, 'scripts', 'fetch-web.mjs')], { shell: false })

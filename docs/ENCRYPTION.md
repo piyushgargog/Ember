@@ -103,14 +103,14 @@ A large quantum computer would break today's public-key crypto (X25519, Ed25519,
 - **Connection to your server.** Cloudflare's TLS already agrees keys with `X25519MLKEM768`, so the network leg is hybrid post-quantum. (Data is sealed before it leaves the device in any case.)
 - **Locked inbox.** Each device has an X-Wing key pair (X25519 + ML-KEM-768, [draft-connolly-cfrg-xwing-kem-06](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/)). Notes written on the lock screen, text shared into Ember while locked, and notes sent from another of your devices are sealed to that key at once. Its 32-byte seed is sealed with the data key (AD `ember/inbox/key/v1`), so a drop opens only after unlock. A drop is `version ‖ X-Wing ciphertext ‖ nonce ‖ XChaCha20-Poly1305 ciphertext`, key = BLAKE2b("ember/inbox/v1", shared secret), and the associated data binds the purpose and the KEM ciphertext. Devices publish their inbox key to your server with a tag `HMAC-SHA-512/256(BLAKE2b("ember/inbox/pk-tag/v1", data key), device id ‖ key)`; other devices keep only keys whose tag checks out, so the server cannot slip in its own key.
 - **Device sign-in.** Each device has a hybrid signing key from one 32-byte seed (ML-DSA-65 and Ed25519 keys derived with BLAKE2b domains). It registers the public key once with its old token, then signs `ember-login/v1 ‖ device ‖ time` for a 1-hour session. The server accepts a signature once, within two minutes of its time. The old token is retired only after the first signed sign-in succeeds, so an upgrade that fails never disconnects a device. The Android background sync signs with the same Rust code (`rust/android`, JNI).
-- **Release signatures.** Every release from 0.1.7 has `SIGNATURES.json`: the SHA-256 and size of each file, signed with the release key (hybrid ML-DSA-65 + Ed25519). The key's seed is kept locked with Argon2id + a password on the developer's computer. Deploying a server checks this signature before anything is downloaded or built.
+- **Release signatures.** Every release from 0.1.7.1 has `SIGNATURES.json`: the SHA-256 and size of each file, signed with the release key (hybrid ML-DSA-65 + Ed25519). The key's seed is kept locked with Argon2id + a password on the developer's computer. Deploying a server checks this signature before anything is downloaded or built.
 
 Signatures use the FIPS 204 context string `ember/sig/v1/<purpose>` (and the same prefix for Ed25519), so a sign-in signature can never pass as a release signature. libcrux results are checked against a second implementation (`@noble/post-quantum`): the same keys from the same seeds, and each other's ciphertexts and signatures.
 
 ### Verify a download
 
 ```
-cargo run --release -p ember-release-sign -- verify --public server/release-key.pub --sigs SIGNATURES.json ember-0.1.7.apk
+cargo run --release -p ember-release-sign -- verify --public server/release-key.pub --sigs SIGNATURES.json ember-0.1.7.1.apk
 ```
 
 It prints `OK` per file and refuses a changed file or a signature from any other key.
