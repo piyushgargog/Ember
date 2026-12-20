@@ -11,5 +11,5 @@ crate-type = ["cdylib"]
 
 [dependencies]
 ember-vault = { path = "../vault" }
-jni = "0.21"
+jni = "0.22"
 zeroize = "1"
