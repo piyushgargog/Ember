@@ -29,7 +29,7 @@
     "@fontsource-variable/bricolage-grotesque": "5.3.2",
     "@fontsource-variable/instrument-sans": "5.3.1",
     "@huggingface/transformers": "4.3.2",
-    "@indic-transliteration/sanscript": "1.3.10",
+    "@indic-transliteration/sanscript": "2.0.0",
     "@mediapipe/tasks-genai": "^0.10.30",
     "chrono-node": "^2.10.3",
     "dexie": "^4.4.7",
