@@ -9,7 +9,7 @@ description = "Signs Ember release files with a hybrid ML-DSA-65 + Ed25519 key (
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 base64 = "0.23.1"
 ember-vault = { path = "../vault" }
-getrandom = "0.3"
+getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

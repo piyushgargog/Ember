@@ -16,7 +16,7 @@ argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "ze
 base64 = "0.23.1"
 blake2 = "0.11.0"
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
-getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 hmac = "0.13"
 libcrux-ed25519 = "0.0.12"
 libcrux-curve25519 = "0.0.11"
