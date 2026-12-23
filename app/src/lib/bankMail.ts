@@ -129,8 +129,7 @@ export async function scanMail(interactive = false): Promise<number> {
     await now.updateSettings({ mailLastRead: newest, smsUnread: [...(now.settings.smsUnread ?? []), ...unread].slice(-50), mailScan: { at: Date.now(), read: messages.length, added, matched, skipped } })
     await setMeta('mailSeen', [...seen, ...fresh].slice(-1000))
     return added
-  } catch (error) {
-    const err = error instanceof Error && error.message === 'Google API 403' ? new Error('Google did not allow reading Gmail. Turn on the Gmail API in your Google project, then allow Gmail when Google asks.') : error
+  } catch (err) {
     const now = useVault.getState()
     if (now.status === 'unlocked') await now.updateSettings({ mailScan: { at: Date.now(), error: err instanceof Error ? err.message : String(err) } }).catch(() => null)
     throw err
