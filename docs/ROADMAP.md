@@ -22,7 +22,7 @@ Ember has one goal: your whole everyday life in one place that only you can open
 | Android app | Released: [0.1.7.2](https://github.com/piyushgargog/Ember/releases/latest) |
 | Web app and your own server | Released |
 | Laptop app for Windows | Built and in testing, not released. See [DESKTOP.md](DESKTOP.md) |
-| Laptop app for Linux and Mac | Linux: builds and passes its tests, some parts are still missing. Mac: planned after it |
+| Laptop app for Linux and Mac | Both build and pass their tests. Notifications, the tray icon, quick add and updates are still missing there |
 
 ## What comes next, in this order
 

@@ -1,6 +1,6 @@
 # Ember for laptops
 
-A native app written in Rust. It is not released yet. It is made for Windows first. It also builds and passes its tests on Linux, but notifications, the icon beside the clock, quick add and updates exist only on Windows so far. macOS comes after that.
+A native app written in Rust. It is not released yet. It is made for Windows first. It also builds and passes its tests on Linux and macOS, but notifications, the icon beside the clock, quick add and updates exist only on Windows so far.
 
 ## Parts
 
