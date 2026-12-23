@@ -237,6 +237,31 @@ impl Ember {
     }
 }
 
+/// The side of the tray picture, in pixels.
+#[cfg(not(target_os = "macos"))]
+pub const FLAME: i32 = 32;
+
+/// A small flame, red, green, blue and alpha, drawn here so that no picture decoder is needed.
+#[cfg(not(target_os = "macos"))]
+pub fn flame() -> Vec<u8> {
+    const SIZE: i32 = FLAME;
+    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    let inside = |x: f32, y: f32, scale: f32| {
+        // A drop: a circle below, narrowing to a tip above.
+        let (x, y) = ((x - 16.) / scale, (y - 20.) / scale);
+        if y > 0. { x * x + y * y < 100. } else { x.abs() < 10. * (1. + y / 18.).max(0.).powf(0.75) }
+    };
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let part = |scale: f32, down: f32| (0..16).filter(|n| inside(x as f32 + (n % 4) as f32 / 4. + 0.125, y as f32 - down + (n / 4) as f32 / 4. + 0.125, scale)).count() as f32 / 16.;
+            let (outer, inner) = (part(1., 0.), part(0.5, 4.));
+            let mix = |a: f32, b: f32| (a + (b - a) * inner) as u8;
+            pixels.extend([mix(255., 255.), mix(122., 224.), mix(26., 170.), (outer * 255.) as u8]);
+        }
+    }
+    pixels
+}
+
 #[cfg(test)]
 mod tests {
     use core::prelude::v1::test;

@@ -1,6 +1,6 @@
 # Ember for laptops
 
-A native app written in Rust. It is not released yet. It is made for Windows first. It also builds and passes its tests on Linux and macOS, but notifications, the icon beside the clock, quick add and updates exist only on Windows so far.
+A native app written in Rust. It is not released yet. It is made for Windows first. On Linux it has everything except updates from inside the app and a ready package; it was tested on Ubuntu with a stand-in for the desktop, not yet on a real Linux desktop. On macOS it builds and passes its tests, but has no notifications, icon beside the clock, quick add or updates yet.
 
 ## Parts
 
@@ -47,6 +47,14 @@ A native app written in Rust. It is not released yet. It is made for Windows fir
 - The microphone can need a moment to wake up. Ember says "Listening" only once sound arrives.
 - The recording is kept in memory only, never in a file, and goes only to Ember's own AI process. Locking stops it.
 - Without the Gemma file there is no microphone button.
+
+## On Linux
+
+- Files are in `~/.local/share/Ember`. The secrets are in the desktop's key store (Secret Service: GNOME Keyring or KWallet). It must be running and unlocked.
+- Notifications work on every desktop that follows freedesktop.org. Locked, they do not say what they are about, and locking takes the open ones away.
+- The icon needs a panel that shows such icons: KDE, Ubuntu and most others do, plain GNOME needs the AppIndicator extension. Without one, closing the window ends Ember.
+- Quick add: in your desktop's keyboard settings, give a shortcut the command `ember --quick-add`. It works on Wayland and X11 alike, because the desktop owns the shortcut.
+- "Start when you sign in" writes `~/.config/autostart/ember.desktop`.
 
 ## Setup and updates
 

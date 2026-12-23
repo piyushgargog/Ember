@@ -62,7 +62,7 @@ pub struct Home {
     /// Counts closed windows, so that an old lock timer does nothing after coming back.
     closed: u64,
     pub update: crate::update::Update,
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     tray: Option<crate::tray::Tray>,
 }
 
@@ -76,22 +76,22 @@ pub fn start(demo: bool, hidden: bool, cx: &mut App) {
     };
     let (tell, mut events) = futures::channel::mpsc::unbounded();
     let vault = vault.shared();
-    let stays = !demo && cfg!(windows);
+    let stays = !demo && cfg!(not(target_os = "macos"));
     let choices = choices();
     RINGS.store(choices.ring, Relaxed);
     if stays {
         toast::register();
     }
     let bell = stays.then(|| Bell::start(vault.clone(), tell.clone()));
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     let tray = stays.then(|| crate::tray::Tray::new(tell.clone(), choices.quick_add)).flatten();
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     let stays = tray.is_some();
     cx.set_quit_mode(if stays { QuitMode::Explicit } else { QuitMode::LastWindowClosed });
     system::listen(tell);
     cx.set_global(Home {
         vault, server, demo, problem, bell, choices, window: None, closed: 0, update: Default::default(),
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         tray,
     });
     if !demo {
@@ -246,7 +246,7 @@ impl Home {
         let bytes = serde_json::to_vec(&choices).map_err(|error| Error::Storage(error.to_string()))?;
         std::fs::write(choices_file()?, bytes).map_err(|error| Error::Storage(error.to_string()))?;
         RINGS.store(choices.ring, Relaxed);
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         if let Some(tray) = &mut self.tray {
             tray.shortcut(choices.quick_add);
         }
@@ -259,9 +259,9 @@ impl Home {
 
     /// Whether the shortcut could be taken; another program may own it.
     pub fn shortcut_works(&self) -> bool {
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         return self.tray.as_ref().is_some_and(|tray| tray.has_shortcut());
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         false
     }
 }

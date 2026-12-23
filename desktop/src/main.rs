@@ -25,6 +25,9 @@ mod toast;
 mod today;
 #[cfg(windows)]
 mod tray;
+#[cfg(target_os = "linux")]
+#[path = "tray_linux.rs"]
+mod tray;
 mod ui;
 mod unlock;
 mod update;

@@ -197,13 +197,91 @@ pub fn listen(tell: crate::home::Tell) {
     });
 }
 
-#[cfg(not(windows))]
-pub fn first(_: &str) -> bool {
-    true
+/// Whether Ember starts, without a window, when the user signs in to the desktop.
+#[cfg(target_os = "linux")]
+fn autostart() -> Result<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
+    Ok(base.ok_or_else(|| Error::Storage("No folder for settings".into()))?.join("autostart").join(format!("{}.desktop", profile().to_lowercase())))
 }
 
-#[cfg(not(windows))]
-pub fn listen(_: crate::home::Tell) {}
+#[cfg(target_os = "linux")]
+pub fn starts_itself() -> bool {
+    autostart().is_ok_and(|file| file.exists())
+}
+
+#[cfg(target_os = "linux")]
+pub fn start_itself(on: bool) -> Result<()> {
+    let failed = |error: std::io::Error| Error::Storage(error.to_string());
+    let file = autostart()?;
+    if !on {
+        return std::fs::remove_file(file).map_err(failed);
+    }
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(failed)?;
+    }
+    // An AppImage runs from a folder that changes at every start; it says where the file itself is.
+    let program = std::env::var_os("APPIMAGE").map(PathBuf::from).map_or_else(std::env::current_exe, Ok).map_err(failed)?;
+    std::fs::write(file, autostart_entry(&program.display().to_string())).map_err(failed)
+}
+
+#[cfg(target_os = "linux")]
+fn autostart_entry(program: &str) -> String {
+    // The rules of the Exec key: quote, escape, and a percent sign is written twice.
+    let program: String = program.chars().filter(|letter| !letter.is_control()).flat_map(|letter| match letter {
+        '\\' => vec!['\\'; 4],
+        '"' | '`' | '$' => vec!['\\', '\\', letter],
+        '%' => vec!['%', '%'],
+        _ => vec![letter],
+    }).collect();
+    format!("[Desktop Entry]\nType=Application\nName=Ember\nIcon=ember\nExec=\"{program}\" --hidden\n")
+}
+
+/// Whether this is the only Ember of its profile. If not, the running one is asked to do `wish` ("show" or "quick").
+#[cfg(unix)]
+pub fn first(wish: &str) -> bool {
+    use std::{io::Write as _, os::unix::net::UnixStream};
+    let Ok(folder) = folder() else { return true };
+    // The lock ends with the program, also after a crash. The file is kept open on purpose.
+    let Ok(lock) = std::fs::File::create(folder.join("running.lock")) else { return true };
+    if lock.try_lock().is_ok() {
+        std::mem::forget(lock);
+        return true;
+    }
+    if let Ok(mut door) = UnixStream::connect(folder.join("ember.sock")) {
+        door.write_all(wish.as_bytes()).ok();
+    }
+    false
+}
+
+/// Hears the wishes of later starts.
+#[cfg(unix)]
+pub fn listen(tell: crate::home::Tell) {
+    use std::{io::Read as _, os::unix::net::UnixListener, time::Duration};
+    let Ok(door) = folder().map(|folder| folder.join("ember.sock")) else { return };
+    // Left over from an Ember that did not end by itself; `first` made sure that no other one runs.
+    std::fs::remove_file(&door).ok();
+    let listener = match UnixListener::bind(&door) {
+        Ok(listener) => listener,
+        Err(error) => return eprintln!("later starts are not heard: {error}"),
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            stream.set_read_timeout(Some(Duration::from_secs(1))).ok();
+            let mut wish = String::new();
+            if stream.take(16).read_to_string(&mut wish).is_err() {
+                continue;
+            }
+            let event = match wish.as_str() {
+                "show" => crate::home::Event::Show,
+                "quick" => crate::home::Event::QuickAdd,
+                _ => continue,
+            };
+            if tell.unbounded_send(event).is_err() {
+                return;
+            }
+        }
+    });
+}
 
 /// Held while a file window is open, so pressing the button again does not open a second one.
 pub struct Choosing;
@@ -219,5 +297,14 @@ impl Choosing {
 impl Drop for Choosing {
     fn drop(&mut self) {
         CHOOSING.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn a_folder_name_cannot_add_a_command() {
+        assert!(super::autostart_entry("/opt/My Ember/ember").contains("Exec=\"/opt/My Ember/ember\" --hidden\n"));
+        assert!(super::autostart_entry("/a\" --x 100%\nExec=evil$").contains("Exec=\"/a\\\\\" --x 100%%Exec=evil\\\\$\" --hidden\n"));
     }
 }
