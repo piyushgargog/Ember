@@ -58,7 +58,7 @@ export function alertsFor(records: AnyRecord[], from: number, to: number): Alert
     } else if (isUdhaar(r)) {
       const left = remaining(r)
       if (left <= 0) continue
-      const due = udhaarDueAt(r), who = r.person?.trim() || 'Someone'
+      const due = udhaarDueAt(r), who = r.person?.trim() || (r.kind === 'lent' ? 'Someone' : 'someone')
       out.push({ key: `udhaar:${r.id}:${due}`, recId: r.id, title: r.kind === 'lent' ? `${who} owes you ₹${left}` : `You owe ${who} ₹${left}`, body: 'Lent and borrowed', at: Math.max(due, snoozed) })
     } else if (r.type === 'med') {
       const m = r as Med

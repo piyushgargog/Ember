@@ -203,7 +203,7 @@ function parseInner(input: string, now: Date): Proposal {
     return { type: 'item', fields: { title: cap(t), place: '' }, summary: 'Where is it' }
   }
   // "passport is in the top drawer": only for places people keep things in, so "meeting is in delhi" stays a task.
-  const isIn = due === undefined && s.match(/^\s*(?!(?:where|what|which|who|how|is|are)\b)(?:(?:my|the|i|kept|put) )*(.+?) (?:is |are )?(?:kept |lying )?(in|inside|on|under|behind|near) ((?:the |my )?(?:\w+ ){0,4}(?:drawer|almirah|almari|cupboard|wardrobe|closet|cabinet|shelf|locker|safe|bag|backpack|purse|wallet|box|table|desk|fridge|rack|pocket|suitcase|trunk|bed)s?)\s*$/)
+  const isIn = due === undefined && s.match(/^(?!\s*(?:where|what|which|who|how|is|are)\b)\s*(?:(?:my|the|i|kept|put) )*(.+?) (?:is |are )?(?:kept |lying )?(in|inside|on|under|behind|near) ((?:the |my )?(?:\w+ ){0,4}(?:drawer|almirah|almari|cupboard|wardrobe|closet|cabinet|shelf|locker|safe|bag|backpack|purse|wallet|box|table|desk|fridge|rack|pocket|suitcase|trunk|bed)s?)\s*$/)
   if (isIn && has(/\b(?:is|are|kept|put)\b/)) {
     const what = clean(isIn[1]), place = clean(/^in/.test(isIn[2]) ? isIn[3] : `${isIn[2]} ${isIn[3]}`)
     return { type: 'item', fields: { title: cap(what), place }, summary: `"${what}": ${place}` }

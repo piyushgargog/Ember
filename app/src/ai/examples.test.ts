@@ -15,6 +15,7 @@ test.each([
   ['I put the charger in my blue bag', { type: 'item', fields: { title: 'Charger' } }],
   ['Rahul owes me 700', { type: 'expense', fields: { kind: 'lent', amount: 700, person: 'Rahul' } }],
   ['I owe Neha 300', { type: 'expense', fields: { kind: 'borrowed', amount: 300, person: 'Neha' } }],
+  ['where is my passport in the drawer', { type: 'task' }],
   ['meeting is in Delhi', { type: 'task' }],
   ['put milk in the fridge at 6 pm', { type: 'task' }],
   ['medicine at 9 pm', { type: 'med', fields: { times: ['21:00'] } }],
