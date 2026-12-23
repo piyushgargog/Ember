@@ -97,6 +97,7 @@ With your permission, Android reads new bank SMS on the phone:
 | Decide | Gemma on the device | One JSON answer; on Android it is constrained to `AGENT_SCHEMA` while it is written |
 | Check | `agent.ts`, `fields.ts` | Refs must be ones it was shown; fields and values must fit; unknown jobs or settings void the answer |
 | Ask | `agent.ts` | Delete needs your own word and your Confirm; the same step on unnamed records asks "which one?" |
+| Follow your words | `assistant.ts` | The day, amount or medicine time you said wins over what Gemma wrote; correcting something never adds a new entry beside it |
 | Act | `agent.ts`, `appActions.ts` | Every record is checked before anything is written; a failure halfway is rolled back; one Undo restores every record |
 | Second look | `secondOpinion()` in `assistant.ts` | When the parser answered at once, Gemma reads the request in the background; if it understood something else, both are shown and nothing changes until the user picks |
 
@@ -119,6 +120,7 @@ When you ask to change something, Gemma sees record names only, so instructions 
 - **Your own server per person** means no shared infrastructure to attack and nothing for the developer to run. The cost is a one-time five-minute setup.
 - **A small on-device model** keeps every word private and works offline. It is weaker than a cloud model, so Ember gives it facts instead of asking it to count, checks every value it writes, and keeps Undo on everything.
 - **Padding and random names** cost a little storage and bandwidth, and hide what you store.
+- **Two copies of the rules, for now.** The laptop app has the parser, reminders and assistant in Rust (`rust/core`), the phone and web app have them in TypeScript. Recorded results of thousands of sentences and random edits are replayed on both, so they cannot drift apart unnoticed. The plan is one Rust core for all ([ROADMAP.md](ROADMAP.md)).
 - **Rust for the vault** gives one audited implementation for web and Android, and memory that is wiped after use.
 
 ## Scale

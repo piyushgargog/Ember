@@ -1,12 +1,22 @@
 # Ember
 
-Ember is a private life organizer for Android and the web. The app is in English; tell it things in English, Hindi or Hinglish, typed or spoken: tasks, reminders, bills, spending, money you lent, notes, birthdays, document expiry dates, medicines and where you kept something. Everything is encrypted on your device before it is stored or synced, and the AI runs offline on your phone.
+Ember is a private life organizer for Android and the web. The app is in English; tell it things in English, Hindi or Hinglish, typed or spoken: tasks, reminders, bills, spending, money you lent, notes, birthdays, document expiry dates, medicines and where you kept something. Everything is encrypted on your device before it is stored or synced, and the AI runs offline on your own device. It does not just answer: it finds the record, changes it, and gives you one Undo.
 
-**Get the Android app:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Your own server (5 min, free):** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Gemma agent:** [docs/GEMMA-AGENT.md](docs/GEMMA-AGENT.md) · **Security:** [SECURITY.md](SECURITY.md) · **FAQ:** [docs/FAQ.md](docs/FAQ.md)
+**Get the Android app:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Your own server (5 min, free):** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Gemma agent:** [docs/GEMMA-AGENT.md](docs/GEMMA-AGENT.md) · **Security:** [SECURITY.md](SECURITY.md) · **Where Ember is going:** [docs/ROADMAP.md](docs/ROADMAP.md) · **FAQ:** [docs/FAQ.md](docs/FAQ.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/piyushgargog/Ember/tree/main/server)
 
 Every person runs Ember on their own: the app on the phone, plus a small server in their own free Cloudflare account for the web app, passkeys and encrypted sync. Nothing goes through the developer.
+
+## Where Ember stands
+
+| | Today |
+| --- | --- |
+| **Android and web** | Released. Version 0.1.7.1; the next one brings the new look and English texts everywhere |
+| **Laptop** | A native Windows app in Rust is built and in testing. Not released yet; Linux and Mac follow. See [docs/DESKTOP.md](docs/DESKTOP.md) |
+| **AI** | Gemma 4 acts on your records offline, in English, Hindi and Hinglish |
+| **Security** | End-to-end encrypted, your own server, post-quantum sign-in, inbox and release signatures |
+| **Next** | The Windows release, then one shared Rust core under every version. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
 ## What it does
 
@@ -14,11 +24,11 @@ Every person runs Ember on their own: the app on the phone, plus a small server 
 
 | You say | Ember adds |
 | --- | --- |
-| `kal shaam 6 baje mummy ko call karna` | Task, reminder tomorrow 6 pm |
+| `call mom tomorrow at 6 pm`, or `kal shaam 6 baje mummy ko call karna` | Task, reminder tomorrow 6 pm |
 | `remind me to drink water every 30 mins from 8am to 11pm` | Reminder every 30 minutes, 8 am–11 pm, until you stop it |
 | `netflix bill 199 every month on 5th` | Monthly bill with a reminder |
 | `250 lunch pe kharch hue` | Expense ₹250, Food |
-| `rahul ko 500 udhaar diye` | Udhaar: Rahul owes you ₹500, with a reminder in a week |
+| `lent Rahul 500`, or `rahul ko 500 udhaar diye` | Rahul owes you ₹500, with a reminder in a week |
 | `my passport expires on 12 march 2030` | Expiry date with a reminder before it |
 | `subah shaam BP ki goli lena` | Medicine at 9 am and 6 pm |
 
@@ -26,7 +36,7 @@ New things are saved at once and the card offers **Undo** and **Edit**.
 
 **Gemma runs the app for you, offline.** Ember carries an on-device AI agent: Gemma 4 reads your records, decides what to do, and does it at once, with one **Undo**. It works in Hinglish, English and Hindi (देवनागरी too), and nothing leaves the phone:
 
-- `gym wala task done kar do` → finds the task and marks it done.
+- `mark gym done`, or `gym wala task done kar do` → finds the task and marks it done.
 - `is hafte ke bill dikhao aur wifi wala paid kar do` → lists the week's bills and marks Wifi paid.
 - `rent ka amount 16000 kar do aur 3 din pehle yaad dilana` → changes those two fields of the Rent bill.
 - `budget 20000 kar do aur sms check karke money dikhao` → changes the setting, reads bank SMS, opens Money.
@@ -35,6 +45,7 @@ New things are saved at once and the card offers **Undo** and **Edit**.
 - `vitamin d ka time 9 aur raat 9 baje kar do` → medicine times 09:00 and 21:00.
 - `groceries note mein eggs bhi jod do` → adds a line to that note; the old text stays.
 - `रेंट का अमाउंट 16000 कर दो` → the same change, said in Hindi script.
+- `rahul ko 500 nahi 700 diye the` → corrects that amount and adds nothing new.
 - `bill paid kar do` with two bills due → asks which one instead of guessing.
 
 On the phone, the engine holds Gemma to Ember's answer format while it writes (constrained decoding), so even the small model cannot produce a broken answer. All the steps, examples and limits are in [docs/GEMMA-AGENT.md](docs/GEMMA-AGENT.md).
@@ -85,6 +96,8 @@ npm run build    # static site in app/dist
 
 Android: install Android Studio, then `npm run android` in `app` and build `app/android` with Gradle (`./gradlew assembleDebug`, or `assembleRelease -PemberKeystoreProperties=<path>` with your own key).
 
+Laptop app: `cargo run --release` in `desktop`. See [docs/DESKTOP.md](docs/DESKTOP.md).
+
 Hosting your own web copy, Google Drive sync, your own APK and the reminder relay are covered step by step in [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 
 ## Repository
@@ -94,13 +107,15 @@ Hosting your own web copy, Google Drive sync, your own APK and the reminder rela
 | `app/` | SolidJS + TypeScript app (web and Android via Capacitor) |
 | `app/src/ai/` | Assistant, the Gemma tool loop (`agent.ts`), voice |
 | `app/src/lib/` | Parsing, reminders, money, bank SMS, backups |
+| `rust/core/` | The shared core: storage, sync, parser, reminders and the assistant's rules. The laptop app runs on it |
+| `desktop/` | The laptop app (Rust, GPUI) and its AI worker |
 | `rust/vault/` | Encryption, vault format, backups, Drive batches, post-quantum sealing and signatures (compiled to WebAssembly; also published as the npm package `@piyushgargog/ember-vault`) |
 | `rust/android/` | The same signatures for Android's background sync (JNI) |
 | `rust/release-sign/` | Signs releases and checks downloads |
 | `rust/relay/`, `push-relay/` | Optional reminder relays (the Rust relay is also a Docker image: `ghcr.io/piyushgargog/ember-relay`) |
 | `server/` | Your own Ember server in Rust: Cloudflare Worker for the web app, passkey domain (`assetlinks.json`), encrypted sync, phone alerts and the Drive copy |
 | `hosting/` | Header and hosting templates for your own web copy |
-| `docs/` | [Self-hosting](docs/SELF-HOSTING.md), [Gemma agent](docs/GEMMA-AGENT.md), [encryption](docs/ENCRYPTION.md), [system design](docs/SYSTEM-DESIGN.md), [architecture](docs/ARCHITECTURE.md), [privacy and data flow](docs/PRIVACY.md), [FAQ](docs/FAQ.md), [testing](docs/TESTING.md) |
+| `docs/` | [Self-hosting](docs/SELF-HOSTING.md), [Gemma agent](docs/GEMMA-AGENT.md), [encryption](docs/ENCRYPTION.md), [system design](docs/SYSTEM-DESIGN.md), [architecture](docs/ARCHITECTURE.md), [privacy and data flow](docs/PRIVACY.md), [laptop app](docs/DESKTOP.md), [roadmap](docs/ROADMAP.md), [FAQ](docs/FAQ.md), [testing](docs/TESTING.md) |
 
 ## License
 

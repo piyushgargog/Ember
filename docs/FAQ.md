@@ -26,10 +26,18 @@ Yes: Hinglish, English and Hindi in Devanagari all work, typed or spoken. The ap
 **It is slow.**
 The first answer after opening Ember loads the model (a few seconds). After that, E2B usually answers in a few seconds on the phone GPU. Simple adds like `kal 5 baje dentist` use the built-in parser and are instant.
 
-**What is "Gemma ne alag samjha"?**
+**What is "Gemma understood it differently"?**
 The built-in parser answered first, then Gemma read the same words and understood something else. Tap the one you meant; until then nothing more changes.
 
 More: [GEMMA-AGENT.md](GEMMA-AGENT.md).
+
+## The laptop app
+
+**Is there an app for my laptop?**
+A native Windows app is built and in testing, but not released. Until then, open your own Ember server's address in the browser. Linux and Mac come after Windows. See [ROADMAP.md](ROADMAP.md).
+
+**Will it use the same data?**
+Yes: the same vault, the same server and the same encryption. It keeps a sealed copy on the laptop, so it also works offline.
 
 ## Reminders
 

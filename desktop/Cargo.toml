@@ -1,0 +1,52 @@
+[package]
+name = "ember-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "LicenseRef-Ember"
+description = "Ember's native laptop app: private life organizer with an offline Gemma agent"
+
+[[bin]]
+name = "ember"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+cpal = "0.18"
+ember-ai = { path = "ai" }
+ember-core = { path = "../rust/core" }
+futures = "0.3"
+gpui-kit = "=1.1.0"
+jiff = "1.1"
+keyring = "4.2.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = "1"
+
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+global-hotkey = "0.11"
+tray-icon = "0.29"
+windows-registry = "0.6"
+windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Security_Credentials", "Security_Cryptography", "Storage_Streams"] }
+
+[workspace]
+
+[profile.release]
+strip = true
+lto = "thin"
+
+# Password hashing without optimisation takes many seconds.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+# Checking a 2.6 GB model file too.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3

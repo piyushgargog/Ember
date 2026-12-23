@@ -1,3 +1,10 @@
 # Ember app
 
-See the [root setup guide](../README.md) for the web, Android and optional connections.
+The web and Android app: SolidJS and TypeScript, packed for Android with Capacitor. Encryption comes from `rust/vault`, compiled to WebAssembly.
+
+- Set up and build: [root README](../README.md#build-from-source)
+- How the parts fit together: [ARCHITECTURE.md](../docs/ARCHITECTURE.md)
+- The Gemma agent (`src/ai`): [GEMMA-AGENT.md](../docs/GEMMA-AGENT.md)
+- Tests: [TESTING.md](../docs/TESTING.md)
+
+Every text the app shows is in English. Hindi and Hinglish belong in what the user types or says, and in the parser. After changing a rule in `src/ai` or `src/lib`, change `rust/core` as well ([DESKTOP.md](../docs/DESKTOP.md#build-and-test)).

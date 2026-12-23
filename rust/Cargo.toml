@@ -1,5 +1,5 @@
 [workspace]
-members = ["vault", "relay", "release-sign", "android"]
+members = ["vault", "core", "relay", "release-sign", "android"]
 resolver = "3"
 
 [profile.release]
