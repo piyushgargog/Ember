@@ -20,3 +20,11 @@ test('Undo puts changed records back and removes the ones that were added', asyn
   expect(state.records.c.deletedAt).toBe(1)
   expect(state.records.b).toEqual({ id: 'b', title: 'same' })
 })
+
+test('Undo never overwrites a newer edit', async () => {
+  const edit = (title: string, updatedAt: number) => { state.records = { ...state.records, a: { id: 'a', title, updatedAt } as never } }
+  const undo = await withUndo(async () => { edit('by Gemma', 2) })
+  edit('by the user', 3)
+  await expect(undo()).rejects.toThrow('phir badla')
+  expect(state.records.a.title).toBe('by the user')
+})
