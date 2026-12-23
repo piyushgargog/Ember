@@ -11,7 +11,7 @@ Ember has one goal: your whole everyday life in one place that only you can open
 | **The AI acts** | Gemma finds the record, changes it, and offers one Undo. It is not a chat window beside your notes |
 | **The AI is offline** | It runs on your phone, laptop or browser. No record goes to a cloud AI, and there is no AI bill |
 | **Speak the way you speak** | English, Hindi and Hinglish, typed or spoken. The app itself is in plain English |
-| **More than notes** | Tasks, reminders that keep nudging, bills, spending from bank SMS, who owes whom, medicines, dates, document expiry, where things are, and a vault |
+| **More than notes** | Tasks, reminders that keep nudging, bills, spending from bank SMS and bank email, who owes whom, medicines, dates, document expiry, where things are, and a vault |
 | **Your own server** | A small encrypted server in your own free Cloudflare account. The developer runs nothing and sees nothing |
 | **Ready for quantum computers** | Device sign-in, the locked inbox and release files use hybrid post-quantum cryptography, checked against a second implementation |
 

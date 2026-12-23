@@ -10,9 +10,10 @@ import { serverGoogleToken, serverLink } from './server'
 const DEFAULT_WEB_CLIENT_ID = import.meta.env.VITE_EMBER_GOOGLE_CLIENT_ID as string | undefined
 export const getClientId = async () => (await getMeta<string>('googleClientId')) || DEFAULT_WEB_CLIENT_ID
 
-type GoogleService = 'drive' | 'calendar'
+type GoogleService = 'drive' | 'calendar' | 'gmail'
 const EMAIL_SCOPE = 'https://www.googleapis.com/auth/userinfo.email'
-const scopesFor = (service: GoogleService) => [`https://www.googleapis.com/auth/${service === 'drive' ? 'drive.appdata' : 'calendar'}`, EMAIL_SCOPE]
+const SCOPE = { drive: 'drive.appdata', calendar: 'calendar', gmail: 'gmail.readonly' }
+const scopesFor = (service: GoogleService) => [`https://www.googleapis.com/auth/${SCOPE[service]}`, EMAIL_SCOPE]
 
 interface GoogleAuthPlugin {
   authorize(o: { scopes: string[]; interactive: boolean }): Promise<{ accessToken: string }>
@@ -128,8 +129,9 @@ async function rememberToken(service: GoogleService, value: string, expiresIn: n
 
 export async function gfetch(url: string, init: RequestInit = {}, interactive = true): Promise<Response> {
   const target = new URL(url)
-  if (target.origin !== 'https://www.googleapis.com') throw new Error('Invalid Google API endpoint')
-  const service = target.pathname.startsWith('/calendar/v3/') ? 'calendar' : 'drive'
+  const gmail = target.origin === 'https://gmail.googleapis.com' && target.pathname.startsWith('/gmail/v1/')
+  if (!gmail && target.origin !== 'https://www.googleapis.com') throw new Error('Invalid Google API endpoint')
+  const service = gmail ? 'gmail' : target.pathname.startsWith('/calendar/v3/') ? 'calendar' : 'drive'
   const send = (value: string) => {
     const headers = new Headers(init.headers)
     headers.set('Authorization', `Bearer ${value}`)

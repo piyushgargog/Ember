@@ -1,9 +1,10 @@
 // Parse Indian bank / UPI SMS into expense entries. Runs on-device only.
 import { getTransactionInfo } from 'transaction-sms-parser'
 import { guessCategory } from './parse'
+import { MAIL, refsIn } from './payments'
 
 export interface SmsMsg { id: string; address: string; body: string; date: number }
-export interface SmsExpense { amount: number; kind: 'spent' | 'income'; title: string; category: string; at: number; hash: string }
+export interface SmsExpense { amount: number; kind: 'spent' | 'income'; title: string; category: string; at: number; hash: string; refs?: string[] }
 
 const AMT = /(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i
 const DEBIT = /\b(debited|spent|paid|sent|withdrawn|purchase|dr\.?|debit)\b/i
@@ -13,6 +14,7 @@ const BARE_AMT = /\b(?:debited|credited)\s+(?:by|for|with)\s+(?:rs\.?|inr|₹)?\
 // Not money that moved: OTPs, bills due, offers, failed payments, and autopays that are only scheduled
 // ("UPI Autopay Mandate … debit of Rs.600 is scheduled … To stop, PAUSE/REVOKE mandate").
 const SKIP = /\b(otp|one time password|verification code|will be debited|due|minimum amount|statement|offer|cashback upto|loan approved|pre-approved|declined|failed|request(ed)? .*collect|is scheduled|scheduled on|ensure sufficient balance|pause\/revoke|credit limit|is loaded with|evaluation of your folio|unsuccessful|has been activated|recurring deposit|max limit|can initiate|successfully created|fund bal|expired on|expiring on|recharge now)\b/i
+export const notMoney = (text: string) => SKIP.test(text)
 /** TRAI marks promotional senders with "-P" ("JD-JIOPRM-P"): never a payment. */
 export const isPromotional = (address: string) => /-P$/i.test(address.trim())
 
@@ -32,8 +34,8 @@ export function parseSms(m: SmsMsg): SmsExpense | null {
   // The SMS's own words decide first; the library only breaks a tie it can't ("credited ... transfer from" is income).
   const ours = isDebit && isCredit ? (b.search(DEBIT) < b.search(CREDIT) ? 'spent' : 'income') : isDebit ? 'spent' : isCredit ? 'income' : null
   const kind = (isDebit !== isCredit ? ours : libKind ?? ours)!
-  const title = merchant(b, kind, lib?.transaction?.merchant) ?? bankName(m.address)
-  return { amount, kind, title, category: kind === 'income' ? 'Income' : guessCategory(title), at: m.date, hash: `${m.address}|${m.date}|${amount}` }
+  const title = merchant(b, kind, lib?.transaction?.merchant) ?? senderName(m.address)
+  return { amount, kind, title, category: kind === 'income' ? 'Income' : guessCategory(title), at: m.date, hash: `${m.address}|${m.date}|${amount}`, refs: refsIn(b) }
 }
 
 // Who was paid (or who paid). Specific bank layouts first, then the general "to X" / "from X".
@@ -67,10 +69,12 @@ function merchant(b: string, kind: 'spent' | 'income', fromLibrary?: string | nu
 
 const BANKS: [RegExp, string][] = [[/HDFC/i, 'HDFC Bank'], [/SBI/i, 'SBI'], [/ICICI/i, 'ICICI Bank'], [/AXIS/i, 'Axis Bank'], [/KOTAK|KMB/i, 'Kotak Bank'], [/PNB/i, 'PNB'], [/BOB|BARODA/i, 'Bank of Baroda'], [/IDFC/i, 'IDFC First'], [/PAYTM|PYTM/i, 'Paytm'], [/YES/i, 'Yes Bank'], [/CANBNK|CANARA/i, 'Canara Bank'], [/UNION|UBOI/i, 'Union Bank'], [/SSFBNK|SURYODAY/i, 'Suryoday Bank'], [/JIOPAY/i, 'Jio'], [/TRIOTK|FAMPAY/i, 'FamApp'], [/MF$|MUTUAL/i, 'Mutual fund']]
 /** When the SMS names no payee: the bank, from the sender ("AX-HDFCBK" → "HDFC Bank"). */
-function bankName(address: string) {
-  const code = address.replace(/^[A-Z]{2}-/, '').replace(/-[A-Z]$/, '')
+export function senderName(address: string) {
+  const code = address.replace(MAIL, '').replace(/^[A-Z]{2}-/, '').replace(/-[A-Z]$/, '')
   return BANKS.find(([re]) => re.test(code))?.[1] ?? code
 }
+
+export const isBankName = (title: string) => BANKS.some(([, name]) => name === title)
 
 /** A bank-looking SMS with an amount that our parsers couldn't read (a candidate for "Ask Gemma"). */
 export const looksLikeMoney = (body: string) => AMT.test(body) && !SKIP.test(body)

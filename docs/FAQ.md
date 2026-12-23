@@ -55,6 +55,17 @@ Turn on **Settings → Bank SMS** and allow SMS access. The same section shows w
 **An SMS made a wrong entry.**
 Edit it. Ember never changes an entry you edited. Gemma also re-checks SMS entries against their SMS and fixes wrong ones on its own.
 
+## Bank email
+
+**Can Ember read payments that come only by email?**
+Yes, on Android, in a build with your own Google project ([setup](SELF-HOSTING.md#bank-email-optional)). Turn on **Settings → Bank email**. The public APK has no Google project, so it does not show this.
+
+**Will a payment be counted twice?**
+Ember compares every SMS and email with what is already there: first the payment number (UPI, IMPS or NEFT reference), then the amount, direction, time and name. The same payment by SMS and email, or one you typed yourself, stays one entry, and your own words are kept. Two equal payments stay two. An expense you deleted does not come back.
+
+**It joined or missed something.**
+With no payment number in the message, Ember goes by amount and time, so an entry you typed for the same amount within two hours is taken as that payment. Add the other one by hand, or edit the entry: Ember does not change entries you edited.
+
 ## Sync and backup
 
 **Is my data backed up?**

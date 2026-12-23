@@ -16,6 +16,7 @@ This page lists every place your data can go, and what each place can see.
 | Firebase Cloud Messaging | If you turned on phone alerts | Sealed wake-up messages for your phone | When reminders are due |
 | GitHub | Once a day, if the laptop app looks for updates; you can turn it off | Nothing of yours | Your internet address, as for any download |
 | Google Calendar | Only for entries you choose to sync | Their titles and times | Those titles and times |
+| Gmail | Only if you turn on bank email reading (own builds) | Nothing is sent or changed there | Which bank emails Ember opened |
 | Gemma (the AI) | When you use Add or ask, or Ember is open | Nothing: it runs on your device | Only the records Ember shows it for one request; never the vault, Secure Space or secret items |
 
 Nothing goes to the developer.
@@ -23,6 +24,7 @@ Nothing goes to the developer.
 ## What stays on the device only
 
 - **Bank SMS.** Read on the phone, only after you turn it on. The result is a normal sealed expense. Ember keeps a hash of the SMS it came from so it can recognise it again.
+- **Bank email.** Only in a build with your own Google project, and only after you turn it on. The phone asks Gmail directly, with read-only access, for emails from known bank, card and UPI senders and the senders you add. Google's permission itself covers all of Gmail, because Google offers no smaller one; Ember never asks for any other email. The email's text is read on the phone and not kept, except the one line about a payment that Ember could not understand: it waits, sealed, until Gemma or you decide. The access token stays on the phone, and your Ember server never gets this permission.
 - **Voice.** Speech is turned into text on the phone, offline. On the laptop, Gemma does it; the recording is never written to a file.
 - **The AI model and everything it reads.** Gemma runs through LiteRT-LM (Android and laptop) or WebGPU (browser). Its prompts and answers are never sent anywhere.
 - **Your PIN and biometric unlock.**

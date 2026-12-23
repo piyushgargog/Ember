@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { Capacitor } from '@capacitor/core'
-import { Lock, Cloud, CalendarDays, Download, Upload, FolderDown, Cpu, Fingerprint, KeyRound, MessageSquare, Clock } from 'lucide-solid'
+import { Lock, Cloud, CalendarDays, Download, Upload, FolderDown, Cpu, Fingerprint, KeyRound, Mail, MessageSquare, Clock } from 'lucide-solid'
 import { Btn, Card, Header, Input, Label, Section, Toggle, toast, toastErr, useBusy } from '../components/ui'
 import { setPin, addPasskey, verifyPin, hasBrowserUnlock } from '../lib/session'
 import { removeBrowserUnlock } from '../lib/browserUnlock'
@@ -25,6 +25,7 @@ import { Biometric } from './Unlock'
 import { useVault } from '../store/vault'
 import { scanSms, smsAutoOn, askGemmaAboutSms, saveSmsExpense, dismissUnreadSms } from '../lib/smsImport'
 import type { SmsExpense, SmsMsg } from '../lib/sms'
+import { cleanSenders, mailAuto, scanMail } from '../lib/bankMail'
 
 export default function Settings() {
   const settings = useVault((s) => s.settings)
@@ -45,11 +46,13 @@ export default function Settings() {
   const [smsAi, setSmsAi] = createSignal<{ msg: SmsMsg; e: SmsExpense | null }[] | null>(null)
   const [dl, setDl] = createSignal<{ received: number; total: number } | null>(null)
   const [smsOn, setSmsOn] = createSignal(false)
+  const [mailOn, setMailOn] = createSignal(false)
   onMount(() => {
     getClientId().then((v) => setCid(v ?? ''))
     hasBackgroundDrive().then(setBackgroundDrive).catch(() => null)
     getMeta<string>('rpId').then((v) => setRpId(v ?? ''))
     if (Capacitor.isNativePlatform()) getMeta<boolean>('smsAuto').then(smsAutoOn).then(setSmsOn).catch(() => null)
+    if (isNative() && !standaloneApp()) mailAuto().then(setMailOn).catch(() => null)
     if (!isNative()) hasBrowserUnlock().then(setLocalUnlock).catch(() => null)
     if (isNative()) {
       Gemma.status().then(setModel).catch(() => null)
@@ -227,7 +230,7 @@ export default function Settings() {
         <Show when={smsOn()}><Btn variant="soft" disabled={busy()} onClick={() => run(async () => toast(smsResult(await scanSms())))}>Scan now</Btn></Show>
         <Show when={settings().smsScan}>{(s) => <p class={`mt-2 text-sm ${s().error ? 'text-red-400' : 'text-neutral-500'}`}>{smsScanText(s())}</p>}</Show>
         <Show when={smsUnread().length > 0 && !smsAi()}><div class="mt-3 rounded-lg border border-neutral-800 p-3 text-sm">
-          <div class="text-neutral-300">{smsUnread().length} bank SMS couldn't be read automatically.</div>
+          <div class="text-neutral-300">{smsUnread().length} bank messages couldn't be read automatically.</div>
           <div class="mt-2 flex gap-2">
             <Btn variant="soft" disabled={busy()} onClick={() => run(async () => setSmsAi(await askGemmaAboutSms()))}>Ask offline AI</Btn>
             <Btn variant="ghost" disabled={busy()} onClick={() => run(async () => { await dismissUnreadSms(smsUnread().map((m) => m.id)); toast('Dismissed') })}>Dismiss</Btn>
@@ -242,6 +245,28 @@ export default function Settings() {
             </div></div>}</For>
           <Show when={list().length === 0}><Btn variant="ghost" onClick={() => setSmsAi(null)}>Done</Btn></Show>
         </div>}</Show>
+      </Card>
+    </Section></Show>
+
+    <Show when={isNative() && !standaloneApp()}><Section title="Bank email">
+      <Card>
+        <div class="flex items-center gap-2 font-medium"><Mail size={16} />Auto-add expenses from bank and UPI emails</div>
+        <p class="text-sm text-neutral-400">Ember gets read-only access to Gmail and opens only emails from banks, cards and UPI apps, on this phone. Only the expense is saved. A payment that also came by SMS, or that you typed yourself, is counted once.</p>
+        <Toggle on={mailOn()} label="Auto-read bank email" onChange={(v) => run(async () => {
+          if (v) toast(mailResult(await scanMail(true)))
+          await setMeta('mailAuto', v); setMailOn(v)
+        })} />
+        <Show when={mailOn()}>
+          <Btn variant="soft" disabled={busy()} onClick={() => run(async () => toast(mailResult(await scanMail(true))))}>Scan email now</Btn>
+          <label class="mt-3 block text-sm text-neutral-400">More senders (optional)
+            <Input value={(settings().mailSenders ?? []).join(', ')} placeholder="mybank.com, wallet.in" onChange={(e) => run(async () => {
+              // A new sender's older emails count too.
+              await useVault.getState().updateSettings({ mailSenders: cleanSenders(e.currentTarget.value), mailLastRead: undefined })
+              toast('Senders saved')
+            })} />
+          </label>
+        </Show>
+        <Show when={settings().mailScan}>{(s) => <p class={`mt-2 text-sm ${s().error ? 'text-red-400' : 'text-neutral-500'}`}>{mailScanText(s())}</p>}</Show>
       </Card>
     </Section></Show>
   </>
@@ -324,6 +349,17 @@ function AddPasskey() {
 function smsResult(r: { added: number; fixed: number }) {
   const added = r.added === 1 ? '1 new expense' : `${r.added} new expenses`
   return r.fixed ? `${added}, ${r.fixed} older SMS entries corrected` : added
+}
+
+const mailResult = (added: number) => added === 1 ? '1 new expense from email' : `${added} new expenses from email`
+
+function mailScanText(s: { at: number; read?: number; added?: number; matched?: number; skipped?: number; error?: string }) {
+  const when = new Date(s.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  if (s.error) return `Last check ${when} failed: ${s.error}`
+  const parts = [`${s.read ?? 0} payment emails`, `${s.added ?? 0} added`]
+  if (s.matched) parts.push(`${s.matched} already there`)
+  if (s.skipped) parts.push(`${s.skipped} could not be handled`)
+  return `Last check ${when}: ${parts.join(', ')}.`
 }
 
 function smsScanText(s: { at: number; read?: number; added?: number; skipped?: number; error?: string }) {

@@ -1,11 +1,12 @@
 // Reads bank SMS through the native SmsPlugin.kt (Android only) and adds expenses.
 import { registerPlugin } from '@capacitor/core'
-import { isPromotional, looksLikeMoney, parseSms, type SmsExpense, type SmsMsg } from './sms'
+import { isBankName, isPromotional, looksLikeMoney, parseSms, senderName, type SmsExpense, type SmsMsg } from './sms'
 import { llm, modelOnDevice } from '../ai/engine'
 import { guessCategory } from './parse'
 import { useVault, live } from '../store/vault'
 import { blank } from './blank'
-import type { AnyRecord } from '../types'
+import { cameFrom, findSame, linked, refsIn, type PaymentFrom } from './payments'
+import type { AnyRecord, Expense } from '../types'
 
 interface SmsPlugin { checkPermissions(): Promise<{ sms: string }>; requestPermission(): Promise<{ granted: boolean }>; inbox(o: { since: number; limit: number }): Promise<{ messages: SmsMsg[] }> }
 const Sms = registerPlugin<SmsPlugin>('Sms')
@@ -18,26 +19,71 @@ export async function importSms(): Promise<number> {
   // last-read time ahead and every SMS after it was skipped; the hash check stops duplicates.
   const since = Math.min(v.settings.smsLastRead ?? 0, Date.now() - 3 * 864e5) || Date.now() - 30 * 864e5
   const { messages } = await Sms.inbox({ since, limit: 500 })
-  // Trashed entries count as seen, so an expense the user deleted does not come back.
-  const seen = new Set(Object.values(v.records).filter((r) => r.type === 'expense').map((e) => (e as { smsHash?: string }).smsHash).filter(Boolean))
-  let added = 0, skipped = 0, newest = since
+  const newest = messages.reduce((last, m) => Number.isFinite(m.date) && m.date <= Date.now() + 60_000 ? Math.max(last, m.date) : last, since)
   // Messages an older parser couldn't read wait in "unread": try them again with today's parser.
-  const unread: SmsMsg[] = []
-  for (const raw of [...(v.settings.smsUnread ?? []), ...messages]) {
-    // One odd message must never stop the rest, or the last-read time would never move on.
-    try {
-      const m = { ...raw, body: String(raw.body ?? ''), address: String(raw.address ?? '') }
-      if (Number.isFinite(m.date) && m.date <= Date.now() + 60_000) newest = Math.max(newest, m.date)
-      const e = parseSms(m)
-      if (!e && !isPromotional(m.address) && looksLikeMoney(m.body) && !unread.some((u) => u.id === m.id)) unread.push(m)
-      if (!e || seen.has(e.hash)) continue
-      await v.save(blank('expense', { title: e.title, amount: e.amount, kind: e.kind, category: e.category, at: e.at, source: 'sms', smsHash: e.hash }))
-      seen.add(e.hash); added++
-    } catch { skipped++ }
-  }
+  const { added, skipped, unread } = await addPayments([...(v.settings.smsUnread ?? []), ...messages])
   // kept encrypted inside settings, only until the user asks Gemma about them or dismisses them
   await useVault.getState().updateSettings({ smsLastRead: newest, smsUnread: unread.slice(-50), smsScan: { at: Date.now(), read: messages.length, added, skipped } })
   return added
+}
+
+/** Turns bank SMS and emails into expenses. A payment Ember already has is joined to its entry instead of added again. */
+export async function addPayments(messages: SmsMsg[]) {
+  const seen = new Set<string>(), unread: SmsMsg[] = []
+  let added = 0, matched = 0, skipped = 0
+  for (const raw of messages) {
+    // One odd message must never stop the rest, or the last-read time would never move on.
+    try {
+      const m = { ...raw, body: String(raw.body ?? ''), address: String(raw.address ?? '') }
+      const e = parseSms(m)
+      if (!e && !isPromotional(m.address) && looksLikeMoney(m.body) && !unread.some((u) => u.id === m.id)) unread.push(m)
+      if (!e || seen.has(e.hash)) continue
+      const done = await settle(e, cameFrom(m.address))
+      seen.add(e.hash)
+      if (done === 'joined') matched++
+      else if (done !== 'known') added++
+    } catch { skipped++ }
+  }
+  return { added, matched: matched + await joinTyped(), skipped, unread }
+}
+
+/** Saves one payment, or joins it to the entry it already has. Returns the id of a new entry. */
+async function settle(e: SmsExpense, from: PaymentFrom, smsAt?: number): Promise<'known' | 'joined' | { id: string }> {
+  const v = useVault.getState()
+  const same = findSame(e, from, Object.values(v.records))
+  if (!same) {
+    const rec = blank('expense', { title: e.title, amount: e.amount, kind: e.kind, category: e.category, at: e.at, source: from, [from === 'sms' ? 'smsHash' : 'mailHash']: e.hash, ...(e.refs?.length ? { payRefs: e.refs } : {}), ...(smsAt ? { smsAt } : {}) })
+    await v.save(rec)
+    return { id: rec.id }
+  }
+  const more = linked(same, e, from)
+  if (same.deletedAt || !more) return 'known'
+  const own = (same.source === 'sms' || same.source === 'mail') && !editedByUser(same)
+  // The SMS named only the bank and the email names the shop, or the other way round.
+  const better = own && isBankName(same.title) && !isBankName(e.title) ? { title: e.title, category: e.category } : {}
+  const now = Date.now()
+  await v.save({ ...same, ...more, ...better, ...(own ? { smsAt: now, updatedAt: now - 1 } : {}) })
+  // Only its payment number was missing: the message itself was already here.
+  return (from === 'sms' ? same.smsHash : same.mailHash) ? 'known' : 'joined'
+}
+
+/** The user typed an expense after its SMS or email had already made one: the user's words stay, the other goes to Trash. */
+async function joinTyped(): Promise<number> {
+  const all = () => live(useVault.getState().records, 'expense')
+  let joined = 0
+  for (const typed of all()) {
+    if (typed.source === 'sms' || typed.source === 'mail' || typed.smsHash || typed.mailHash || Date.now() - typed.createdAt > 2 * 864e5) continue
+    const made = all().filter((r): r is Expense => (r.source === 'sms' || r.source === 'mail') && r.createdAt <= typed.createdAt && !editedByUser(r))
+    const kind = typed.kind === 'spent' || typed.kind === 'lent' ? 'spent' : 'income'
+    const other = made.filter((r) => findSame({ amount: r.amount, kind, title: r.title, at: r.at, hash: '' }, 'sms', [typed]) && r.kind === kind).sort((a, b) => Math.abs(a.at - typed.at) - Math.abs(b.at - typed.at))[0]
+    if (!other) continue
+    const { smsHash, mailHash, payRefs } = other
+    await useVault.getState().save({ ...typed, ...(smsHash ? { smsHash } : {}), ...(mailHash ? { mailHash } : {}), ...(payRefs ? { payRefs } : {}) })
+    // Its messages belong to the typed entry now, so the one in the Trash claims nothing more.
+    await useVault.getState().save({ ...other, smsHash: undefined, mailHash: undefined, payRefs: undefined, deletedAt: Date.now() })
+    joined++
+  }
+  return joined
 }
 
 /** Notes a failed check, so Settings can say why nothing was added. */
@@ -99,9 +145,9 @@ export async function askGemmaAboutSms(): Promise<{ msg: SmsMsg; e: SmsExpense |
       const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
       const amount = Number(j.amount)
       if (amount > 0) {
-        const title = String(j.merchant || msg.address.replace(/^[A-Z]{2}-/, '')).trim()
+        const title = String(j.merchant || senderName(msg.address)).trim()
         const kind = j.kind === 'income' ? 'income' : 'spent'
-        e = { amount, kind, title, category: kind === 'income' ? 'Income' : guessCategory(title), at: msg.date, hash: `${msg.address}|${msg.date}|${amount}` }
+        e = { amount, kind, title, category: kind === 'income' ? 'Income' : guessCategory(title), at: msg.date, hash: `${msg.address}|${msg.date}|${amount}`, refs: refsIn(msg.body) }
       }
     } catch { /* model gave no usable JSON */ }
     out.push({ msg, e })
@@ -110,11 +156,8 @@ export async function askGemmaAboutSms(): Promise<{ msg: SmsMsg; e: SmsExpense |
 }
 
 export async function saveSmsExpense(e: SmsExpense): Promise<string | undefined> {
-  const v = useVault.getState()
-  if (live(v.records, 'expense').some((x) => x.smsHash === e.hash)) return
-  const rec = blank('expense', { title: e.title, amount: e.amount, kind: e.kind, category: e.category, at: e.at, source: 'sms', smsHash: e.hash, smsAt: Date.now() })
-  await v.save(rec)
-  return rec.id
+  const done = await settle(e, cameFrom(e.hash), Date.now())
+  return typeof done === 'object' ? done.id : undefined
 }
 export async function dismissUnreadSms(ids: string[]) {
   const v = useVault.getState()
@@ -190,8 +233,8 @@ async function pass(limit: number, before: Map<string, AnyRecord | undefined>, r
     const d = await decide(m)
     left--
     if (d?.payment) {
-      const title = d.merchant || m.address.replace(/^[A-Z]{2}-/, '').replace(/-[A-Z]$/, '')
-      const id = await saveSmsExpense({ amount: d.amount, kind: d.kind, title, category: d.kind === 'income' ? 'Income' : guessCategory(title), at: m.date, hash: `${m.address}|${m.date}|${d.amount}` })
+      const title = d.merchant || senderName(m.address)
+      const id = await saveSmsExpense({ amount: d.amount, kind: d.kind, title, category: d.kind === 'income' ? 'Income' : guessCategory(title), at: m.date, hash: `${m.address}|${m.date}|${d.amount}`, refs: refsIn(m.body) })
       if (id) { before.set(id, undefined); result.added++ }
     }
     // Decided either way (or unreadable even for Gemma): it leaves the waiting list.

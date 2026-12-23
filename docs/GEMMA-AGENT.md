@@ -69,7 +69,7 @@ It can also mark tasks done, move them, rename anything, mark bills paid, settle
 
 While Ember is open and unlocked, Gemma also:
 
-- reads the bank SMS the parser couldn't, and checks SMS-made entries against their SMS (never ones you edited);
+- reads the bank SMS and bank emails the parser couldn't, and checks SMS-made entries against their SMS (never ones you edited);
 - marks a bill paid when a payment of the same amount shows up in your spending;
 - once a day, tells you what is overdue.
 

@@ -20,8 +20,10 @@ export async function runAppAction(run: Run): Promise<string> {
     switch (run) {
       case 'sms_scan': {
         const { scanSms } = await import('../lib/smsImport')
+        const { mailAuto, scanMail } = await import('../lib/bankMail')
         const r = await scanSms()
-        return `${RUN_LABEL[run]}: ${r.added} new expenses`
+        const mail = await mailAuto() ? await scanMail().catch(() => 0) : 0
+        return `${RUN_LABEL[run]}: ${r.added + mail} new expenses`
       }
       case 'backup': {
         const { maybeDailyPhoneBackup } = await import('../sync/backup')
