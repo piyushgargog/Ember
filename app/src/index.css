@@ -55,8 +55,7 @@ input, textarea, select { font-size: 16px; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* A section's records read as one grouped list, not a stack of separate boxes. */
-.list-group { display: grid; gap: 0.5rem; }
-.list-group:has(> .card:nth-child(2)) { gap: 0; overflow: hidden; border-radius: 1rem; border: 1px solid var(--color-neutral-800); background: var(--color-neutral-900); }
-.list-group:has(> .card:nth-child(2)) > .card { border-radius: 0; border-width: 0; background: transparent; }
-.list-group:has(> .card:nth-child(2)) > .card + .card { border-top: 1px solid var(--color-neutral-800); }
+/* A section's records are one plain list under thin lines. Boxes are kept for what stands out of the page. */
+.list-group > .card { border-width: 0; border-radius: 0; background: transparent; padding-inline: 0.25rem; }
+.list-group > .card + .card { border-top: 1px solid var(--color-neutral-800); }
+.list-group > .card[role="button"]:hover { background: color-mix(in srgb, var(--color-neutral-800) 45%, transparent); }

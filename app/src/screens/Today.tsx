@@ -80,7 +80,7 @@ export default function Today() {
           </ol>
         </Show>
         <BackupNudge count={all().filter((r) => !r.deletedAt).length} />
-        <Show when={gEvents().length > 0}><Quiet title="Google Calendar"><For each={gEvents()}>{(e) => <Line icon={<CalendarDays size={16} />} name={e.title} note={e.at.length > 10 ? clock(new Date(e.at).getTime()) : 'All day'} />}</For></Quiet></Show>
+        <Show when={gEvents().length > 0}><Section title="Google Calendar"><For each={gEvents()}>{(e) => <Line icon={<CalendarDays size={16} />} name={e.title} note={e.at.length > 10 ? clock(new Date(e.at).getTime()) : 'All day'} />}</For></Section></Show>
       </div>
 
       <aside aria-label="This week" class="min-w-0">
@@ -88,13 +88,13 @@ export default function Today() {
           <div><h2 class="font-sans text-[0.95rem] tracking-normal text-neutral-400">Spent today</h2><p class="font-display text-[2.1rem] font-bold leading-tight tabular-nums text-neutral-50">{money(f().todaySpent)}</p></div>
           <p class="pb-1.5 text-sm tabular-nums text-neutral-400 lg:pb-0">{money(f().monthSpent)} this month</p>
         </section>
-        <Show when={f().bills.length > 0}><Quiet title="Bills this week"><For each={f().bills}>{(b) => <Line icon={<Receipt size={16} />} name={b.title} note={(b.amount ? money(b.amount) + ', ' : '') + shortDay(b.due)} onOpen={() => setEdit(b)} />}</For></Quiet></Show>
-        <Show when={f().dates.length > 0}><Quiet title="Coming up"><For each={f().dates}>{(d) => <Line icon={<Cake size={16} />} name={d.title} note={shortDay(dateOccurrence(d))} onOpen={() => setEdit(d)} />}</For></Quiet></Show>
-        <Show when={expiring().length > 0}><Quiet title="Renew soon"><For each={expiring()}>{(v) => <Line icon={<CalendarClock size={16} />} name={v.title} note={expiresIn(v.expires)} onOpen={() => setEdit(v)} />}</For></Quiet></Show>
-        <Show when={f().meds.length > 0}><Quiet title="Medicines"><For each={f().meds}>{(m) => <Line icon={<Pill size={16} />} name={m.name} note={m.times.join(', ')} onOpen={() => setEdit(m)} />}</For></Quiet></Show>
+        <Show when={f().bills.length > 0}><Section title="Bills this week"><For each={f().bills}>{(b) => <Line icon={<Receipt size={16} />} name={b.title} note={(b.amount ? money(b.amount) + ', ' : '') + shortDay(b.due)} onOpen={() => setEdit(b)} />}</For></Section></Show>
+        <Show when={f().dates.length > 0}><Section title="Coming up"><For each={f().dates}>{(d) => <Line icon={<Cake size={16} />} name={d.title} note={shortDay(dateOccurrence(d))} onOpen={() => setEdit(d)} />}</For></Section></Show>
+        <Show when={expiring().length > 0}><Section title="Renew soon"><For each={expiring()}>{(v) => <Line icon={<CalendarClock size={16} />} name={v.title} note={expiresIn(v.expires)} onOpen={() => setEdit(v)} />}</For></Section></Show>
+        <Show when={f().meds.length > 0}><Section title="Medicines"><For each={f().meds}>{(m) => <Line icon={<Pill size={16} />} name={m.name} note={m.times.join(', ')} onOpen={() => setEdit(m)} />}</For></Section></Show>
         <Show when={pinned().length > 0}><Section title="Pinned notes"><For each={pinned()}>{(n) => <Card onClick={() => setEdit(n)}><div class="font-medium">{n.title}</div><div class="mt-0.5 line-clamp-2 text-sm text-neutral-400">{n.body}</div></Card>}</For></Section></Show>
-        <Quiet title="Daily brief">
-          <div class="flex flex-wrap gap-2 pt-1">
+        <Section title="Daily brief">
+          <div class="flex flex-wrap gap-2 px-1 pt-2">
             <Btn variant="soft" class="px-3" disabled={briefBusy()} onClick={() => brief('morning')}><Sun size={14} class="mr-1.5 inline" />Plan my day</Btn>
             <Btn variant="soft" class="px-3" disabled={briefBusy()} onClick={() => brief('night')}><Moon size={14} class="mr-1.5 inline" />Review today</Btn>
             <Btn variant="soft" class="px-3" disabled={briefBusy()} onClick={() => brief('week')}><CalendarRange size={14} class="mr-1.5 inline" />Review my week</Btn>
@@ -102,7 +102,7 @@ export default function Today() {
           <Show when={!briefBusy()} fallback={<p role="status" class="mt-3 flex items-center gap-2 text-sm text-neutral-400"><Sparkles size={14} class="text-glow" />Writing your brief…</p>}>
             <Show when={summary()}><p class="mt-3 whitespace-pre-wrap leading-relaxed text-neutral-200">{summary()}</p></Show>
           </Show>
-        </Quiet>
+        </Section>
       </aside>
     </div>
     <Editor rec={edit()} onClose={() => setEdit(null)} />
@@ -139,14 +139,9 @@ function TaskMoment(props: { task: Task; now: number; glow?: boolean; onOpen: ()
   return <Moment when={today() ? clock(due()) : shortDay(due())} title={props.task.title} glow={props.glow} late={late()} note={note()} onOpen={props.onOpen} onDone={() => completeWithUndo(props.task)} />
 }
 
-/** A plain list under a thin line, for what only needs a glance. */
-function Quiet(props: { title: string; children: JSX.Element }) {
-  return <section class="mb-6 border-t border-neutral-800 pt-4"><h2 class="mb-1 text-[1.05rem] font-semibold text-neutral-200">{props.title}</h2>{props.children}</section>
-}
-
 function Line(props: { icon: JSX.Element; name: string; note: string; onOpen?: () => void }) {
   const inside = () => <><span class="shrink-0 text-neutral-500">{props.icon}</span><span class="min-w-0 flex-1 truncate">{props.name}</span><span class="shrink-0 text-sm tabular-nums text-neutral-400">{props.note}</span></>
-  return <Show when={props.onOpen} fallback={<div class="flex min-h-11 items-center gap-3">{inside()}</div>}><button type="button" onClick={() => props.onOpen!()} class="flex min-h-11 w-full items-center gap-3 text-left">{inside()}</button></Show>
+  return <Show when={props.onOpen} fallback={<div class="flex min-h-12 items-center gap-3 px-1">{inside()}</div>}><button type="button" onClick={() => props.onOpen!()} class="flex min-h-12 w-full items-center gap-3 px-1 text-left">{inside()}</button></Show>
 }
 
 function BackupNudge(props: { count: number }) {

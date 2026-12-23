@@ -80,8 +80,8 @@ function TaskRow(props: { t: Task; onOpen: () => void }) {
   const t = () => props.t
   const overdue = () => !t().done && !!t().due && t().due! < Date.now()
   return <Card class="flex items-center gap-3">
-    <button type="button" onClick={() => t().done ? useVault.getState().save({ ...t(), done: false }) : completeWithUndo(t())} aria-label="Toggle done"
-      class={cx('grid size-7 shrink-0 place-items-center rounded-full border-2 transition-colors', t().done ? 'border-sage bg-sage text-neutral-950' : t().priority === 'high' ? 'border-orange-400 text-transparent hover:text-orange-400' : 'border-neutral-600 text-transparent hover:border-sage hover:text-sage')}><Check size={14} /></button>
+    <button type="button" onClick={() => t().done ? useVault.getState().save({ ...t(), done: false }) : completeWithUndo(t())} aria-label={t().done ? `Mark ${t().title} not done` : `Complete ${t().title}`} class="-m-2 grid size-11 shrink-0 place-items-center">
+      <span class={cx('grid size-7 shrink-0 place-items-center rounded-full border-2 transition-colors', t().done ? 'border-sage bg-sage text-neutral-950' : t().priority === 'high' ? 'border-orange-400 text-transparent hover:text-orange-400' : 'border-neutral-600 text-transparent hover:border-sage hover:text-sage')}><Check size={14} /></span></button>
     <button type="button" class="min-w-0 flex-1 text-left" onClick={() => props.onOpen()}>
       <span class={cx('block truncate', t().done && 'text-neutral-500 line-through')}>{t().title}</span>
       <Show when={t().every && !t().done}><span class="flex items-center gap-1.5 text-sm text-neutral-400"><Repeat size={12} aria-hidden="true" />{everyLabel(withWindow(t().every!))}</span></Show>
@@ -121,21 +121,21 @@ export function Money() {
     <Chips value={tab()} onChange={setTab} options={[{ v: 'month', l: 'This month' }, { v: 'udhaar', l: 'Lent & borrowed' }, { v: 'bills', l: 'Bills' }]} />
     <Switch>
       <Match when={tab() === 'month'}>
-        <div class="mb-7 grid grid-cols-2 divide-x divide-neutral-800 rounded-2xl border border-neutral-800 bg-neutral-900">
-          <div class="px-4 py-3.5"><p class="text-sm text-neutral-400">Spent</p><p class="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(spent())}</p>
-            <Show when={prevSpent() > 0}><p class={cx('mt-0.5 text-xs', diff() > 0 ? 'text-kiln' : 'text-sage')}>{money(Math.abs(diff()))} {diff() > 0 ? 'more' : 'less'} than last month so far</p></Show></div>
-          <div class="px-4 py-3.5"><p class="text-sm text-neutral-400">Income</p><p class="mt-0.5 font-display text-2xl font-semibold tabular-nums text-sage">{money(income())}</p></div>
+        <div class="mb-7 mt-5 flex items-end justify-between gap-4 px-1">
+          <div class="min-w-0"><p class="text-neutral-400">Spent this month</p><p class="font-display text-[2.6rem] font-bold leading-[1.1] tabular-nums text-neutral-50">{money(spent())}</p>
+            <Show when={prevSpent() > 0}><p class={cx('mt-1.5 text-sm', diff() > 0 ? 'text-kiln' : 'text-sage')}>{money(Math.abs(diff()))} {diff() > 0 ? 'more' : 'less'} than last month so far</p></Show></div>
+          <Show when={income() > 0}><div class="shrink-0 pb-1 text-right"><p class="text-sm text-neutral-400">Income</p><p class="text-lg font-medium tabular-nums text-sage">{money(income())}</p></div></Show>
         </div>
         <BudgetBar spent={spent()} budget={budget()} />
-        <Show when={cats().length > 0}><Section title="By category"><Card class="space-y-3 p-4"><For each={cats()}>{([c, v]) => <div>
+        <Show when={cats().length > 0}><Section title="By category"><Card class="space-y-3.5"><For each={cats()}>{([c, v]) => <div>
           <div class="flex justify-between text-sm"><span>{c}</span><span class="tabular-nums text-neutral-400">{money(v)}</span></div>
-          <div class="mt-1.5 h-1.5 rounded-full bg-neutral-800"><div class="h-1.5 rounded-full bg-orange-400" style={{ width: `${(v / spent()) * 100}%` }} /></div></div>}</For></Card></Section></Show>
+          <div class="mt-1.5 h-1.5 rounded-full bg-neutral-800"><div class="h-1.5 rounded-full bg-neutral-400" style={{ width: `${(v / spent()) * 100}%` }} /></div></div>}</For></Card></Section></Show>
         <Section title="Entries"><Show when={month().length} fallback={<Empty>No entries this month. Type “250 chai” in Add or ask, or turn on bank SMS in Settings.</Empty>}><For each={month()}>{(x) => <ExpRow x={x} onOpen={() => e.open(x)} />}</For></Show></Section>
       </Match>
       <Match when={tab() === 'udhaar'}>
-        <Show when={lentOpen() > 0 || borrowedOpen() > 0}><div class="mb-7 grid grid-cols-2 divide-x divide-neutral-800 rounded-2xl border border-neutral-800 bg-neutral-900">
-          <div class="px-4 py-3.5"><p class="text-sm text-neutral-400">Others owe you</p><p class="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(lentOpen())}</p></div>
-          <div class="px-4 py-3.5"><p class="text-sm text-neutral-400">You owe</p><p class="mt-0.5 font-display text-2xl font-semibold tabular-nums">{money(borrowedOpen())}</p></div>
+        <Show when={lentOpen() > 0 || borrowedOpen() > 0}><div class="mb-7 mt-5 grid grid-cols-2 gap-4 px-1">
+          <div><p class="text-sm text-neutral-400">Others owe you</p><p class="font-display text-[1.75rem] font-bold tabular-nums text-neutral-50">{money(lentOpen())}</p></div>
+          <div><p class="text-sm text-neutral-400">You owe</p><p class="font-display text-[1.75rem] font-bold tabular-nums text-neutral-50">{money(borrowedOpen())}</p></div>
         </div></Show>
         <Show when={people().length > 0}><Section title="Who owes whom"><For each={people()}>{(b) => <BalanceRow b={b} />}</For></Section></Show>
         <Section title="All entries"><Show when={udhaar().length} fallback={<Empty>Nothing lent or borrowed. Try “Rahul ko 500 diye”.</Empty>}><For each={[...udhaar()].sort((a, b) => Number(a.settled) - Number(b.settled))}>{(x) => <ExpRow x={x} onOpen={() => e.open(x)} />}</For></Show></Section>
@@ -214,7 +214,7 @@ function BudgetBar(props: { spent: number; budget?: number }) {
     <Input ref={focusSoon} aria-label="Monthly budget in rupees" inputMode="numeric" value={value()} onInput={(ev) => setValue(digitsOnly(ev.currentTarget))} placeholder="Monthly budget, e.g. 20000" />
     <Btn type="submit">Save</Btn><Btn type="button" variant="ghost" onClick={() => setEditing(false)}>Cancel</Btn>
   </form>}>
-    <Show when={props.budget} fallback={<button type="button" onClick={() => setEditing(true)} class="-mt-4 mb-7 text-sm text-neutral-400 underline-offset-4 hover:text-neutral-200 hover:underline">Set a monthly budget</button>}>{(budget) => <div class="-mt-3 mb-7">
+    <Show when={props.budget} fallback={<button type="button" onClick={() => setEditing(true)} class="-mt-3 mb-5 min-h-10 px-1 text-sm text-neutral-300 underline underline-offset-4 hover:text-neutral-200 hover:underline">Set a monthly budget</button>}>{(budget) => <div class="mb-7 px-1">
       <div class="flex items-baseline justify-between text-sm"><span class={cx(left() < 0 ? 'text-kiln' : 'text-neutral-300')}>{left() < 0 ? `${money(-left())} over budget` : `${money(left())} left of ${money(budget())}`}</span>
         <button type="button" onClick={() => { setValue(String(budget())); setEditing(true) }} class="text-neutral-500 hover:text-neutral-300">Edit</button></div>
       <div class="relative mt-1.5 h-2 rounded-full bg-neutral-800" role="meter" aria-label="Budget used" aria-valuemin={0} aria-valuemax={budget()} aria-valuenow={props.spent}>
@@ -240,7 +240,7 @@ export function Vault() {
   const weak = () => [...issues().values()].filter((i) => i.includes('weak')).length
   return <>
     <Header title="Vault" sub="Passwords, IDs and documents. Never given to the AI." right={<AddBtn type="vault" open={e.open} />} />
-    <button type="button" aria-label="Secure Space" onClick={() => setSecureSpace(true)} class="mb-6 flex w-full items-center gap-3.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-4 text-left transition-colors hover:bg-neutral-800/70">
+    <button type="button" aria-label="Secure Space" onClick={() => setSecureSpace(true)} class="mb-5 flex w-full items-center gap-3.5 px-1 py-2 text-left">
       <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-sage/15 text-sage"><ShieldCheck size={20} /></span>
       <span class="min-w-0 flex-1"><span class="block font-medium">Secure Space</span><span class="block text-sm text-neutral-400">Keys and secrets behind a second passphrase</span></span>
       <ChevronRight size={17} class="text-neutral-600" />
@@ -332,7 +332,7 @@ export function Meds() {
         <button type="button" class="flex w-full items-center gap-2 text-left" onClick={() => e.open(m)}><Pill size={16} class="shrink-0 text-neutral-400" /><span class="font-medium">{m.name}</span><Show when={m.dose}><span class="text-sm text-neutral-400">{m.dose}</span></Show></button>
         <div class="mt-2.5 flex flex-wrap gap-2"><For each={m.times}>{(t) => { const slot = `${k} ${t}`, taken = !!m.taken[slot]
           return <button type="button" disabled={taken || !m.active} onClick={() => takeMed(m, slot)} aria-label={taken ? `${t} taken` : `Take ${t} dose`}
-            class={cx('flex items-center gap-1 rounded-full border px-3 py-1 text-sm tabular-nums', taken ? 'border-sage/40 bg-sage/15 text-sage' : 'border-neutral-700 hover:border-neutral-500')}><Show when={taken}><Check size={13} /></Show>{t}</button> }}</For></div>
+            class={cx('flex min-h-10 items-center gap-1 rounded-full border px-4 text-sm tabular-nums', taken ? 'border-sage/40 bg-sage/15 text-sage' : 'border-neutral-700 hover:border-neutral-500')}><Show when={taken}><Check size={13} /></Show>{t}</button> }}</For></div>
       </Card>}</For></div>
     </Show>
     {e.view()}

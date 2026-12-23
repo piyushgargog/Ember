@@ -1,7 +1,7 @@
-import { For, Index, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js'
-import { Mic, Square, Send, Check, Sparkles, Cpu } from 'lucide-solid'
+import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
+import { Mic, Square, Send, Check, Sparkles, Cpu, Plus } from 'lucide-solid'
 import { useVault } from '../store/vault'
-import { ask, secondOpinion, type AssistantReply } from '../ai/assistant'
+import { ask, preview, secondOpinion, type AssistantReply } from '../ai/assistant'
 import { applyTaskChange, type TaskPlan } from '../ai/taskCommands'
 import { applyRecordAction, currentActionRecord, recordName, type RecordActionPlan } from '../ai/recordActions'
 import { listen } from '../ai/voice'
@@ -15,6 +15,8 @@ import { changeSetting, runAppAction } from '../ai/appActions'
 import { Btn, Card, cx, toast, toastErr } from '../components/ui'
 import type { AnyRecord } from '../types'
 import { TYPE_LABEL } from '../types'
+import { searchRecords } from '../lib/search'
+import { detail } from '../components/SearchAll'
 
 interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; usedModel?: boolean; savedIdx?: number[]; savedIds?: Record<number, string>; undone?: number[]
   /** Changes Ember made by itself for this reply, with one Undo for all of them. */
@@ -98,17 +100,17 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
     if (r.taskPlan?.choices.length === 1) {
       const { choices: [task], change } = r.taskPlan
       acts.push(() => applyTaskChange(task, change)); rest.taskPlan = undefined
-      labels.push(change.kind === 'reschedule' ? `${task.title} → ${fmtWhen(change.due)}` : `${task.title}: done`)
+      labels.push(taskLabel(r.taskPlan))
     }
     if (r.recordPlan?.matches.length === 1 && (r.recordPlan.action.operation === 'rename' || r.recordPlan.action.operation === 'append_note')) {
       const { matches: [record], action } = r.recordPlan
       acts.push(() => applyRecordAction(record, action)); rest.recordPlan = undefined
-      labels.push(action.operation === 'rename' ? `${recordName(record)} → ${action.value}` : `${recordName(record)}: note mein joda`)
+      labels.push(recordLabel(r.recordPlan))
     }
     if (r.repayPlan) {
       const plan = r.repayPlan
       acts.push(() => saveRepay(plan)); rest.repayPlan = undefined
-      labels.push(`${plan.kind === 'lent' ? `${plan.person} → tum` : `Tum → ${plan.person}`}: ₹${plan.amount}`)
+      labels.push(repayLabel(plan))
     }
     if (r.agentPlan) {
       const safe = r.agentPlan.changes.filter((c) => c.step.do !== 'trash')
@@ -189,6 +191,18 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
       toast('Pehle jaisa kar diya')
     } catch (e) { d.undone = false; toastErr(e) }
   }
+  // While typing: what sending would do, and what is already there.
+  const [idea, setIdea] = createSignal<{ add: boolean; title: string; note: string } | null>(null)
+  const found = createMemo(() => text().trim().length > 1 ? searchRecords(useVault.getState().records, text(), 3) : [])
+  createEffect(on(text, (typed) => {
+    // The rules read Roman letters; Hindi script is turned into them only when it is sent.
+    if (!typed.trim() || /\p{Script=Devanagari}/u.test(typed)) { setIdea(null); return }
+    let old = false
+    const timer = setTimeout(() => {
+      preview(typed, Object.values(useVault.getState().records)).then((r) => { if (!old) setIdea(ideaOf(r)) }).catch(() => { if (!old) setIdea(null) })
+    }, 60)
+    onCleanup(() => { old = true; clearTimeout(timer) })
+  }))
   const openSaved = (id: string) => { const rec = useVault.getState().records[id]; if (rec) { setEditExisting(true); setEdit(rec) } }
 
   return <div class="flex h-full flex-col">
@@ -202,7 +216,7 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
       <Index each={msgs()}>{(m, mi) => <div class={cx('flex', m().role === 'user' ? 'justify-end' : 'justify-start')}>
         <div class={cx('max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm', m().role === 'user' ? 'bg-orange-400 text-neutral-950' : 'border border-neutral-800 bg-neutral-950')}>
           {m().text}
-          <Show when={m().role === 'assistant'}><div class="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m().usedModel ? <><Cpu size={10} />Gemma · offline</> : <><Sparkles size={10} />offline rules</>}{m().second === 'reading' && ' · Gemma bhi dekh raha hai…'}</div></Show>
+          <Show when={m().role === 'assistant'}><div class="mt-1 flex items-center gap-1 text-xs text-neutral-400">{m().usedModel ? <><Cpu size={10} />Gemma, offline</> : <><Sparkles size={10} />offline rules</>}{m().second === 'reading' && ', Gemma bhi dekh raha hai…'}</div></Show>
           <Show when={m().done}>{(d) => <Card class="mt-2 border-orange-400/30 bg-neutral-900">
             <ul class="space-y-1 text-sm"><For each={d().labels}>{(label) => <li>{label}</li>}</For></ul>
             {d().undone ? <div class="mt-2 text-sm text-neutral-500">Pehle jaisa kar diya</div>
@@ -240,6 +254,15 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
       </div></Show>
       <div ref={end} />
     </div>
+    <Show when={text().trim() && !thinking() && (idea() || found().length)}><div class="border-t border-neutral-800 py-1.5" aria-label="While you type">
+      <Show when={idea()}>{(i) => <button type="button" onClick={() => send()} class="flex min-h-12 w-full items-center gap-3 px-1 text-left">
+        <span class="shrink-0 text-orange-400">{i().add ? <Plus size={18} /> : <Sparkles size={18} />}</span>
+        <span class="min-w-0 flex-1"><span class="line-clamp-3 whitespace-pre-line">{i().title}</span><Show when={i().note}><span class="block truncate text-sm text-glow">{i().note}</span></Show></span>
+      </button>}</Show>
+      <For each={found()}>{(r) => <button type="button" onClick={() => openSaved(r.id)} class="flex min-h-12 w-full items-center gap-3 border-t border-neutral-800 px-1 text-left">
+        <span class="min-w-0 flex-1 truncate">{r.type === 'med' ? r.name : r.title}</span><span class="max-w-[45%] shrink-0 truncate text-sm text-neutral-400">{detail(r)}</span>
+      </button>}</For>
+    </div></Show>
     <div class="safe-b flex gap-2 border-t border-neutral-800 pt-3">
       <input aria-label="Message Ember" value={text()} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) void send() }} placeholder="Type ya bolo…" class="min-w-0 flex-1 rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 outline-none placeholder:text-neutral-500 focus:border-orange-400" />
       <Btn variant="soft" disabled={thinking() || voiceStage() === 'starting' || voiceStage() === 'transcribing'} onClick={voice} aria-label={voiceStage() === 'recording' ? 'Stop recording' : 'Voice'}>{voiceStage() === 'recording' ? <Square size={16} /> : <Mic size={18} />}</Btn>
@@ -247,6 +270,24 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
     </div>
     <Editor rec={edit()} expectedUpdatedAt={editExisting() ? edit()?.updatedAt : undefined} onClose={() => setEdit(null)} />
   </div>
+}
+
+const taskLabel = ({ choices: [task], change }: TaskPlan) => change.kind === 'reschedule' ? `${task.title} → ${fmtWhen(change.due)}` : `${task.title}: done`
+const recordLabel = ({ matches: [record], action }: RecordActionPlan) => action.operation === 'rename' ? `${recordName(record)} → ${action.value}` : `${recordName(record)}: note mein joda`
+const repayLabel = (plan: RepayPlan) => `${plan.kind === 'lent' ? `${plan.person} → tum` : `Tum → ${plan.person}`}: ₹${plan.amount}`
+
+/** A reply as one line, for the live answer over the box. */
+function ideaOf(r: AssistantReply) {
+  const [p, more] = r.proposals
+  if (p && !more) return {
+    add: true, title: `${TYPE_LABEL[p.type]}: ${String(p.fields.title ?? p.fields.name ?? '')}`,
+    note: p.fields.every ? everyLabel(p.fields.every as Every) : typeof p.fields.due === 'number' ? fmtWhen(p.fields.due) : typeof p.fields.amount === 'number' ? `₹${p.fields.amount}` : p.type === 'item' ? String(p.fields.place ?? '') : '',
+  }
+  if (more) return { add: true, title: r.proposals.map((x) => String(x.fields.title ?? x.fields.name ?? '')).join('\n'), note: `${r.proposals.length} cheezein` }
+  const did = r.taskPlan?.choices.length === 1 ? taskLabel(r.taskPlan) : r.repayPlan ? repayLabel(r.repayPlan)
+    : r.recordPlan?.matches.length === 1 && (r.recordPlan.action.operation === 'rename' || r.recordPlan.action.operation === 'append_note') ? recordLabel(r.recordPlan)
+    : r.settings?.length ? r.settings.map((x) => `${x.key}: ${x.value}`).join(', ') : r.text
+  return { add: false, title: did, note: '' }
 }
 
 function RecordActionCard(props: { plan: RecordActionPlan; onEdit: (record: AnyRecord) => void }) {
