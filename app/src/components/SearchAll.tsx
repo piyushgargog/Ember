@@ -8,7 +8,7 @@ import { Empty, Input, Sheet, money } from './ui'
 import { Editor } from './Editor'
 import { searchRecords } from '../lib/search'
 
-function detail(r: AnyRecord): string {
+export function detail(r: AnyRecord): string {
   const day = (ms: number) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
   switch (r.type) {
     case 'task': return r.done ? 'Done' : r.due ? `Due ${day(r.due)}` : 'Task'

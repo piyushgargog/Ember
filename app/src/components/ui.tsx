@@ -8,7 +8,7 @@ type Variant = 'primary' | 'ghost' | 'danger' | 'soft'
 export function Btn(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   const [own, rest] = splitProps(mergeProps({ variant: 'primary' as Variant }, props), ['variant', 'class'])
   return <button {...rest} class={cx(
-    'rounded-xl px-4 py-2.5 text-sm font-medium transition active:scale-[.98] disabled:opacity-40',
+    'min-h-10 rounded-xl px-4 py-2.5 text-sm font-medium transition active:scale-[.98] disabled:opacity-40',
     own.variant === 'primary' && 'bg-orange-400 text-neutral-950 hover:bg-orange-300',
     own.variant === 'soft' && 'bg-neutral-800 text-neutral-100 hover:bg-neutral-700',
     own.variant === 'ghost' && 'text-neutral-300 hover:bg-neutral-800',
@@ -32,7 +32,7 @@ export function Card(props: { children: JSX.Element; class?: string; onClick?: (
 }
 
 export function Section(props: { title: string; action?: JSX.Element; children: JSX.Element }) {
-  return <section class="mb-7"><div class="mb-2.5 flex items-center justify-between px-1"><h2 class="text-[1.05rem] font-semibold text-neutral-200">{props.title}</h2>{props.action}</div><div class="list-group">{props.children}</div></section>
+  return <section class="mb-6 border-t border-neutral-800 pt-4"><div class="mb-1 flex items-center justify-between px-1"><h2 class="text-[1.05rem] font-semibold text-neutral-200">{props.title}</h2>{props.action}</div><div class="list-group">{props.children}</div></section>
 }
 
 export function Toggle(props: { on: boolean; onChange: (v: boolean) => void; label: JSX.Element }) {
@@ -43,7 +43,7 @@ export function Toggle(props: { on: boolean; onChange: (v: boolean) => void; lab
 }
 
 export function Empty(props: { children: JSX.Element }) {
-  return <div class="rounded-2xl border border-dashed border-neutral-800 px-6 py-10 text-center text-sm leading-relaxed text-neutral-400">{props.children}</div>
+  return <div class="max-w-prose px-1 py-4 leading-relaxed text-neutral-300">{props.children}</div>
 }
 
 // Back-button stack: the newest open sheet/screen handles Android back first.
@@ -78,7 +78,7 @@ export function Header(props: { title: JSX.Element; right?: JSX.Element; sub?: J
 
 export function Chips<T extends string>(props: { value: T; options: { v: T; l: string }[]; onChange: (v: T) => void }) {
   return <div class="mb-3 flex gap-2 overflow-x-auto"><For each={props.options}>{(o) =>
-    <button type="button" aria-pressed={props.value === o.v} onClick={() => props.onChange(o.v)} class={cx('whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm transition-colors', props.value === o.v ? 'border-neutral-100 bg-neutral-100 font-medium text-neutral-950' : 'border-neutral-800 text-neutral-400 hover:text-neutral-200')}>{o.l}</button>}</For></div>
+    <button type="button" aria-pressed={props.value === o.v} onClick={() => props.onChange(o.v)} class={cx('min-h-10 whitespace-nowrap rounded-full border px-4 text-sm transition-colors', props.value === o.v ? 'border-neutral-100 bg-neutral-100 font-medium text-neutral-950' : 'border-neutral-800 text-neutral-400 hover:text-neutral-200')}>{o.l}</button>}</For></div>
 }
 
 // ---------- toasts ----------

@@ -29,7 +29,7 @@ export function Calendar() {
       <Btn variant="soft" class="px-2.5" aria-label="Previous month" onClick={() => move(-1)}><ChevronLeft size={18} /></Btn>
       <Btn variant="soft" class="px-3" onClick={() => setView({ y: today.getFullYear(), m: today.getMonth() })}>Today</Btn>
       <Btn variant="soft" class="px-2.5" aria-label="Next month" onClick={() => move(1)}><ChevronRight size={18} /></Btn></>} />
-    <div class="mb-6 rounded-2xl border border-neutral-800 bg-neutral-900 p-2.5 lg:max-w-2xl">
+    <div class="mb-6 lg:max-w-2xl">
       <div class="grid grid-cols-7 text-center text-xs text-neutral-500"><Index each={WEEK}>{(w) => <div class="py-1.5">{w()}</div>}</Index></div>
       <div class="grid grid-cols-7 gap-1">
         <Index each={Array.from({ length: first() })}>{() => <div />}</Index>
@@ -39,7 +39,7 @@ export function Calendar() {
           return <button type="button" onClick={() => setDay(d)} aria-pressed={day() === d}
             aria-label={`${d} ${label()}${list().length ? `, ${list().length} item${list().length > 1 ? 's' : ''}` : ''}`}
             class={cx('flex aspect-square flex-col items-center justify-center gap-1 rounded-xl text-sm tabular-nums transition-colors',
-              day() === d ? 'bg-neutral-100 font-semibold text-neutral-950' : 'hover:bg-neutral-800', isToday(d) && day() !== d && 'ring-1 ring-orange-400')}>
+              day() === d ? 'bg-neutral-100 font-semibold text-neutral-950' : 'hover:bg-neutral-800', isToday(d) && day() !== d && 'font-semibold text-orange-400')}>
             {d}
             <span class="flex h-1.5 gap-0.5"><For each={kinds().slice(0, 4)}>{(k) => <span class={cx('size-1.5 rounded-full', DOT[k])} />}</For></span>
           </button>

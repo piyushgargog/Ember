@@ -31,7 +31,10 @@ export function isSmallTalk(input: string) {
 }
 export const SMALL_TALK_REPLY = 'Hi! Bolo kya yaad rakhna hai. Jaise “kal 10 baje bank jaana”, “250 lunch pe kharch hue” ya “passport kaha rakha hai?”'
 
-const isQuestion = (input: string) => QUESTION_START.test(input) || /^\s*(?:tell me|bata(?:o|na)?|mujhe bata\w*)\b/i.test(input) || ((input.includes('?') || /\b(?:kidhar|kidhr|kahan|kahaan|where)\b/i.test(input)) && !REMINDER_REQUEST.test(input))
+/** "passport kaha hai", "mummy ka birthday kab hai": asked without a question mark. "doctor se puchna kab aana hai" is a task. */
+const QUESTION_END = /\b(?:kahaa?|kab|kya|kaunsa|konsa|kitn[aei])\s+(?:[a-z]+\s+){0,2}(?:hai|hain|hei|he|h|tha|thi|the|hua|hui|hue|hoga|hogi)\s*$/i
+const TO_FIND_OUT = /\b(?:puch|pooch|dekh|pata|check)\w*/i
+const isQuestion = (input: string) => QUESTION_START.test(input) || (QUESTION_END.test(input) && !TO_FIND_OUT.test(input) && !REMINDER_REQUEST.test(input)) || /^\s*(?:tell me|bata(?:o|na)?|mujhe bata\w*)\b/i.test(input) || ((input.includes('?') || /\b(?:kidhar|kidhr|kahan|kahaan|where)\b/i.test(input)) && !REMINDER_REQUEST.test(input))
 const DURATION_HINT = /\b(?:\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten|half|ek|do|teen|chaar|paanch|das|aadha|aadhe|dedh)\b/i
 
 // ---------- retrieval ----------
@@ -232,8 +235,9 @@ function checkSettings(list: { key: SettingKey; value: string }[]) {
   return { ok, bad }
 }
 
-/** `gemmaFirst`: Gemma reads the request before the rules may answer it (used for its second look, see secondOpinion). */
-export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = [], gemmaFirst = false): Promise<AssistantReply> {
+/** `gemmaFirst`: Gemma reads the request before the rules may answer it (used for its second look, see secondOpinion).
+ *  `model`: who is asked when the rules are not sure; see preview. */
+export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = [], gemmaFirst = false, model: typeof llm = llm): Promise<AssistantReply> {
   const now = new Date()
   let quick: AssistantReply | undefined
   /** Gemma first: what the rules would answer is kept for when Gemma is missing or unreadable. */
@@ -319,7 +323,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
     let lastLook = '', retried = false, nudged = false
     // Gemma may look at records up to three times before it answers.
     for (let round = 0; round < 4; round++) {
-      const out = await llm(AGENT_SYSTEM, prompt, 512, false, AGENT_SCHEMA)
+      const out = await model(AGENT_SYSTEM, prompt, 512, false, AGENT_SCHEMA)
       if (!out) break
       const turn = parseAgentTurn(out)
       // A small model sometimes slips out of the format: tell it once and let it answer again.
@@ -486,6 +490,9 @@ export async function secondOpinion(input: string, records: AnyRecord[], history
   // Only words: worth showing when the user asked something and got a card instead of an answer.
   return quick.proposals.length && ASKS.test(input) && gemma.text.trim() ? gemma : undefined
 }
+
+/** What the rules make of the words so far, shown while typing. Nothing is saved and Gemma is not asked. */
+export const preview = (input: string, records: AnyRecord[]) => ask(input, records, [], false, async () => null)
 
 /** Replies in the older format ({"add":…,"action":…,"reminder":…}) or plain text. */
 function legacyReply(out: string, input: string, isQ: boolean, changeRequested: boolean, original: Proposal | undefined, records: AnyRecord[], now: Date): AssistantReply {

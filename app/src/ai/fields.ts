@@ -94,12 +94,13 @@ function alias(type: Kind, field: string, value: string): string {
     note: type === 'note' ? 'body' : 'notes', notes: type === 'note' ? 'body' : 'notes', text: type === 'note' ? 'body' : 'notes', remindbefore: 'remindDaysBefore', reminddaysbefore: 'remindDaysBefore',
     dose: 'dose', times: 'times', active: 'active', amount: 'amount', category: 'category', repeat: 'repeat', priority: 'priority', place: 'place', person: 'person', kind: 'kind', pinned: 'pinned', pin: 'pinned', body: 'body', dueby: 'dueBy', due: time === 'due' ? 'due' : time, at: 'at',
   }
-  return map[f] ?? field
+  return Object.hasOwn(map, f) ? map[f] : field
 }
 
 export function setField(record: Editable, field: string, value: string, now = new Date()): { patch: Partial<Editable>; shown: string } | string {
   field = alias(record.type, field, value)
-  const coerce = FIELDS[record.type][field]
+  // Only Ember's own fields: "constructor" would find JavaScript's.
+  const coerce = Object.hasOwn(FIELDS[record.type], field) ? FIELDS[record.type][field] : undefined
   if (!coerce) return `${record.type} mein "${field}" nahi badal sakte`
   const out = coerce(value, record, now)
   if (typeof out === 'string') return out

@@ -262,6 +262,6 @@ function More(props: { open: (s: Sub) => void }) {
   return <><Header title="More" />
     <button type="button" onClick={openSearch} class="mb-7 flex w-full items-center gap-3 rounded-2xl border border-neutral-800 bg-neutral-900 px-4 py-3 text-left text-neutral-400 transition-colors hover:bg-neutral-800/70"><Search size={18} />Search everything</button>
     <For each={groups}>{(g) => <Section title={g.title}><For each={g.items}>{(i) =>
-    <button type="button" onClick={() => props.open(i.s)} class="card flex w-full items-center gap-3.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-3.5 text-left transition-colors hover:bg-neutral-800/70"><span class="text-neutral-400">{i.icon()}</span><span class="min-w-0 flex-1"><span class="block font-medium">{i.l}</span><span class="block text-sm text-neutral-400">{i.d}</span></span><ChevronRight size={17} class="text-neutral-600" /></button>}</For></Section>}</For>
+    <button type="button" onClick={() => props.open(i.s)} class="card flex w-full items-center gap-3.5 py-3.5 text-left"><span class="text-neutral-400">{i.icon()}</span><span class="min-w-0 flex-1"><span class="block font-medium">{i.l}</span><span class="block text-sm text-neutral-400">{i.d}</span></span><ChevronRight size={17} class="text-neutral-600" /></button>}</For></Section>}</For>
     <Btn variant="soft" class="mt-2 w-full" onClick={() => useVault.getState().lock()}><Lock size={15} class="mr-2 inline" />Lock Ember</Btn></>
 }
