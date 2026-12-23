@@ -82,6 +82,10 @@ User: chashma ab gaadi mein hai
 {"look":{"kind":"item","query":"chashma"}}
 RESULT: r1 Item: Chashma, kept in Drawer
 {"reply":"Noted, it is in the car.","change":[{"do":"set","ref":"r1","field":"place","value":"gaadi"}]}
+User: petrol 450 ka tha, sahi kar do
+{"look":{"kind":"expense","query":"petrol"}}
+RESULT: r1 expense: Petrol
+{"reply":"Petrol is now ₹450.","change":[{"do":"set","ref":"r1","field":"amount","value":"450"}]}
 User: mera budget 20000 kar do aur sms check karke money dikhao
 {"reply":"Budget set to ₹20000. Reading your SMS.","setting":[{"key":"monthlyBudget","value":"20000"}],"run":["sms_scan","open_money"]}
 User: night review 10 baje kar do
