@@ -5,11 +5,13 @@ import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
@@ -42,16 +44,28 @@ class GoogleAuthPlugin : Plugin() {
                     val sender = IntentSenderRequest.Builder(r.pendingIntent!!.intentSender).build()
                     pending = call
                     launcher.launch(sender)
-                } else call.resolve(JSObject().put("accessToken", r.accessToken))
+                } else call.resolve(answer(r))
             }
             .addOnFailureListener { e -> call.reject("Google sign-in failed: ${e.message}") }
+    }
+
+    private fun answer(r: AuthorizationResult) = JSObject().put("accessToken", r.accessToken).put("granted", JSArray(r.grantedScopes))
+
+    /** Play Services hands out the same token for up to an hour, also when it lacks a permission given since. */
+    @PluginMethod
+    fun forgetToken(call: PluginCall) {
+        val token = call.getString("accessToken") ?: return call.resolve()
+        execute {
+            runCatching { GoogleAuthUtil.clearToken(context, token) }
+            call.resolve()
+        }
     }
 
     private fun onAuth(call: PluginCall, result: ActivityResult) {
         if (result.resultCode != Activity.RESULT_OK) return call.reject("Google sign-in cancelled")
         try {
             val r = Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(result.data)
-            call.resolve(JSObject().put("accessToken", r.accessToken))
+            call.resolve(answer(r))
         } catch (e: Exception) { call.reject("Google sign-in failed: ${e.message}") }
     }
 

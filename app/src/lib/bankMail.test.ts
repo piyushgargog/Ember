@@ -9,9 +9,13 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: () => ({ checkPermissions: async () => ({ sms: 'granted' }), requestPermission: async () => ({ granted: true }), inbox: async ({ since }: { since: number }) => ({ messages: inbox.filter((m) => m.date > since) }) }),
 }))
 vi.mock('../ai/engine', () => ({ llm: async () => null, modelOnDevice: async () => false }))
+class TooFastError extends Error {}
+let refuse = (_url: string) => false
 vi.mock('../sync/google', () => ({
+  TooFastError,
   gfetch: async (url: string) => {
     asked.push(url)
+    if (refuse(url)) throw new TooFastError('slow')
     const id = url.match(/messages\/([^?]+)/)?.[1]
     return { json: async () => id ? mails.find((m) => m.id === id) : { messages: [...mails].reverse().map((m) => ({ id: m.id })) } }
   },
@@ -51,7 +55,7 @@ const list = () => Object.values(records).filter((r) => !r.deletedAt).map((r) =>
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
-  inbox = []; mails = []; records = {}; settings = {}; asked.length = 0
+  inbox = []; mails = []; records = {}; settings = {}; asked.length = 0; refuse = () => false
   for (const k of Object.keys(meta)) delete meta[k]
 })
 
@@ -165,7 +169,7 @@ test('asks Google only for the chosen senders, and opens an email once', async (
   mails = [mail(HDFC, 'Hello', NOW)]
   await scanMail()
   const q = new URL(asked[0]).searchParams.get('q')!
-  expect(q).toContain('hdfcbank.net'); expect(q).toContain('mybank.example'); expect(q).toMatch(/after:\d+$/)
+  expect(q).toContain('{debited credited'); expect(q).toContain('hdfcbank.net'); expect(q).toContain('mybank.example'); expect(q).toMatch(/ after:\d+$/)
   await scanMail()
   expect(asked.filter((u) => u.includes('/messages/'))).toHaveLength(1)
   expect(settings.mailScan).toMatchObject({ read: 0, added: 0 })
@@ -202,6 +206,27 @@ test('the card bill told by SMS is no income, a refund to the card is', async ()
   inbox = [sms('Payment of Rs 5,000.00 has been received towards your ICICI Bank Credit Card XX1234 on 20-Dec-26.', NOW - MIN), sms('Refund of Rs 300.00 from MYNTRA has been credited to your HDFC Bank Credit Card XX1234 on 20-Dec-26.', NOW - 2 * MIN)]
   await importSms()
   expect(list()).toEqual([[expect.any(String), 300, 'income']])
+})
+
+test('when Google finds it too fast, Ember waits, and a broken-off check goes on where it stopped', async () => {
+  vi.useFakeTimers({ now: NOW })
+  const wait = async (job: Promise<number>) => { const done = job.catch((e: Error) => e); await vi.advanceTimersByTimeAsync(600_000); return done }
+  mails = Array.from({ length: 50 }, (_, i) => mail(HDFC, card(`${i + 1}.00`, 'METRO'), NOW - (i + 1) * MIN))
+  let times = 0
+  refuse = () => ++times === 10
+  expect(await wait(scanMail())).toBe(50)
+  expect(list()).toHaveLength(50)
+  // The oldest 20 are read, then Google never answers again.
+  records = {}; settings = {}; for (const k of Object.keys(meta)) delete meta[k]
+  let opened = 0
+  refuse = (url) => url.includes('/messages/') && ++opened > 25
+  expect(await wait(scanMail())).toBeInstanceOf(TooFastError)
+  expect(list()).toHaveLength(20)
+  expect(settings.mailLastRead).toBeUndefined()
+  refuse = () => false; asked.length = 0
+  expect(await wait(scanMail())).toBe(30)
+  expect(list()).toHaveLength(50)
+  expect(asked.filter((u) => u.includes('/messages/'))).toHaveLength(30)
 })
 
 test('small parts', () => {

@@ -16,7 +16,8 @@ const SCOPE = { drive: 'drive.appdata', calendar: 'calendar', gmail: 'gmail.read
 const scopesFor = (service: GoogleService) => [`https://www.googleapis.com/auth/${SCOPE[service]}`, EMAIL_SCOPE]
 
 interface GoogleAuthPlugin {
-  authorize(o: { scopes: string[]; interactive: boolean }): Promise<{ accessToken: string }>
+  authorize(o: { scopes: string[]; interactive: boolean }): Promise<{ accessToken: string; granted?: string[] }>
+  forgetToken(o: { accessToken: string }): Promise<void>
   enableBackgroundDrive(o: { account: string }): Promise<void>
   readBackgroundDriveFile(o: { account: string; id: string; modified: string }): Promise<{ body?: string }>
   stageBackgroundDriveUpload(o: { account: string; name: string; vault: string; body: string }): Promise<{ staged: boolean }>
@@ -68,6 +69,8 @@ async function renewDriveToken(force = false) {
   return access ? useBackgroundToken(access) : undefined
 }
 
+const NO_GMAIL_BOX = 'Gmail was not allowed. Try again, and on Google\'s page tick the box for reading your email.'
+
 export async function getToken(interactive = true, service: GoogleService = 'drive'): Promise<string> {
   // The public app has no Google project of its own: with your Ember server, Calendar goes through the server's
   // Google connection. Builds that carry the owner's Google project keep signing in directly, as before.
@@ -89,6 +92,11 @@ export async function getToken(interactive = true, service: GoogleService = 'dri
   const scopes = scopesFor(service)
   if (Capacitor.isNativePlatform()) {
     const r = await NativeGoogle.authorize({ scopes, interactive })
+    // Google lets the user go on without ticking the box; that token is good for nothing here.
+    if (service === 'gmail' && r.granted && !r.granted.includes(scopes[0])) {
+      await NativeGoogle.forgetToken({ accessToken: r.accessToken }).catch(() => null)
+      throw new Error(NO_GMAIL_BOX)
+    }
     await rememberToken(service, r.accessToken, 50 * 60)
     return r.accessToken
   }
@@ -146,8 +154,35 @@ export async function gfetch(url: string, init: RequestInit = {}, interactive = 
     if (replacement) r = await send(replacement)
     if (r.status === 401) { delete tokens[service]; throw new Error('Google session expired — sync again') }
   }
+  if (gmail && (r.status === 403 || r.status === 429)) {
+    const refusal = await r.json().catch(() => null)
+    if (r.status === 429 || tooFast(refusal)) throw new TooFastError()
+    // Neither Ember nor Android may use this token again, or a permission given now would count only after an hour.
+    const used = tokens.gmail?.value ?? value
+    delete tokens.gmail
+    if (Capacitor.isNativePlatform()) await NativeGoogle.forgetToken({ accessToken: used }).catch(() => null)
+    throw new Error(gmailRefusal(refusal))
+  }
   if (!r.ok) throw new Error(`Google API ${r.status}`)
   return r
+}
+
+/** Google allows only so many requests a minute. Wait and ask again. */
+export class TooFastError extends Error {
+  constructor() { super('Google asks Ember to read more slowly. It goes on from here at the next check.') }
+}
+export const tooFast = (body: unknown) => /rate_?limit|quota exceeded/i.test(JSON.stringify(body ?? ''))
+
+/** Why Google refused, in words that say what to do. */
+export function gmailRefusal(body: unknown): string {
+  const error = (body as { error?: { message?: string; status?: string; errors?: { reason?: string }[]; details?: { reason?: string }[] } } | null)?.error
+  const reasons = [...(error?.details ?? []), ...(error?.errors ?? [])].map((x) => x.reason ?? '').join(' ')
+  if (/SCOPE_INSUFFICIENT|insufficientPermissions/.test(reasons)) return NO_GMAIL_BOX
+  if (/SERVICE_DISABLED|accessNotConfigured/.test(reasons)) {
+    const project = error?.message?.match(/project (\d+)/)?.[1]
+    return `The Gmail API is off in your Google project${project ? ` ${project}` : ''}. Turn it on there. If you just did, wait five minutes and try again.`
+  }
+  return `Google did not allow reading Gmail: ${error?.message?.slice(0, 200) ?? 'no reason given'}`
 }
 
 export const signedIn = (service: GoogleService = 'drive') => (tokens[service]?.exp ?? 0) > Date.now()

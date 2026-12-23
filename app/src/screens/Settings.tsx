@@ -353,11 +353,12 @@ function smsResult(r: { added: number; fixed: number }) {
 
 const mailResult = (added: number) => added === 1 ? '1 new expense from email' : `${added} new expenses from email`
 
-function mailScanText(s: { at: number; read?: number; added?: number; matched?: number; skipped?: number; error?: string }) {
+function mailScanText(s: { at: number; left?: number; read?: number; added?: number; matched?: number; skipped?: number; error?: string }) {
   const when = new Date(s.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
   if (s.error) return `Last check ${when} failed: ${s.error}`
   const parts = [`${s.read ?? 0} payment emails`, `${s.added ?? 0} added`]
   if (s.matched) parts.push(`${s.matched} already there`)
+  if (s.left) parts.push(`${s.left} emails still to read`)
   if (s.skipped) parts.push(`${s.skipped} could not be handled`)
   return `Last check ${when}: ${parts.join(', ')}.`
 }
