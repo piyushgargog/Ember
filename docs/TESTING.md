@@ -13,8 +13,12 @@ npx tsc -b        # type check
 From `rust/`:
 
 ```sh
-cargo test --locked -p ember-vault -p ember-relay -p ember-release-sign
+cargo test --locked -p ember-vault -p ember-core -p ember-relay -p ember-release-sign
 ```
+
+From `desktop/` (Windows): `cargo test -p ember-desktop -p ember-ai`.
+
+**The laptop core must behave like the web app.** `rust/core` replays results recorded from the TypeScript code: more than 3,400 parsed sentences, more than 6,400 reminder and calendar results, and the assistant's plans on random records. One difference fails the test. [DESKTOP.md](DESKTOP.md) says how to record again.
 
 From `server/`: `npm test` (deploy checks, including release signatures).
 
@@ -46,6 +50,8 @@ Before a release, the phone's own Gemma 4 E2B model is run on a laptop (WebGPU i
 | 0.1.6 | 106–107 / 110 in the browser |
 
 On Android, constrained decoding removes the remaining broken-answer failures.
+
+A second, quicker check runs the same model file natively on a laptop with constrained decoding: 48 made-up sentences in English, Hinglish and Hindi, in about two minutes (`gemma_on_made_up_sentences` in `desktop/src/talk.rs`). It also checks that every answer is in English. On 24 December 2026: 48 of 48, all in English. The code was improved against these sentences, so read it as a guard against new mistakes, not as a promise for every sentence.
 
 ## On a phone
 

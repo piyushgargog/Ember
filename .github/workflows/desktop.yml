@@ -1,0 +1,22 @@
+name: Laptop app
+
+on:
+  pull_request:
+    paths: ['desktop/**', 'rust/core/**', 'rust/vault/**', '.github/workflows/desktop.yml']
+  push:
+    branches: [main]
+    paths: ['desktop/**', 'rust/core/**', 'rust/vault/**', '.github/workflows/desktop.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Tests that need Gemma's 2.6 GB file are ignored here.
+      - run: cargo test --locked -p ember-desktop -p ember-ai

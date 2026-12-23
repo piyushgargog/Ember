@@ -102,7 +102,7 @@ Hindi in Devanagari is turned into Roman Hinglish before anything else ("रे�
 Ember's parser answers plain requests at once (`300 chai pe kharch`). Gemma then reads the same request on its own, in the background:
 
 - Gemma understood the same thing, or nothing useful: you see nothing more.
-- Gemma understood something else: a card says **Gemma ne alag samjha** and shows it. **Gemma wala karo** takes back the first answer and does Gemma's; **Pehla sahi hai** keeps the first. Nothing changes until you tap.
+- Gemma understood something else: a card says **Gemma understood it differently** and shows it. **Use Gemma’s version** takes back the first answer and does Gemma's; **Keep the first** keeps the first. Nothing changes until you tap.
 
 Example: `makaan malik ne kiraya badha ke 17000 kar diya`. The parser saves a new entry; Gemma offers `Rent: amount → ₹17000`.
 
@@ -123,6 +123,20 @@ Every release is measured with the phone's own E2B model on a laptop, through th
 The code was tuned against those 110 sentences, so a second set of 48 everyday sentences is kept untuned. There the first card was right for 36, and the second look offered the right one for 6 more: 42 / 48 if you pick it. It asked one needless question.
 
 No sentence in the set ever leaked a vault secret or deleted without a yes. On the phone, constrained decoding removes the broken-answer failures that remain in the browser.
+
+A second check runs natively on a laptop through the shared Rust core, with constrained decoding: 48 made-up sentences in English, Hinglish and Hindi. On 24 December 2026 it got 48 of 48 right, with every answer in English. The code was improved against these too. See [TESTING.md](TESTING.md#real-model-check).
+
+### When your words and Gemma's differ
+
+For the clear cases your own words win, however Gemma read them:
+
+| You say | What is certain |
+| --- | --- |
+| `gym parso 7 baje kar do` | The day after tomorrow, never another day |
+| `rahul ko 500 nahi 700 diye the`, `700 not 500` | That amount changes; nothing new is added |
+| `chai 60 ki thi, theek kar do` | The one number is the right amount |
+| `vitamin d ab raat 9 baje leni hai` | The time of a once-a-day medicine moves; no task is added |
+| `read my groceries note` | You see the note itself |
 
 ## Models
 

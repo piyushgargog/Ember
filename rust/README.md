@@ -1,10 +1,11 @@
 # Ember Rust crates
 
-`rust/` holds the parts of Ember written in Rust. The web and Android clients in `app/` use them through WebAssembly.
+`rust/` holds the parts of Ember shared between its clients. The web and Android app in `app/` uses the vault through WebAssembly; the laptop app in `desktop/` uses the core and the vault directly.
 
 | Crate | What it does |
 | --- | --- |
 | `vault` | Reads and writes Ember's encrypted vault format: key wrapping (Argon2id + XChaCha20-Poly1305), record and attachment encryption, backups, Drive batches, Secure Space entries, sync version vectors, reminder planning and parsing of Gemma's replies. |
+| `core` | The shared core: SQLite storage, unlock, server sync, locked inbox, backups, the parser, reminders and the assistant's rules. The laptop app runs on it; its tests replay results recorded from the web app. |
 | `vault` → `pq` | Post-quantum part of the vault: X-Wing (X25519 + ML-KEM-768) sealing for the locked inbox, and hybrid ML-DSA-65 + Ed25519 signatures for device sign-in and releases. Uses [libcrux](https://github.com/cryspen/libcrux) (formally verified). |
 | `android` | `libember_pq.so`: the same signatures for Android's background sync, called from Kotlin through JNI. Built with `npm run build-pq-android` in `app/` (needs the Android NDK and `cargo install cargo-ndk`). |
 | `release-sign` | `ember-release-sign`: makes the password-locked release key, signs `SIGNATURES.json` for a release, and verifies downloads. |
@@ -15,7 +16,7 @@
 With a recent stable Rust toolchain, from `rust/`:
 
 ```sh
-cargo test --locked -p ember-vault -p ember-relay -p ember-release-sign
+cargo test --locked -p ember-vault -p ember-core -p ember-relay -p ember-release-sign
 ```
 
 The app builds the WebAssembly module itself. Install the target and the pinned binding generator once:

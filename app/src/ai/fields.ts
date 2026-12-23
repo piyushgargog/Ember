@@ -110,9 +110,13 @@ export function setField(record: Editable, field: string, value: string, now = n
 }
 
 // ---------- app settings Gemma may change (checked here, applied in appActions) ----------
+export const SETTING_LABEL = {
+  morningTime: 'Morning brief', nightTime: 'Night review', monthlyBudget: 'Monthly budget', phoneBackup: 'Phone backup', smsAuto: 'Auto-read SMS',
+} as const
+
 export type Parsed = { value: string | number | boolean; shown: string } | string
 
-export function parseSetting(key: 'morningTime' | 'nightTime' | 'monthlyBudget' | 'phoneBackup' | 'smsAuto', raw: string): Parsed {
+export function parseSetting(key: keyof typeof SETTING_LABEL, raw: string): Parsed {
   const v = raw.trim().toLowerCase()
   switch (key) {
     case 'morningTime': case 'nightTime': {

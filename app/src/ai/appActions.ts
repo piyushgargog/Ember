@@ -3,7 +3,7 @@
 import { getMeta, setMeta } from '../db/db'
 import { useVault } from '../store/vault'
 import type { Run, SettingKey } from './agent'
-import { parseSetting } from './fields'
+import { parseSetting, SETTING_LABEL } from './fields'
 
 export const RUN_LABEL: Record<Run, string> = {
   sms_scan: 'Bank SMS read', backup: 'Backup made', drive_backup: 'Drive backup', calendar_sync: 'Calendar sync',
@@ -45,14 +45,10 @@ export async function runAppAction(run: Run): Promise<string> {
   }
 }
 
-const SETTING_LABEL: Record<SettingKey, string> = {
-  morningTime: 'Morning brief', nightTime: 'Night review', monthlyBudget: 'Monthly budget', phoneBackup: 'Phone backup', smsAuto: 'Auto-read SMS',
-}
-
 /** Changes one setting; returns what changed and how to put it back, or why it was refused. */
 export async function changeSetting(key: SettingKey, raw: string): Promise<{ label: string; undo: () => Promise<void> } | string> {
   const p = parseSetting(key, raw)
-  if (typeof p === 'string') return `${SETTING_LABEL[key]}: ${p}`
+  if (typeof p === 'string') return `${SETTING_LABEL[key]} needs ${p}`
   const label = `⚙ ${SETTING_LABEL[key]} → ${p.shown}`
   if (key === 'smsAuto') {
     const old = await getMeta<boolean>('smsAuto')

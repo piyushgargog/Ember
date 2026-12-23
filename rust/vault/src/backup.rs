@@ -39,6 +39,10 @@ pub fn decode_secret_key(code: &str) -> Result<Zeroizing<[u8; 20]>, VaultError> 
     decode_code(code, "SK")
 }
 
+pub fn decode_recovery_code(code: &str) -> Result<Zeroizing<[u8; 32]>, VaultError> {
+    decode_code(code, "RC")
+}
+
 fn decode_code<const N: usize>(code: &str, prefix: &str) -> Result<Zeroizing<[u8; N]>, VaultError> {
     const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let upper = Zeroizing::new(code.trim().to_ascii_uppercase());

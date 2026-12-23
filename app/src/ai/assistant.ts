@@ -10,7 +10,7 @@ import { parseModelReply } from '../crypto/rust'
 import { directRecordAction, explicitRecordChange, planRecordAction, recordName, type RecordActionPlan } from './recordActions'
 import { spokenHinglish } from './voice'
 import { AGENT_SCHEMA, AGENT_SYSTEM, asProposals, lookUp, namedIn, parseAgentTurn, planChanges, Refs, RUNS, sounds, type AgentPlan, type Run, type SettingKey, type Step } from './agent'
-import { FIELDS, parseSetting } from './fields'
+import { FIELDS, parseSetting, SETTING_LABEL } from './fields'
 
 export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; runs?: Run[]; settings?: { key: SettingKey; value: string }[]
   /** Nothing was understood well enough to do. */
@@ -257,7 +257,7 @@ function ruleRuns(input: string, settings: { key: SettingKey }[]): Run[] {
 /** Settings are checked before they are shown as done; a bad one is said, never applied. */
 function checkSettings(list: { key: SettingKey; value: string }[]) {
   const ok: { key: SettingKey; value: string }[] = [], bad: string[] = []
-  for (const x of list) { const p = parseSetting(x.key, x.value); if (typeof p === 'string') bad.push(`${x.key}: ${p}`); else ok.push(x) }
+  for (const x of list) { const p = parseSetting(x.key, x.value); if (typeof p === 'string') bad.push(`${SETTING_LABEL[x.key]} needs ${p}`); else ok.push(x) }
   return { ok, bad }
 }
 

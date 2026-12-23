@@ -229,7 +229,7 @@ test('a setting by name is never turned into a task', async () => {
   // A wrong one is said, never applied.
   const bad = await ask('night review 25 baje kar do', records)
   expect(bad.settings).toBeUndefined()
-  expect(bad.text).toMatch(/nightTime: a time like 08:00/)
+  expect(bad.text).toMatch(/Night review needs a time like 08:00/)
   expect(vi.mocked(llm)).not.toHaveBeenCalled()
 })
 
