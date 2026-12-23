@@ -89,6 +89,27 @@ With your permission, Android reads new bank SMS on the phone:
 2. Gemma reads the SMS the parser could not, and checks SMS-made entries against their SMS.
 3. The result is a normal expense record, sealed like any other. Ember remembers only a hash of the SMS it came from, so it can recognise it later. Nothing from an SMS leaves the phone unsealed.
 
+### Bank email
+
+In a build with the owner's Google project, the phone can also read payment emails (`bankMail.ts`), with the `gmail.readonly` permission:
+
+1. Gmail is searched only for known bank, card and UPI senders, plus those the user adds. The sender must match exactly, and Gmail's own check (DMARC) must say the email is genuine.
+2. The HTML is turned into plain words and cut to the sentence about the payment. That goes through the same parser, and the same Gemma, as an SMS.
+
+### One payment, one entry
+
+`payments.ts` decides whether a payment is already there, for SMS, email and typed entries alike. In this order:
+
+| Check | Result |
+| --- | --- |
+| The same message | Same entry, even if its amount was corrected or it is in the Trash |
+| The same payment number | Same entry |
+| Two different payment numbers | Two entries |
+| Same amount and direction, close in time, and the entry has no message of this kind yet | Same entry |
+| Anything else | New entry |
+
+SMS and email may be 30 minutes apart, or 12 hours if the name agrees. A typed entry may be 2 hours away, or on the same day if the name agrees.
+
 ## The Gemma agent
 
 | Step | Where | Guarantee |

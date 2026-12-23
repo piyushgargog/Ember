@@ -71,7 +71,8 @@ test('entries an older parser saved are corrected once from the inbox; edited on
   records.c = old('c', 'my own name', 45, at + 1, true)
   expect(await scanSms()).toEqual({ added: 0, fixed: 2 })
   expect(trashed).toEqual(['a'])
-  expect(saved).toMatchObject([{ id: 'b', title: 'RAMESH KUMAR', amount: 45, kind: 'spent' }])
+  // The second save only adds the payment number to the entry.
+  expect(saved.slice(0, 1)).toMatchObject([{ id: 'b', title: 'RAMESH KUMAR', amount: 45, kind: 'spent' }])
   expect(settings.smsRepaired).toBe(3)
   saved.length = 0; trashed.length = 0
   expect(await scanSms()).toEqual({ added: 0, fixed: 0 })

@@ -154,7 +154,7 @@ function ExpRow(props: { x: Expense; onOpen: () => void }) {
   const meta = () => {
     const r = x()
     const part = (r.kind === 'lent' || r.kind === 'borrowed') && !r.settled && r.repaid?.length ? `${money(remaining(r))} left` : ''
-    return [categoryName(r.category), shortDate(r.at), r.source === 'sms' ? 'from SMS' : '', part, r.settled ? 'settled' : ''].filter(Boolean).join(', ')
+    return [categoryName(r.category), shortDate(r.at), r.source === 'sms' ? 'from SMS' : r.source === 'mail' ? 'from email' : '', part, r.settled ? 'settled' : ''].filter(Boolean).join(', ')
   }
   return <Card onClick={() => props.onOpen()} class={cx('flex items-center justify-between gap-3', x().settled && 'opacity-50')}>
     <div class="min-w-0"><div class="truncate">{x().title}</div><div class="text-sm text-neutral-400">{meta()}</div></div>

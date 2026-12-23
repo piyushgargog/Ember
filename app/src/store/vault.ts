@@ -25,6 +25,9 @@ export interface Settings {
   smsLastRead?: number
   smsUnread?: { id: string; address: string; body: string; date: number }[] // bank SMS our parsers couldn't read
   smsScan?: { at: number; read?: number; added?: number; skipped?: number; error?: string } // the last SMS check, shown in Settings
+  mailLastRead?: number
+  mailSenders?: string[] // the user's own additions to the known bank senders
+  mailScan?: { at: number; read?: number; added?: number; matched?: number; skipped?: number; error?: string }
   smsRepaired?: number // version of the one-time fix of entries an older parser saved
   smsAiChecked?: string[] // SMS entries Gemma has already checked against their SMS (their smsHash)
   gemmaPaid?: string[] // spends Gemma has already used to mark a bill paid

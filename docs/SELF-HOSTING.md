@@ -131,6 +131,16 @@ Drive's app folder belongs to one Google Cloud project, so devices sync only whe
 
 **Server sync plus Drive backup.** You can use both. Once a build with your Google project is linked to your Ember server, sync goes through the server, and Drive keeps encrypted backups instead: about 20 seconds after each change, Ember updates that day's backup (`ember-backup-YYYY-MM-DD.json` in the same hidden folder) and keeps the newest 30 days. **Settings → Google Drive backup** shows the last backup, backs up on demand, and restores any day. A restore only adds items back; it never deletes anything.
 
+### Bank email (optional)
+
+Many banks and cards tell about payments only by email. An Android build with your own Google project can read those emails on the phone and add the spending.
+
+1. In your Google project, open **APIs & Services → Library** and enable **Gmail API**.
+2. Under **Google Auth Platform → Data access**, add the scope `https://www.googleapis.com/auth/gmail.readonly`. Google calls it restricted and warns that the app is not verified. That is expected for your own app; do not share such a build with others.
+3. On the phone, turn on **Settings → Bank email** and allow Gmail when Google asks. If your bank is missing, add its address, such as `mybank.com`, under **More senders**.
+
+What Ember reads and keeps is in [PRIVACY.md](PRIVACY.md#what-stays-on-the-device-only).
+
 ### Reminder relay (optional)
 
 Ember schedules reminders on each device, so they ring without any relay. A relay only wakes the phone for reminders and changes made on another device while Ember is closed. Two choices:

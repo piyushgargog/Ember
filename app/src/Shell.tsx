@@ -15,6 +15,8 @@ import { applyPendingRestore, maybeDailyPhoneBackup, maybeWeeklyBackup } from '.
 import { getMeta } from './db/db'
 import { startDriveSync } from './sync/autoSync'
 import { gemmaSmsPass, scanSms, smsAutoOn } from './lib/smsImport'
+import { mailAuto, scanMail } from './lib/bankMail'
+import { standaloneApp } from './lib/build'
 import { OPEN_EVENT } from './ai/appActions'
 import { proactivePass } from './ai/proactive'
 import { listen } from './ai/voice'
@@ -54,13 +56,19 @@ async function afterUnlock() {
 
 // Bank SMS are read after unlock and each time Ember comes back to the screen (at most once a minute),
 // so today's spending is current even when the app stayed unlocked in the background.
-let lastSmsRead = 0
+let lastSmsRead = 0, lastMailRead = 0
 async function readNewSms() {
   if (!Capacitor.isNativePlatform() || Date.now() - lastSmsRead < 60_000) return
   lastSmsRead = Date.now()
   const said: string[] = [], undos: (() => Promise<void>)[] = []
-  if (await smsAutoOn(await getMeta<boolean>('smsAuto'))) {
-    await scanSms().catch(() => null)
+  const sms = await smsAutoOn(await getMeta<boolean>('smsAuto')), mail = !standaloneApp() && await mailAuto()
+  if (sms) await scanSms().catch(() => null)
+  // After the SMS, so that an email only adds what no SMS told. Emails are slower to ask for: every ten minutes.
+  if (mail && Date.now() - lastMailRead > 600_000) {
+    lastMailRead = Date.now()
+    await scanMail().catch(() => null)
+  }
+  if (sms || mail) {
     // Then Gemma, on its own: SMS the parser couldn't read, and a few older entries checked against their SMS.
     const r = await gemmaSmsPass().catch(() => null)
     if (r && (r.added || r.fixed)) {
