@@ -2,7 +2,7 @@
 name = "ember-release-sign"
 version = "0.1.0"
 edition = "2024"
-license = "Apache-2.0"
+license = "LicenseRef-Ember"
 description = "Signs Ember release files with a hybrid ML-DSA-65 + Ed25519 key (password-locked)."
 
 [dependencies]

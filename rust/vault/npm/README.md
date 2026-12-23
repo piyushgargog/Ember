@@ -32,4 +32,4 @@ pq_verify(pq_sign_public(seed), 'example', message, sig) // true
 
 The exported functions and their types are in `ember_vault.d.ts`. This is an experimental project's crypto: review it before you rely on it.
 
-Apache-2.0.
+Copyright (c) 2026 Piyush Garg. All rights reserved. See `LICENSE` in this package.

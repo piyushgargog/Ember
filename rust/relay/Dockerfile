@@ -8,7 +8,7 @@ RUN cargo build --release --locked -p ember-relay && mkdir /data
 FROM gcr.io/distroless/cc-debian12:nonroot
 LABEL org.opencontainers.image.source="https://github.com/piyushgargog/Ember" \
       org.opencontainers.image.description="Ember's optional self-hosted relay: encrypted reminder pushes and Drive wake signals. Holds no vault key." \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="LicenseRef-Ember"
 COPY --from=build /src/target/release/ember-relay /usr/local/bin/ember-relay
 COPY --from=build --chown=65532:65532 /data /data
 ENV EMBER_RELAY_LISTEN=0.0.0.0:8090 \

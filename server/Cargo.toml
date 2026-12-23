@@ -2,7 +2,7 @@
 name = "ember-server"
 version = "0.1.7-1"
 edition = "2024"
-license = "Apache-2.0"
+license = "LicenseRef-Ember"
 description = "Your own Ember server: web app, passkey domain, encrypted sync, live updates and phone alerts on Cloudflare"
 publish = false
 

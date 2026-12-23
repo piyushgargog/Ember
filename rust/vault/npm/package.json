@@ -2,7 +2,7 @@
   "name": "@piyushgargog/ember-vault",
   "version": "0.0.0",
   "description": "Ember's vault crypto in Rust, compiled to WebAssembly: XChaCha20-Poly1305 sealing, Argon2id key wrapping, and hybrid post-quantum crypto (X-Wing: X25519 + ML-KEM-768; ML-DSA-65 + Ed25519 signatures).",
-  "license": "Apache-2.0",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": { "type": "git", "url": "git+https://github.com/piyushgargog/Ember.git", "directory": "rust/vault" },
   "type": "module",
   "main": "ember_vault.js",

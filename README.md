@@ -104,10 +104,8 @@ Hosting your own web copy, Google Drive sync, your own APK and the reminder rela
 
 ## License
 
-Copyright 2026 Piyush Garg
+Copyright (c) 2026 Piyush Garg. All rights reserved.
 
-Licensed under the Apache License, Version 2.0 (the "License"); you may not use this project except in compliance with the License. You may obtain a copy of the License in [LICENSE](LICENSE) or at <https://www.apache.org/licenses/LICENSE-2.0>.
+Ember is not open source. You can read the code, and you can install Ember and run your own server for your own personal, non-commercial use. Anything else, such as sharing changed copies or using the code in another project, needs written permission. See [LICENSE](LICENSE).
 
-Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.
-
-If you share a changed copy of Ember, keep the [NOTICE](NOTICE) file and mark the files you changed.
+Versions up to 0.1.7.1 were published under the Apache License 2.0 and stay available under it. Third-party libraries, fonts and icons keep their own licenses.
