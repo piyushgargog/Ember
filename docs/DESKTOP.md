@@ -1,6 +1,6 @@
 # Ember for laptops
 
-A native app written in Rust. It is not released yet: it is built and tested on Windows; Linux and macOS come later.
+A native app written in Rust. It is not released yet. It is made for Windows first. It also builds and passes its tests on Linux, but notifications, the icon beside the clock, quick add and updates exist only on Windows so far. macOS comes after that.
 
 ## Parts
 
@@ -44,6 +44,7 @@ A native app written in Rust. It is not released yet: it is built and tested on 
 
 - The microphone in Add or ask listens for up to 29 seconds. Press it again to finish.
 - Gemma writes the words down on this laptop, in English or Hinglish. They land in the bar, so you can correct them before Enter.
+- The microphone can need a moment to wake up. Ember says "Listening" only once sound arrives.
 - The recording is kept in memory only, never in a file, and goes only to Ember's own AI process. Locking stops it.
 - Without the Gemma file there is no microphone button.
 
