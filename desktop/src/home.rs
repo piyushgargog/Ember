@@ -6,7 +6,7 @@ use futures::{StreamExt as _, channel::mpsc::UnboundedSender};
 use gpui_kit::{component::TitleBar, *};
 use serde::{Deserialize, Serialize};
 
-use crate::{Ember, Stage, bell::Bell, demo, live, quick, system, toast};
+use crate::{Ember, Stage, bell::Bell, demo, quick, system, toast};
 
 /// A closed window leaves the vault open this long, for coming back quickly.
 const LOCK_AFTER: Duration = Duration::from_secs(5 * 60);
@@ -225,7 +225,7 @@ pub fn changed(cx: &mut App) {
         });
     }
     let home = cx.global::<Home>();
-    if let Some(server) = home.server.clone().filter(|server| live::may_write(server)) {
+    if let Some(server) = home.server.clone() {
         let vault = home.vault.clone();
         std::thread::spawn(move || match Syncer::new(vault).run(&*server) {
             Ok(_) | Err(Error::Locked) => {}

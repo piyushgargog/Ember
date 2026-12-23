@@ -26,7 +26,7 @@ Ember has one goal: your whole everyday life in one place that only you can open
 
 ## What comes next, in this order
 
-1. **Windows app, first release.** What is left: a check against a real vault without writing to it. The setup file and signed updates are ready.
+1. **Windows app, first release.** The setup file and signed updates are ready, and it has opened a real vault: every record was the same as on the phone.
 2. **Linux, then Mac.** A Mac build will not be called stable before it has been tested on a real Mac.
 3. **One core everywhere.** The laptop app already runs on a shared Rust core (`rust/core`): storage, sync, parser, reminders and the assistant's rules. The phone and web app will move onto it part by part, so that a new rule is written once.
 

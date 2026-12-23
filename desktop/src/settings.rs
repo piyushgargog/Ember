@@ -188,8 +188,7 @@ impl Ember {
         let hello = self.with(|vault| vault.has_device_lock()).unwrap_or(false);
         let unreadable = self.with(|vault| vault.unreadable()).unwrap_or(0);
         let (sync, color) = match &self.synced {
-            Some(Ok(true)) => ("Everything is sent and received.".into(), SOFT),
-            Some(Ok(false)) => ("Up to date. Changes made here are not sent yet.".into(), GLOW),
+            Some(Ok(())) => ("Everything is sent and received.".into(), SOFT),
             Some(Err(why)) => (SharedString::from(format!("Not synced: {why}")), KILN),
             None if self.server.is_some() => ("Checking your server.".into(), SOFT),
             None => ("This laptop is not connected to a server.".into(), SOFT),

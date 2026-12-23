@@ -84,7 +84,6 @@ For development only:
 | Variable | Effect |
 | --- | --- |
 | `EMBER_PROFILE` | A second, separate Ember: its own folder and credentials |
-| `EMBER_ALLOW_WRITE` | Without it, this version never writes to a server that is not on this computer |
 | `EMBER_AI_MODEL`, `EMBER_AI_LIB`, `EMBER_AI_CACHE` | Where the model, LiteRT-LM and its cache are |
 | `EMBER_LOCK_AFTER` | Seconds until a closed Ember locks (debug builds) |
 
