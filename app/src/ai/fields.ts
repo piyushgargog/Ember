@@ -99,7 +99,8 @@ function alias(type: Kind, field: string, value: string): string {
 
 export function setField(record: Editable, field: string, value: string, now = new Date()): { patch: Partial<Editable>; shown: string } | string {
   field = alias(record.type, field, value)
-  const coerce = FIELDS[record.type][field]
+  // Only Ember's own fields: "constructor" would find JavaScript's.
+  const coerce = Object.hasOwn(FIELDS[record.type], field) ? FIELDS[record.type][field] : undefined
   if (!coerce) return `${record.type} mein "${field}" nahi badal sakte`
   const out = coerce(value, record, now)
   if (typeof out === 'string') return out
