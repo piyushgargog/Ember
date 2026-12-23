@@ -171,6 +171,39 @@ test('asks Google only for the chosen senders, and opens an email once', async (
   expect(settings.mailScan).toMatchObject({ read: 0, added: 0 })
 })
 
+// Made up, in the wording of each bank or app.
+test.each<[string, string | null, string]>([
+  ['hdfcbank.net', 'spent 120 RAMESH KIRANA', 'Dear Customer, Greetings from HDFC Bank! Rs.120.00 is debited from your account ending 1234 towards VPA paytmqr28100505@paytm (RAMESH KIRANA) on 20-12-26. UPI transaction reference no.: 634512345678. If you did not authorize this transaction, please report it immediately by calling 1800 258 6161. Warm regards, HDFC Bank'],
+  ['hdfcbank.net', 'spent 899 NETFLIX COM', 'Dear Customer, Greetings from HDFC Bank! Rs.899.00 is debited from your HDFC Bank Credit Card ending 1234 towards NETFLIX COM on 20 Dec, 2026 at 14:22:10. If you did not authorize'],
+  ['hdfcbank.net', 'income 5000 RAVI KUMAR', 'Dear Customer, Greetings from HDFC Bank! Rs. 5000.00 has been successfully credited to your HDFC Bank account ending in 1234. Transaction Details: Date: 20-12-26 Sender: RAVI KUMAR (VPA: ravi@okaxis) UPI Reference No.: 634512345678 Thank you'],
+  ['icicibank.com', 'spent 2000 NEHA SHARMA', 'Dear Customer, You have made an online IMPS payment of Rs. 2,000.00 towards NEHA SHARMA on Dec 20, 2026 at 11:22 a.m. from your ICICI Bank Savings Account XXXX1234. The Transaction ID is 634512345678.'],
+  ['icicibank.com', 'spent 1299 AMAZON PAY INDIA', 'Dear Customer, Your ICICI Bank Credit Card XX1234 has been used for a transaction of INR 1,299.00 on Dec 20, 2026 at 02:10:11. Info: AMAZON PAY INDIA. The Available Credit Limit on your card is INR 50,000.00'],
+  ['axisbank.com', 'spent 75 CHAI POINT', '20-12-2026 Dear Customer, Thank you for banking with us. We wish to inform you that your A/c no. XX1234 has been debited with INR 75.00 on 20-12-2026 at 12:01:05 IST by UPI/P2M/634512345678/CHAI POINT. To check your available balance please click here.'],
+  ['sbicard.com', 'spent 349 SPOTIFY', 'Dear Cardholder, This is to inform you that, Rs.349.00 spent on your SBI Credit Card ending 1234 at SPOTIFY on 20/12/26. Trxn. not done by you? Report at https://sbicard.com/Dispute.'],
+  ['sbi.co.in', 'spent 1500 SBI', 'Dear Customer, Your A/C XXXXX1234 has a debit by transfer of Rs 1,500.00 on 20/12/26. Avl Bal Rs 12,345.00.'],
+  ['kotak.com', 'spent 99 zepto', 'Dear Customer, You have successfully debited your account through UPI. Amount: Rs. 99.00 Date: 20-Dec-26. Rs.99.00 sent from Kotak Bank AC X1234 to zepto@icici on 20-12-26. UPI Ref 634512345678.'],
+  ['idfcfirstbank.com', 'spent 210 IDFC First', 'Dear Customer, Your A/C XXXXXXX1234 has been debited by INR 210.00 on 20/12/2026 17:03. New balance is INR 9,876.00.'],
+  ['phonepe.com', 'spent 430 SHREE MEDICALS', 'Dec 20, 2026 Paid to SHREE MEDICALS ₹ 430 Txn. ID : T2612201234567890123456 Txn. status : Successful Debited from : XXXXXX1234 Bank Ref. No. : 634512345678 Message : Payment from PhonePe Hi There! Your payment is successful'],
+  ['paytm.com', 'spent 612 Blinkit', 'Paid Successfully to Blinkit Rs.612 20 Dec 2026, 07:10 PM UPI Ref No: 634512345678 From HDFC Bank - 1234'],
+  ['amazonpay.in', 'spent 249 Jio Prepaid', 'Hi, Your payment of ₹249.00 to Jio Prepaid was successful. Paid using Amazon Pay UPI. Bank reference 634512345678'],
+  ['getonecard.app', 'spent 1050 Zudio', 'Hi there, Your payment update You\'ve made a transaction of Rs. 1,050.00 on card ending XX1234 at Zudio on 20 Dec 2026'],
+  ['icicibank.com', null, 'Dear Customer, your credit card bill payment of Rs 5,000.00 is due on 28 Dec 2026.'],
+  ['hdfcbank.net', null, 'Dear Customer, The available balance in your account ending XX1234 is Rs. INR 12,345.00 as of 19-DEC-26.'],
+  ['icicibank.com', null, 'Dear Customer, We have received payment of INR 5,000.00 on your ICICI Bank Credit Card account 1234 on 20-Dec-26. Thank you.'],
+  ['axisbank.com', 'spent 560 DOMINOS', '<table><tr><td>Transaction Amount:</td><td>INR 560</td></tr><tr><td>Merchant Name:</td><td>DOMINOS</td></tr><tr><td>Axis Bank Credit Card No.</td><td>XX1234</td></tr></table>'],
+])('an email from %s: %s', async (domain, wanted, body) => {
+  mails = [mail(`Alerts <no-reply@${domain}>`, body, NOW, { html: body.startsWith('<') })]
+  await scanMail()
+  expect(list().map(([title, amount, kind]) => `${kind} ${amount} ${title}`)).toEqual(wanted ? [wanted] : [])
+  if (!wanted) expect(settings.smsUnread).toEqual([])
+})
+
+test('the card bill told by SMS is no income, a refund to the card is', async () => {
+  inbox = [sms('Payment of Rs 5,000.00 has been received towards your ICICI Bank Credit Card XX1234 on 20-Dec-26.', NOW - MIN), sms('Refund of Rs 300.00 from MYNTRA has been credited to your HDFC Bank Credit Card XX1234 on 20-Dec-26.', NOW - 2 * MIN)]
+  await importSms()
+  expect(list()).toEqual([[expect.any(String), 300, 'income']])
+})
+
 test('small parts', () => {
   expect(cleanSenders('alerts@MyBank.com, wallet.in  x OR y')).toEqual(['mybank.com', 'wallet.in'])
   expect(paymentLine('Hello')).toBeUndefined()

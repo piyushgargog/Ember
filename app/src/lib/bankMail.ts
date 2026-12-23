@@ -33,7 +33,7 @@ function bodyOf(part: Part, type: string): string {
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', zwnj: '', rsquo: "'", ndash: '-', mdash: '-' }
 /** Words out of HTML. The result is only ever read as text, never put on a page. */
 const words = (html: string) => html
-  .replace(/<!--[\s\S]*?-->|<(style|script|title)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(/<\/?(?:b|i|u|strong|em|span|font|a)\b[^>]*>/gi, '').replace(/<[^>]*>/g, ' ')
+  .replace(/<!--[\s\S]*?-->|<(style|script|title)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(/<\/?(?:b|i|u|strong|em|span|font|a)\b[^>]*>/gi, '').replace(/<\/(?:p|div|tr|td|th|li|h\d)\s*>/gi, '. ').replace(/<[^>]*>/g, ' ')
   .replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z]+));/gi, (all, dec, hex, name) => {
     const code = dec ? Number(dec) : hex ? parseInt(hex, 16) : 0
     return code ? (code <= 0x10ffff ? String.fromCodePoint(code) : ' ') : ENTITIES[String(name).toLowerCase()] ?? all
@@ -45,7 +45,8 @@ export function mailText(payload: Part): string {
   let text = bodyOf(payload, 'text/plain')
   // Some banks send an empty text part, or one that only says "open this in a browser".
   if (html && !paymentLine(text)) text = words(html)
-  return text.replace(/[\s\u00a0\u200b-\u200d\ufeff]+/g, ' ').trim()
+  // The end of a table cell ends a name, but does not part "INR" or "Merchant:" from what follows.
+  return text.replace(/[\s\u00a0\u200b-\u200d\ufeff]+/g, ' ').replace(/(?:\s*\.)+(?=\s)/g, '.').replace(/(₹|\brs|\binr|:|,)\.?\s*\.\s+/gi, '$1 ').trim()
 }
 
 const MONEY = /(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?|\b(?:debited|credited)\s+(?:by|for|with)\s+[\d,]+/gi
@@ -54,8 +55,18 @@ const FOOTER = /\b(?:(?:the |your )?(?:available|avl\.?|total|remaining) (?:cred
 
 /** The one sentence about the payment. The rest of a bank email (offers, warnings, addresses) would only confuse. */
 export function paymentLine(text: string): string | undefined {
+  const card = /\bmerchant\b/i.test(text)
+  // The banks' wordings, brought to the few that the SMS parser knows.
   const plain = text
-    .replace(/\bthank you for using\b/gi, 'spent on').replace(/\b(?:has been |was )?used for (?:a |an )?(?:transaction|purchase|payment) (?:of|for)\b/gi, 'spent').replace(/\bInfo\s*:\s*/g, 'at ')
+    .replace(/\b(?:credit|debit) card\b/gi, 'card') // the word "credit" would look like money coming in
+    .replace(/\bthank you for using\b/gi, 'spent on')
+    .replace(/\b(?:has been |was )?used for (?:a |an )?(?:transaction|purchase|payment) (?:of|for)\b/gi, 'spent')
+    .replace(/\btransaction amount[\s:.]*/gi, card ? 'spent ' : 'amount ')
+    .replace(/\b(?:merchant(?: name)?|info)\s*[:.]+\s*/gi, 'at ')
+    .replace(/\bsender\s*[:.]+\s*/gi, 'from ')
+    .replace(/\bvpa\s+[\w.-]+@\w+\s*\(([^)@]{2,60})\)/gi, '$1')
+    .replace(/\b(paid (?:successfully )?to\s+[^₹.]{2,50}?)\.?\s+(?=(?:₹|rs\.?|inr)\s*\d)/gi, '$1. ')
+    .replace(/\s+(?:was|is) successful\b/gi, '.')
   for (const m of plain.matchAll(MONEY)) {
     const from = Math.max(0, m.index - 140)
     let before = plain.slice(from, m.index), after = plain.slice(m.index, m.index + 320)
