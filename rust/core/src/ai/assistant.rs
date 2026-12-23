@@ -538,7 +538,7 @@ fn check_settings(list: &[Setting]) -> (Vec<Setting>, Vec<String>) {
     for x in list {
         match parse_setting(x.key, &x.value) {
             Ok(_) => ok.push(x.clone()),
-            Err(why) => bad.push(format!("{}: {why}", x.key.name())),
+            Err(why) => bad.push(format!("{} needs {why}", x.key.label())),
         }
     }
     (ok, bad)

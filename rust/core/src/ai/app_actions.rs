@@ -177,7 +177,7 @@ pub struct SettingChange {
 pub fn check_setting(setting: &Setting) -> std::result::Result<SettingChange, String> {
     let key = setting.key;
     let (value, shown) =
-        parse_setting(key, &setting.value).map_err(|why| format!("{}: {why}", key.label()))?;
+        parse_setting(key, &setting.value).map_err(|why| format!("{} needs {why}", key.label()))?;
     let removed = key == SettingKey::MonthlyBudget && value.as_i64() == Some(0);
     Ok(SettingChange {
         key,

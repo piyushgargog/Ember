@@ -627,7 +627,7 @@ fn the_assistant_behaves_like_the_web_app() {
                 "value": change.value.unwrap_or(json!(0)),
                 "shown": after(&change.label, "→ "),
             }),
-            Err(why) => after(&why, ": ").into(),
+            Err(why) => after(&why, " needs ").into(),
         };
         report.check(
             "setting",
