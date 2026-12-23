@@ -22,7 +22,7 @@
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.2.0",
     "@capacitor/filesystem": "^9.0.0",
-    "@capacitor/local-notifications": "^9.0.0",
+    "@capacitor/local-notifications": "^9.0.1",
     "@capacitor/preferences": "^9.0.2",
     "@capacitor/privacy-screen": "^3.0.0",
     "@capacitor/share": "^9.0.2",
@@ -33,7 +33,7 @@
     "@mediapipe/tasks-genai": "^0.10.30",
     "chrono-node": "^2.10.3",
     "dexie": "^4.4.7",
-    "lucide-solid": "^1.93.0",
+    "lucide-solid": "^1.94.0",
     "solid-js": "^1.9.21",
     "transaction-sms-parser": "^3.3.3"
   },
@@ -44,7 +44,7 @@
     "fake-indexeddb": "^6.2.9",
     "oxlint": "^1.98.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "~7.0.2",
+    "typescript": "~7.1.2",
     "vite": "^8.4.4",
     "vite-plugin-solid": "^2.11.17",
     "vitest": "^5.1.2"
