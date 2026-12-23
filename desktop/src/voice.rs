@@ -19,13 +19,20 @@ const RATE: u32 = 16_000;
 pub enum Voice {
     #[default]
     Quiet,
-    /// Dropping the sender ends the recording.
-    Listening(mpsc::Sender<()>),
+    /// Dropping the sender ends the recording. A microphone can need a second to wake up: `open` once it hears.
+    Listening { stop: mpsc::Sender<()>, open: bool },
     Writing,
 }
 
-/// Records until `stop` says so or its other end is gone. The microphone is closed when this returns.
-fn record(stop: &mpsc::Receiver<()>) -> Result<Vec<f32>, String> {
+enum News {
+    Open,
+    /// The recording is over; Gemma is writing.
+    Over,
+    Words(String),
+}
+
+/// Calls `open` at the first sound and records until `stop` says so or its other end is gone. The microphone is closed when this returns.
+fn record(stop: &mpsc::Receiver<()>, open: impl FnOnce() + Send + 'static) -> Result<Vec<f32>, String> {
     const NONE: &str = "No microphone was found.";
     let device = cpal::default_host().default_input_device().ok_or(NONE)?;
     let about = device.default_input_config().map_err(|_| NONE)?;
@@ -33,9 +40,13 @@ fn record(stop: &mpsc::Receiver<()>) -> Result<Vec<f32>, String> {
     let heard = Arc::new(Mutex::new(Vec::<f32>::new()));
     let keep = heard.clone();
     let most = rate as usize * LONGEST.as_secs() as usize;
+    let mut open = Some(open);
     let stream = device.build_input_stream(
         about.config(),
         move |sound: &[f32], _: &_| {
+            if let Some(open) = open.take() {
+                open();
+            }
             let mut heard = keep.lock().unwrap_or_else(|broken| broken.into_inner());
             if heard.len() < most {
                 heard.extend(sound.chunks(channels).map(|frame| frame.iter().sum::<f32>() / channels as f32));
@@ -96,7 +107,7 @@ impl Ember {
     /// The first press listens, the second one writes it down.
     fn speak(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match std::mem::take(&mut self.voice) {
-            Voice::Listening(stop) => {
+            Voice::Listening { stop, .. } => {
                 stop.send(()).ok();
                 self.voice = Voice::Writing;
                 return cx.notify();
@@ -109,11 +120,12 @@ impl Ember {
         }
         let Some(gemma) = self.gemma.clone() else { return };
         let (stop, stopped) = mpsc::channel();
-        self.voice = Voice::Listening(stop);
+        self.voice = Voice::Listening { stop, open: false };
         self.problem = None;
         let (tell, mut news) = futures::channel::mpsc::unbounded();
         std::thread::spawn(move || {
-            let sound = match record(&stopped) {
+            let first = tell.clone();
+            let sound = match record(&stopped, move || drop(first.unbounded_send(Ok(News::Open)))) {
                 Ok(sound) => sound,
                 Err(problem) => return drop(tell.unbounded_send(Err(problem))),
             };
@@ -121,10 +133,10 @@ impl Ember {
             if gemma.cancelled() {
                 return;
             }
-            tell.unbounded_send(Ok(None)).ok();
+            tell.unbounded_send(Ok(News::Over)).ok();
             let words = match level(sound) {
                 None => Err("Nothing was heard. Check the microphone and try again.".to_owned()),
-                Some(sound) => gemma.hear(BASE64_STANDARD.encode(wav(&sound))).map(Some).map_err(|error| error.to_string()),
+                Some(sound) => gemma.hear(BASE64_STANDARD.encode(wav(&sound))).map(News::Words).map_err(|error| error.to_string()),
             };
             tell.unbounded_send(words).ok();
         });
@@ -136,9 +148,13 @@ impl Ember {
                         return;
                     }
                     match heard {
-                        // The recording is over; Gemma is writing.
-                        Ok(None) => this.voice = Voice::Writing,
-                        Ok(Some(words)) => {
+                        Ok(News::Open) => {
+                            if let Voice::Listening { open, .. } = &mut this.voice {
+                                *open = true;
+                            }
+                        }
+                        Ok(News::Over) => this.voice = Voice::Writing,
+                        Ok(News::Words(words)) => {
                             this.voice = Voice::Quiet;
                             let before = this.fields.ask.read(cx).value().trim().to_owned();
                             let all = if before.is_empty() { words } else { format!("{before} {words}") };
@@ -167,7 +183,8 @@ impl Ember {
         self.gemma.as_ref()?;
         let (symbol, color, word) = match self.voice {
             Voice::Quiet => ("mic", ASH, ""),
-            Voice::Listening(_) => ("stop", EMBER, "Listening. Press to finish"),
+            Voice::Listening { open: false, .. } => ("hourglass", DIM, "One moment…"),
+            Voice::Listening { .. } => ("stop", EMBER, "Listening. Press to finish"),
             Voice::Writing => ("hourglass", DIM, "Writing it down…"),
         };
         Some(
@@ -216,6 +233,23 @@ mod tests {
             println!("{}: {words:?}, {:.1} s", path.file_name().unwrap().display(), start.elapsed().as_secs_f32());
             assert!(!words.is_empty());
         }
+    }
+
+    /// Opens the real microphone, waits until it hears, and says only how long that took and how much came in.
+    #[test]
+    #[ignore = "needs a microphone"]
+    fn the_microphone_opens() {
+        let (stop, stopped) = mpsc::channel();
+        let start = std::time::Instant::now();
+        let sound = record(&stopped, move || {
+            println!("open after {:?}", start.elapsed());
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(1));
+                stop.send(()).ok();
+            });
+        }).unwrap();
+        println!("{} samples at {RATE}", sound.len());
+        assert!((14_000..20_000).contains(&sound.len()) && sound.iter().all(|sample| sample.is_finite()));
     }
 
     #[test]
