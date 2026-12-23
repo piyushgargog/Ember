@@ -474,12 +474,13 @@ export async function secondOpinion(input: string, records: AnyRecord[], history
   // Someone's udhaar, a birthday or a thing's place is that one only if its name was said: "papa ka birthday" is never Mom's.
   // A bill, task or medicine may be meant by other words ("kiraya" is Rent), but not to rename it or write in its notes.
   const writes = (s: Step) => s.do === 'rename' || s.do === 'append' || /^(?:title|name|notes?|body|text)$/i.test(s.field ?? '')
-  const changes = (gemma.agentPlan?.changes ?? []).filter((c) => namedIn(c.record, input) || (!['expense', 'date', 'item'].includes(c.record.type) && !writes(c.step)))
+  // When both made the same new card, a change to some other unnamed record on top of it is a stray.
+  const sameCards = quick.proposals.length > 0 && quick.proposals.length === gemma.proposals.length && quick.proposals.every((p, i) => sameCard(p, gemma.proposals[i]))
+  const changes = (gemma.agentPlan?.changes ?? []).filter((c) => namedIn(c.record, input) || (!sameCards && !['expense', 'date', 'item'].includes(c.record.type) && !writes(c.step)))
   if (gemma.agentPlan && changes.length !== gemma.agentPlan.changes.length) gemma = { ...gemma, agentPlan: changes.length ? { ...gemma.agentPlan, changes } : undefined }
   if (changes.length) return !gemma.proposals.length && sameChange(quick, changes) ? undefined : gemma
   if (gemma.proposals.length) {
-    if (quick.proposals.length !== gemma.proposals.length) return quick.proposals.length ? gemma : undefined
-    return quick.proposals.every((p, i) => sameCard(p, gemma.proposals[i])) ? undefined : gemma
+    return sameCards || !quick.proposals.length ? undefined : gemma
   }
   if (gemma.settings || gemma.runs) return gemma
   // Only words: worth showing when the user asked something and got a card instead of an answer.

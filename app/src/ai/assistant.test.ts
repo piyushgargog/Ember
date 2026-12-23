@@ -290,3 +290,10 @@ test('for a question Gemma sees what the open records say, not only their names'
   await secondOpinion(input, records, [], quick)
   expect(vi.mocked(llm).mock.calls[0][1]).toContain('₹15000')
 })
+
+test('a stray change next to the same new card is not offered', async () => {
+  const input = '300 chai pe kharch', records = house()
+  const quick = await ask(input, records)
+  vi.mocked(llm).mockImplementation(async (_s, prompt) => `{"reply":"ok","add":["300 chai pe kharch"],"change":[{"do":"set","ref":"${prompt.match(/(r\d+) bill: Rent/)?.[1]}","field":"amount","value":"300"}]}`)
+  expect(await secondOpinion(input, records, [], quick)).toBeUndefined()
+})
