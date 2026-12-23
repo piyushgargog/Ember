@@ -136,6 +136,7 @@ function actionReply(recordPlan: RecordActionPlan, usedModel: boolean): Assistan
 const TODO_WORDS = /\b(?:karna|karni|karne|krna|krni|lana|lani|lane|lena|leni|dena|deni|jana|jaana|jaani|bharna|bharni|kharidna|kharidni|book|call|buy|get|pay|meeting|renew|submit|check|pick up|drop|send|email|remind|yaad|todo|to do|wake me|wake up|utha(?:na|dena|do)?|alarm)\b/i
 
 // Two or more things at once ("kal dentist, 300 chai, aur gym shift karo").
+const DAY_AFTER = /\b(?:parso|parson|day after tomorrow)\b/i
 const COMPOUND = /,|\b(?:aur|and|phir|then|also)\b/i
 // Changing something that already exists.
 const CHANGE_WORDS = /\b(?:done|complete|completed|ho gaya|ho gya|kar liya|kr liya|paid kar\w*|mark|bhar diya|bhar diye|bhar di|hata\w*|delete|remove|badal\w*|badl\w*|change|move|shift|reschedule|postpone|cancel|settle|(?:theek|thik|sahi) kar\w*|fix|update|rename)\b/i
@@ -394,7 +395,11 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
           if (m && step && !steps.some((x) => x.ref === step.ref && (x.do === 'append' || /^(?:notes?|body|text)$/i.test(x.field ?? '')))) steps = [...steps, { do: 'append', ref: step.ref, value: m[2] }]
         }
       }
+      // "gym parso 7 baje kar do": a day the user said is never swapped for another one by Gemma.
+      if (steps.length === 1 && steps[0].do === 'move' && !COMPOUND.test(input) && DAY_AFTER.test(input) && !DAY_AFTER.test(steps[0].when ?? '')) steps = [{ ...steps[0], when: input }]
       const plan = isQ ? undefined : planChanges(steps, refs, input, now)
+      // "rahul ko 500 nahi 700 diye the": one plain sentence that changed something holds no new thing as well.
+      if (plan?.changes.length && !COMPOUND.test(input) && plan.changes.every((c) => namedIn(c.record, input))) proposals = []
       // "chai wala 150 ka tha, theek kar do": a new card naming the very record being corrected is a duplicate of the change.
       if (changeRequested && plan?.changes.length && proposals.length) {
         const changed = plan.changes.map((c) => c.record)

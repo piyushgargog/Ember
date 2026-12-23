@@ -150,6 +150,21 @@ test('only the new thing is written into the note, not the words of the request'
   }
 })
 
+test('the day the user said wins over the one Gemma wrote', async () => {
+  replies({ reply: 'ok', change: [{ do: 'move', ref: 'r1', when: 'kal subah 7 baje' }] })
+  const r = await ask('gym parso subah 7 baje kar do', records)
+  const day = new Date(now); day.setDate(day.getDate() + 2); day.setHours(7, 0, 0, 0)
+  expect(r.agentPlan?.changes.map((c) => [c.record.id, c.due])).toEqual([['gym', day.getTime()]])
+})
+
+test('correcting an amount adds nothing new', async () => {
+  const withLoan = [...records, rec('expense', { id: 'u1', title: 'Rahul', person: 'Rahul', amount: 500, kind: 'lent', category: 'Udhaar', at: now })]
+  replies({ reply: 'ok', add: ['nahi 700 500'], change: [{ do: 'set', ref: 'r1', field: 'amount', value: '700' }] })
+  const r = await ask('rahul ko 500 nahi 700 diye the', withLoan, [], true)
+  expect(r.proposals).toEqual([])
+  expect(r.agentPlan?.changes.map((c) => c.record.id)).toEqual(['u1'])
+})
+
 test('who owes whom is answered from the records, never by the model', async () => {
   const withUdhaar = [...records, rec('expense', { id: 'u1', title: 'Rahul', person: 'Rahul', amount: 500, kind: 'lent', category: 'Udhaar', at: now }),
     rec('expense', { id: 'u2', title: 'Ramesh', person: 'Ramesh', amount: 300, kind: 'borrowed', category: 'Udhaar', at: now })]
