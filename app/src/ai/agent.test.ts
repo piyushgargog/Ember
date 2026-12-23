@@ -155,6 +155,7 @@ test('the day the user said wins over the one Gemma wrote', async () => {
   const r = await ask('gym parso subah 7 baje kar do', records)
   const day = new Date(now); day.setDate(day.getDate() + 2); day.setHours(7, 0, 0, 0)
   expect(r.agentPlan?.changes.map((c) => [c.record.id, c.due])).toEqual([['gym', day.getTime()]])
+  expect(r.text).toBe('Done.') // Gemma's words may name the wrong day
 })
 
 test('correcting an amount adds nothing new', async () => {
@@ -163,6 +164,36 @@ test('correcting an amount adds nothing new', async () => {
   const r = await ask('rahul ko 500 nahi 700 diye the', withLoan, [], true)
   expect(r.proposals).toEqual([])
   expect(r.agentPlan?.changes.map((c) => c.record.id)).toEqual(['u1'])
+})
+
+test('the right amount is taken from the words even when Gemma adds a new entry', async () => {
+  const withLoan = [...records, rec('expense', { id: 'u1', title: 'Rahul', person: 'Rahul', amount: 500, kind: 'lent', category: 'Udhaar', at: now })]
+  for (const said of ['rahul ko 500 nahi 700 diye the', 'rahul got 700 not 500']) {
+    vi.mocked(llm).mockReset()
+    replies({ reply: 'Added.', add: ['Lent to Rahul 500'] })
+    const r = await ask(said, withLoan, [], true)
+    expect(r.proposals, said).toEqual([])
+    expect(r.agentPlan?.changes.map((c) => c.patch), said).toEqual([{ amount: 700 }])
+    expect(r.text).toBe('Done.')
+  }
+})
+
+test('a new time for a medicine changes the medicine', async () => {
+  const med = (times: string[]) => [...records, rec('med', { id: 'd', name: 'Vitamin D', times, active: true, taken: {} })]
+  replies({ reply: 'ok', add: ['vitamin d raat 9 baje'] })
+  const r = await ask('vitamin d ab raat 9 baje leni hai', med(['09:00']), [], true)
+  expect(r.proposals).toEqual([])
+  expect(r.agentPlan?.changes.map((c) => c.patch)).toEqual([{ times: ['21:00'] }])
+  // Twice a day: which one is meant is not known.
+  vi.mocked(llm).mockReset()
+  replies({ reply: 'ok', add: ['vitamin d raat 9 baje'] })
+  expect((await ask('vitamin d ab raat 9 baje leni hai', med(['09:00', '20:00']), [], true)).agentPlan).toBeUndefined()
+})
+
+test('asked to read a note, the note itself is shown', async () => {
+  const withNote = [...records, rec('note', { id: 'list', title: 'Groceries', body: 'Milk, bread' })]
+  replies({ reply: 'Groceries note read.' })
+  expect((await ask('read my groceries note', withNote, [], true)).text).toBe('Groceries\nMilk, bread')
 })
 
 test('who owes whom is answered from the records, never by the model', async () => {

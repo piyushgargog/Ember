@@ -136,6 +136,23 @@ function actionReply(recordPlan: RecordActionPlan, usedModel: boolean): Assistan
 const TODO_WORDS = /\b(?:karna|karni|karne|krna|krni|lana|lani|lane|lena|leni|dena|deni|jana|jaana|jaani|bharna|bharni|kharidna|kharidni|book|call|buy|get|pay|meeting|renew|submit|check|pick up|drop|send|email|remind|yaad|todo|to do|wake me|wake up|utha(?:na|dena|do)?|alarm)\b/i
 
 // Two or more things at once ("kal dentist, 300 chai, aur gym shift karo").
+const READ_OUT = /\b(?:read|show|padh\w*|dikha\w*|suna\w*)\b/i
+/** What the user's own words change in the one record they named, however Gemma read them. */
+function correction(input: string, record: AnyRecord, added: Proposal[]): Omit<Step, 'ref'> | undefined {
+  // "rahul ko 500 nahi 700 diye the", "700 not 500": the amount that is not there yet is the right one.
+  const two = input.replace(/(\d),(?=\d)/g, '$1').match(/(\d+(?:\.\d+)?)\s*(?:rs|rupees|rupaye)?\s+(?:nahi|nahin|not)\s+(?:₹\s*)?(\d+(?:\.\d+)?)/i)
+  if (two && (record.type === 'expense' || record.type === 'bill')) {
+    const [a, b] = [Number(two[1]), Number(two[2])]
+    if (a !== b && (record.amount === a || record.amount === b)) return { do: 'set', field: 'amount', value: String(record.amount === a ? b : a) }
+  }
+  // "vitamin d ab raat 9 baje leni hai": the new time of a medicine taken once a day, not a new task.
+  const at = added.length === 1 && added[0].type === 'task' ? added[0].fields.due : undefined
+  if (record.type === 'med' && record.active && record.times.length === 1 && typeof at === 'number' && !REMINDER_REQUEST.test(input)) {
+    const time = new Date(at)
+    return { do: 'set', field: 'times', value: `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}` }
+  }
+  return undefined
+}
 const DAY_AFTER = /\b(?:parso|parson|day after tomorrow)\b/i
 const COMPOUND = /,|\b(?:aur|and|phir|then|also)\b/i
 // Changing something that already exists.
@@ -371,6 +388,9 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         one.summary = `Task — remind ${fmtWhen(original.fields.due)}`
       }
       let steps: Step[] = turn.change ?? []
+      const mine = given.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault' && !r.secret && namedIn(r, input))
+      const own = isQ || COMPOUND.test(input) || mine.length !== 1 ? undefined : correction(input, mine[0], proposals)
+      if (own && refs.refOf(mine[0])) { steps = [{ ...own, ref: refs.refOf(mine[0])! }]; proposals = [] }
       if (!isQ && proposals.length && !steps.length) {
         const named1 = given.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault' && !r.secret && namedIn(r, input))
         const notes = named1.filter((r) => r.type === 'note')
@@ -396,7 +416,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         }
       }
       // "gym parso 7 baje kar do": a day the user said is never swapped for another one by Gemma.
-      if (steps.length === 1 && steps[0].do === 'move' && !COMPOUND.test(input) && DAY_AFTER.test(input) && !DAY_AFTER.test(steps[0].when ?? '')) steps = [{ ...steps[0], when: input }]
+      const otherDay = steps.length === 1 && steps[0].do === 'move' && !COMPOUND.test(input) && DAY_AFTER.test(input) && !DAY_AFTER.test(steps[0].when ?? '')
+      if (otherDay) steps = [{ ...steps[0], when: input }]
       const plan = isQ ? undefined : planChanges(steps, refs, input, now)
       // "rahul ko 500 nahi 700 diye the": one plain sentence that changed something holds no new thing as well.
       if (plan?.changes.length && !COMPOUND.test(input) && plan.changes.every((c) => namedIn(c.record, input))) proposals = []
@@ -423,10 +444,16 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         && (TODO_WORDS.test(input) || original.type !== 'task' || original.fields.due !== undefined || original.fields.every)) {
         return { text: 'Check it, then press Save.', proposals: [original], usedModel: true }
       }
+      // "read my groceries note": "I read it" is no answer, the note itself is.
+      const note = !agentPlan && !proposals.length && !settings && !runs && READ_OUT.test(input) ? mine.filter((r) => r.type === 'note') : []
+      if (note.length === 1 && note[0].type === 'note') {
+        const inside = [note[0].body.trim(), ...note[0].checklist.map((c) => `${c.done ? '✓' : '○'} ${c.text}`)].filter(Boolean).join('\n')
+        if (inside && !named(turn.reply).toLowerCase().includes(inside.slice(0, 20).toLowerCase())) return { text: `${recordName(note[0])}\n${inside}`, proposals: [], usedModel: true }
+      }
       // Never let a "done!" stand when nothing was actually proposed.
       // Never let "done!" stand when nothing was changed.
       if (!agentPlan && !proposals.length && !settings && !runs && !isQ && (changeRequested || turn.change?.length)) return skipped ? { ...noAction(true), text: `Nothing was changed.${skipped}` } : noAction(true)
-      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? 'Delete this? Confirm below.' : named(turn.reply) || 'Done.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
+      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? 'Delete this? Confirm below.' : (otherDay || own ? '' : named(turn.reply)) || 'Done.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
     }
     // Gemma only kept looking: a question is answered from the records, never with raw search lines.
     if (lastLook && isQ) return { text: lastLook === 'nothing found' ? ruleAnswer(input, given, f) : `Found:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
