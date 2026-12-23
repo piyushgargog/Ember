@@ -19,18 +19,16 @@ Ember has one goal: your whole everyday life in one place that only you can open
 
 | Part | Status |
 | --- | --- |
-| Android app | Released: [0.1.7.1](https://github.com/piyushgargog/Ember/releases/latest) |
+| Android app | Released: [0.1.7.2](https://github.com/piyushgargog/Ember/releases/latest) |
 | Web app and your own server | Released |
-| Everything the app writes in English, new look, better corrections by Gemma | On `main`, in the next release |
 | Laptop app for Windows | Built and in testing, not released. See [DESKTOP.md](DESKTOP.md) |
 | Laptop app for Linux and Mac | Planned after Windows |
 
 ## What comes next, in this order
 
-1. **Next Android and web release** with the English texts and the new look.
-2. **Windows app, first release.** What is left: a check against a real vault without writing to it, an installer, and updates that are installed only when their signature is right.
-3. **Linux, then Mac.** A Mac build will not be called stable before it has been tested on a real Mac.
-4. **One core everywhere.** The laptop app already runs on a shared Rust core (`rust/core`): storage, sync, parser, reminders and the assistant's rules. The phone and web app will move onto it part by part, so that a new rule is written once.
+1. **Windows app, first release.** What is left: a check against a real vault without writing to it, an installer, and updates that are installed only when their signature is right.
+2. **Linux, then Mac.** A Mac build will not be called stable before it has been tested on a real Mac.
+3. **One core everywhere.** The laptop app already runs on a shared Rust core (`rust/core`): storage, sync, parser, reminders and the assistant's rules. The phone and web app will move onto it part by part, so that a new rule is written once.
 
 ## What will not change
 
