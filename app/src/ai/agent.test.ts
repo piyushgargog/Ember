@@ -190,9 +190,18 @@ test('a new time for a medicine changes the medicine', async () => {
   expect((await ask('vitamin d ab raat 9 baje leni hai', med(['09:00', '20:00']), [], true)).agentPlan).toBeUndefined()
 })
 
+test('"60 it was, fix it" sets the amount even when Gemma changes nothing', async () => {
+  const withTea = [...records, rec('expense', { id: 'tea', title: 'Chai', amount: 40, kind: 'spent', category: 'Food', at: now })]
+  for (const said of ['chai 60 ki thi, theek kar do', 'the chai was 60, fix it']) {
+    vi.mocked(llm).mockReset()
+    replies({ reply: 'Done.', change: [] }, { reply: 'Done.', change: [] })
+    expect((await ask(said, withTea, [], true)).agentPlan?.changes.map((c) => c.patch), said).toEqual([{ amount: 60 }])
+  }
+})
+
 test('asked to read a note, the note itself is shown', async () => {
   const withNote = [...records, rec('note', { id: 'list', title: 'Groceries', body: 'Milk, bread' })]
-  replies({ reply: 'Groceries note read.' })
+  replies({ reply: 'Here is your groceries note.', run: ['open_notes'] })
   expect((await ask('read my groceries note', withNote, [], true)).text).toBe('Groceries\nMilk, bread')
 })
 

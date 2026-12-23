@@ -136,14 +136,22 @@ function actionReply(recordPlan: RecordActionPlan, usedModel: boolean): Assistan
 const TODO_WORDS = /\b(?:karna|karni|karne|krna|krni|lana|lani|lane|lena|leni|dena|deni|jana|jaana|jaani|bharna|bharni|kharidna|kharidni|book|call|buy|get|pay|meeting|renew|submit|check|pick up|drop|send|email|remind|yaad|todo|to do|wake me|wake up|utha(?:na|dena|do)?|alarm)\b/i
 
 // Two or more things at once ("kal dentist, 300 chai, aur gym shift karo").
+/** "…, fix it" is the end of one thing, not a second one. */
+const CORRECT_TAIL = /\s*,\s*(?=(?:please\s+)?(?:theek|thik|sahi|fix|correct)\b)/i
 const READ_OUT = /\b(?:read|show|padh\w*|dikha\w*|suna\w*)\b/i
 /** What the user's own words change in the one record they named, however Gemma read them. */
 function correction(input: string, record: AnyRecord, added: Proposal[]): Omit<Step, 'ref'> | undefined {
   // "rahul ko 500 nahi 700 diye the", "700 not 500": the amount that is not there yet is the right one.
-  const two = input.replace(/(\d),(?=\d)/g, '$1').match(/(\d+(?:\.\d+)?)\s*(?:rs|rupees|rupaye)?\s+(?:nahi|nahin|not)\s+(?:₹\s*)?(\d+(?:\.\d+)?)/i)
+  const two = input.replace(/(\d),(\d)/g, '$1$2').match(/(\d+(?:\.\d+)?)\s*(?:rs|rupees|rupaye)?\s+(?:nahi|nahin|not)\s+(?:₹\s*)?(\d+(?:\.\d+)?)/i)
   if (two && (record.type === 'expense' || record.type === 'bill')) {
     const [a, b] = [Number(two[1]), Number(two[2])]
     if (a !== b && (record.amount === a || record.amount === b)) return { do: 'set', field: 'amount', value: String(record.amount === a ? b : a) }
+  }
+  // "chai 60 ki thi, theek kar do": the only number is the right amount.
+  const numbers = input.replace(/(\d),(\d)/g, '$1$2').match(/\d+(?:\.\d+)?/g) ?? []
+  if (record.type === 'expense' && numbers.length === 1 && Number(numbers[0]) > 0 && Number(numbers[0]) !== record.amount
+    && /\b(?:(?:theek|thik|sahi)\s+kar\w*|fix(?:\s+(?:it|this|that))?|correct\s+(?:it|this|that))\b/i.test(input) && !/\b(?:baje|am|pm|din|days?|tarikh|date)\b|\d(?:am|pm|:)/i.test(input)) {
+    return { do: 'set', field: 'amount', value: String(Number(numbers[0])) }
   }
   // "vitamin d ab raat 9 baje leni hai": the new time of a medicine taken once a day, not a new task.
   const at = added.length === 1 && added[0].type === 'task' ? added[0].fields.due : undefined
@@ -389,7 +397,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       }
       let steps: Step[] = turn.change ?? []
       const mine = given.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault' && !r.secret && namedIn(r, input))
-      const own = isQ || COMPOUND.test(input) || mine.length !== 1 ? undefined : correction(input, mine[0], proposals)
+      const own = isQ || COMPOUND.test(input.replace(CORRECT_TAIL, '')) || mine.length !== 1 ? undefined : correction(input, mine[0], proposals)
       if (own && refs.refOf(mine[0])) { steps = [{ ...own, ref: refs.refOf(mine[0])! }]; proposals = [] }
       if (!isQ && proposals.length && !steps.length) {
         const named1 = given.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault' && !r.secret && namedIn(r, input))
@@ -445,7 +453,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         return { text: 'Check it, then press Save.', proposals: [original], usedModel: true }
       }
       // "read my groceries note": "I read it" is no answer, the note itself is.
-      const note = !agentPlan && !proposals.length && !settings && !runs && READ_OUT.test(input) ? mine.filter((r) => r.type === 'note') : []
+      const note = !agentPlan && !proposals.length && !settings && (runs ?? []).every((x) => x === 'open_notes') && READ_OUT.test(input) ? mine.filter((r) => r.type === 'note') : []
       if (note.length === 1 && note[0].type === 'note') {
         const inside = [note[0].body.trim(), ...note[0].checklist.map((c) => `${c.done ? '✓' : '○'} ${c.text}`)].filter(Boolean).join('\n')
         if (inside && !named(turn.reply).toLowerCase().includes(inside.slice(0, 20).toLowerCase())) return { text: `${recordName(note[0])}\n${inside}`, proposals: [], usedModel: true }
