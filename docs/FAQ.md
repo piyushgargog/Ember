@@ -59,7 +59,7 @@ Both devices must be paired with the same Ember server. Sync runs on its own; op
 It was edited on two devices while they were offline. Ember keeps both versions so nothing is lost; delete the one you don't want.
 
 **Can I write something down while Ember is locked?**
-Yes. On the unlock screen, tap **Note it now, add after unlock**; text shared into Ember while it is locked goes there too. You can also send a note from your laptop to your phone. The note is sealed at once, and after you unlock it waits in Add or ask for you to send.
+Yes. On the unlock screen, tap **Note it now, add after unlock**; text shared into Ember while it is locked goes there too. You can also send a note from your laptop to your phone. The note is sealed at once and added after you unlock, with Undo. Text shared from another app waits in Add or ask for you to check and send.
 
 ## Vault and access
 

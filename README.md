@@ -53,7 +53,7 @@ Gemma can change any everyday field of a task, bill, money entry, note, date, it
 - **Daily brief and weekly review**: plan in the morning, review at night, look back on Sunday.
 - **Vault** for logins, cards and ID documents (with expiry dates), and **Secure Space** for passwords and keys behind a second passphrase.
 - **Voice** works offline on Android and understands Hinglish.
-- **Locked inbox**: write a note on the lock screen, share text into Ember, or send a note from your laptop to your phone, all without unlocking. It is sealed at once with post-quantum crypto (X25519 + ML-KEM-768) and comes back as a draft after unlock.
+- **Locked inbox**: write a note on the lock screen, share text into Ember, or send a note from your laptop to your phone, all without unlocking. It is sealed at once with post-quantum crypto (X25519 + ML-KEM-768) and is added after unlock, with Undo (text shared from other apps waits as a draft).
 - **Android extras**: home-screen widget, long-press shortcuts (Add, Voice, Search), a Quick Settings tile, **Share to Ember** from any app, and bank SMS reading (optional, on device). SMS from the common Indian banks and UPI apps become expenses with the real payee. OTPs, collect requests, failed payments and scheduled autopays are skipped, and Gemma reads the rest by itself. **Settings → Bank SMS** shows when Ember last checked and what it added.
 
 ## Your data

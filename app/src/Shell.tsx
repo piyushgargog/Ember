@@ -5,6 +5,7 @@ import { handleLinks } from './lib/deepLinks'
 import { CalendarDays, Search, Home, CheckSquare, Wallet, KeyRound, LayoutGrid, Plus, ChevronLeft, ChevronRight, StickyNote, CalendarHeart, MapPin, Pill, Trash2, Settings as Cog, Sparkles, Flame, Lock } from 'lucide-solid'
 import { Capacitor } from '@capacitor/core'
 import { useVault } from './store/vault'
+import type { AnyRecord } from './types'
 import { Sheet, cx, Header, Section, Btn, pushBack, toast, toastErr } from './components/ui'
 import Today from './screens/Today'
 import { SearchAll, openSearch } from './components/SearchAll'
@@ -114,13 +115,17 @@ export default function Shell() {
       else if (link) setAi({ open: true })
     }))
     void afterUnlock()
-    // Notes written while locked (here or sent from another device) open now; shown for review, never acted on alone.
-    void import('./sync/inboxSync').then((m) => m.inboxAfterUnlock()).then(({ texts, failed }) => {
-      if (texts.length) {
-        setAi({ open: true, draft: texts.join('\n').slice(0, 4000) })
-        toast(texts.length === 1 ? 'Lock ke time likha note — dekh ke bhej do' : `Lock ke time ke ${texts.length} notes — dekh ke bhej do`)
+    // Notes written while locked (here or sent from another device) are saved now, with Undo. Text shared from
+    // another app while locked is shown for review, like any shared text.
+    void import('./sync/inboxSync').then((m) => m.inboxAfterUnlock()).then(({ added, drafts, failed }) => {
+      if (drafts.length) setAi({ open: true, draft: drafts.join('\n').slice(0, 4000) })
+      if (added.length) {
+        const name = (r: AnyRecord) => (r.type === 'med' ? r.name : r.title).slice(0, 40)
+        toast(added.length === 1 ? `Lock ke time likha add ho gaya: ${name(added[0])}` : `Lock ke time likhi ${added.length} cheezein add ho gayin`, false, {
+          label: 'Undo', run: () => { void Promise.all(added.map((r) => useVault.getState().trash(r.id))).then(() => toast('Hata diya'), toastErr) },
+        })
       }
-      if (failed) toastErr(new Error(`${failed} locked note${failed > 1 ? 's' : ''} could not be opened and ${failed > 1 ? 'were' : 'was'} kept.`))
+      if (failed) toastErr(new Error(`${failed} locked note${failed > 1 ? 's' : ''} could not be added and ${failed > 1 ? 'were' : 'was'} kept.`))
     }).catch((e) => logCrash('inbox', e))
     onCleanup(startDriveSync())
     const backOnScreen = () => { if (document.visibilityState === 'visible') void readNewSms() }

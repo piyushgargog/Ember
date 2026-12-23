@@ -17,7 +17,8 @@ export const MAX_DROP_CHARS = 4000
 const MAX_DROPS = 50
 
 interface InboxKey { pk: string; sk: Box }
-export interface Drop { id: string; at: number; w: string; purpose: 'local' | 'remote' }
+/** `shared`: text another app shared while Ember was locked. It is shown for review, not added by itself. */
+export interface Drop { id: string; at: number; w: string; purpose: 'local' | 'remote'; shared?: true }
 export interface Peer { device: string; name: string; pk: string }
 
 const newId = () => [...rand(12)].map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -43,13 +44,13 @@ async function addDrop(drop: Drop) {
   await setMeta(DROPS, [...drops, drop])
 }
 
-/** Seals text to this device's own inbox while locked. */
-export async function dropLocal(text: string) {
+/** Seals text to this device's own inbox while locked. `shared` marks text that came from another app. */
+export async function dropLocal(text: string, shared = false) {
   const key = await getMeta<InboxKey>(KEY)
   if (!key) throw new Error('Unlock Ember once on this device to turn on the locked inbox.')
   const clean = text.trim().slice(0, MAX_DROP_CHARS)
   if (!clean) return
-  await addDrop({ id: newId(), at: Date.now(), w: b64(pqInboxSeal(unb64(key.pk), clean, 'local')), purpose: 'local' })
+  await addDrop({ id: newId(), at: Date.now(), w: b64(pqInboxSeal(unb64(key.pk), clean, 'local')), purpose: 'local', ...(shared ? { shared: true as const } : {}) })
 }
 
 /** Seals text to another device's verified inbox key (for sending through the server). */
@@ -65,23 +66,28 @@ export async function keepRemoteDrop(id: string, wire: string, at: number) {
 }
 
 /**
- * After unlock: opens every drop. Opened ones are removed; one that fails to open is kept and counted, never
- * silently dropped. Returns the texts, oldest first.
+ * After unlock: opens every drop, oldest first, and hands it to `add`. A drop leaves the inbox only after `add` has
+ * saved it; one that cannot be opened or saved is kept and counted, never silently lost.
+ * `id` is the same each time for the same drop, so a note is never added twice. It comes from the sealed bytes, not
+ * from the server's drop id, so a server cannot aim a note at a record that exists.
  */
-export async function openDrops(dk: Uint8Array): Promise<{ texts: string[]; failed: number }> {
+export async function openDrops(dk: Uint8Array, add: (text: string, at: number, id: string, shared: boolean) => Promise<void>): Promise<{ failed: number }> {
   const key = await getMeta<InboxKey>(KEY)
   const drops = (await getMeta<Drop[]>(DROPS)) ?? []
-  if (!key || !drops.length) return { texts: [], failed: 0 }
+  if (!key || !drops.length) return { failed: 0 }
   const seed = open(dk, key.sk, KEY_AD)
-  const texts: string[] = []
-  const kept: Drop[] = []
+  let failed = 0
   try {
     for (const drop of [...drops].sort((a, b) => a.at - b.at)) {
-      try { texts.push(pqInboxOpen(seed, unb64(drop.w), drop.purpose)) } catch { kept.push(drop) }
+      try {
+        const wire = unb64(drop.w)
+        const id = [...hash(12, wire, utf8('ember/inbox/record/v1'))].map((b) => b.toString(16).padStart(2, '0')).join('')
+        await add(pqInboxOpen(seed, wire, drop.purpose), Math.min(drop.at, Date.now()), id, !!drop.shared)
+      } catch { failed++; continue }
+      await setMeta(DROPS, ((await getMeta<Drop[]>(DROPS)) ?? []).filter((d) => d.id !== drop.id))
     }
   } finally { seed.fill(0) }
-  await setMeta(DROPS, kept)
-  return { texts, failed: kept.length }
+  return { failed }
 }
 
 export const pendingDropCount = async () => ((await getMeta<Drop[]>(DROPS)) ?? []).length

@@ -73,7 +73,7 @@ Records are stored sealed in the device database (IndexedDB). They are opened in
 
 ## Locked inbox
 
-Something written while Ember is locked (the lock-screen box, text shared into Ember, or a note sent from another of your devices) is sealed at once to the receiving device's X-Wing key (X25519 + ML-KEM-768) and kept sealed: on the device, or on your server until that device fetches it. After unlock the device opens the drops with its seed (itself sealed with the data key) and shows them as a draft in Add or ask; nothing is added without you sending it. Devices publish inbox keys with a tag made from the data key, so a server cannot swap in its own key. Details: [Encryption → Post-quantum](ENCRYPTION.md#post-quantum).
+Something written while Ember is locked (the lock-screen box, text shared into Ember, or a note sent from another of your devices) is sealed at once to the receiving device's X-Wing key (X25519 + ML-KEM-768) and kept sealed: on the device, or on your server until that device fetches it. After unlock the device opens the drops with its seed (itself sealed with the data key) and saves your notes as records, with Undo; a drop leaves the inbox only after its record is saved. Text shared from another app is shown as a draft in Add or ask instead. Devices publish inbox keys with a tag made from the data key, so a server cannot swap in its own key. Details: [Encryption → Post-quantum](ENCRYPTION.md#post-quantum).
 
 ## Reminders
 

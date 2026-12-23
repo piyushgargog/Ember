@@ -204,7 +204,7 @@ function LockedNote() {
       const link = emberLink(url)
       const shared = link?.host === 'share' ? (link.params.get('text') ?? '').trim() : ''
       if (shared) {
-        try { await dropLocal(shared); consumePendingLink(url); toast('Shared text sealed. It opens after unlock.') } catch (e) { toastErr(e) }
+        try { await dropLocal(shared, true); consumePendingLink(url); toast('Shared text sealed. It opens after unlock.') } catch (e) { toastErr(e) }
       } else if (link?.host === 'add' || link?.host === 'voice') setOpen(true)
     }))
   })
