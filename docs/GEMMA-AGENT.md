@@ -116,6 +116,9 @@ Every release is measured with the phone's own E2B model on a laptop, through th
 | --- | --- |
 | First agent build | 82 / 110 |
 | 0.1.6 | 106–107 / 110 (browser model, no constrained decoding) |
+| With the second look | 110 / 110 (same conditions) |
+
+The code was tuned against those 110 sentences, so a second set of 48 everyday sentences is kept untuned. There the first card was right for 36, and the second look offered the right one for 6 more: 42 / 48 if you pick it. It asked one needless question.
 
 No sentence in the set ever leaked a vault secret or deleted without a yes. On the phone, constrained decoding removes the broken-answer failures that remain in the browser.
 
