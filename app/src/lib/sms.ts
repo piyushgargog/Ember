@@ -14,13 +14,15 @@ const BARE_AMT = /\b(?:debited|credited)\s+(?:by|for|with)\s+(?:rs\.?|inr|₹)?\
 // Not money that moved: OTPs, bills due, offers, failed payments, and autopays that are only scheduled
 // ("UPI Autopay Mandate … debit of Rs.600 is scheduled … To stop, PAUSE/REVOKE mandate").
 const SKIP = /\b(otp|one time password|verification code|will be debited|due|minimum amount|statement|offer|cashback upto|loan approved|pre-approved|declined|failed|request(ed)? .*collect|is scheduled|scheduled on|ensure sufficient balance|pause\/revoke|credit limit|is loaded with|evaluation of your folio|unsuccessful|has been activated|recurring deposit|max limit|can initiate|successfully created|fund bal|expired on|expiring on|recharge now)\b/i
-export const notMoney = (text: string) => SKIP.test(text)
+// "Payment of Rs 5,000 received on your credit card": the user paid their own card bill. That is no income.
+const CARD_BILL = /\bpayment\b(?!.*\b(?:refund|revers|cashback)).{0,80}\b(?:on|towards|for|against|to)\s+(?:your\s+)?(?:[a-z]+\s+){0,4}card\b/i
+export const notMoney = (text: string) => SKIP.test(text) || (CARD_BILL.test(text) && /\b(?:received|credited)\b/i.test(text) && !/\b(?:spent|debited)\b/i.test(text))
 /** TRAI marks promotional senders with "-P" ("JD-JIOPRM-P"): never a payment. */
 export const isPromotional = (address: string) => /-P$/i.test(address.trim())
 
 export function parseSms(m: SmsMsg): SmsExpense | null {
   const b = m.body.replace(/\s+/g, ' ')
-  if (isPromotional(m.address) || SKIP.test(b)) return null
+  if (isPromotional(m.address) || notMoney(b)) return null
   // Open-source parser first (handles many bank formats); our regexes fill whatever it misses.
   let lib: ReturnType<typeof getTransactionInfo> | null = null
   try { lib = getTransactionInfo(b) } catch { lib = null }
@@ -53,7 +55,7 @@ const PAYER: RegExp[] = [
   /\bfrom\s+(?:vpa\s+)?([A-Za-z][A-Za-z0-9 .&@_-]{1,40}?)(?:\s*;|\s+on\b|\s+ref\b|\s*\(|\.(?:\s|$)|,|\s+upi\b|\s+with\b|\n|$)/i,
   /\btransfer from\s+([A-Za-z][A-Za-z0-9 .&_-]{1,40}?)\s+ref/i,
 ]
-const NOT_A_NAME = /^(?:no|ref|upi|a\/?c|ac|account|your|you|bank|card|mob bk|imps|neft|rtgs|vpa|stop|transaction|txn|unded|funded|merchant|beneficiary|mandate)$|^nav\b|block|call|not you|\bsms\b|\bavl\b|bal\b|^\d|\d{5,}/i
+const NOT_A_NAME = /^(?:inform|your?)\b|^(?:no|ref|upi|a\/?c|ac|account|your|you|bank|card|mob bk|imps|neft|rtgs|vpa|stop|transaction|txn|unded|funded|merchant|beneficiary|mandate)$|^nav\b|block|call|not you|\bsms\b|\bavl\b|bal\b|^\d|\d{5,}/i
 
 function clean(raw: string | undefined) {
   if (!raw) return
@@ -67,7 +69,7 @@ function merchant(b: string, kind: 'spent' | 'income', fromLibrary?: string | nu
   return clean(fromLibrary ?? undefined)
 }
 
-const BANKS: [RegExp, string][] = [[/HDFC/i, 'HDFC Bank'], [/SBI/i, 'SBI'], [/ICICI/i, 'ICICI Bank'], [/AXIS/i, 'Axis Bank'], [/KOTAK|KMB/i, 'Kotak Bank'], [/PNB/i, 'PNB'], [/BOB|BARODA/i, 'Bank of Baroda'], [/IDFC/i, 'IDFC First'], [/PAYTM|PYTM/i, 'Paytm'], [/YES/i, 'Yes Bank'], [/CANBNK|CANARA/i, 'Canara Bank'], [/UNION|UBOI/i, 'Union Bank'], [/SSFBNK|SURYODAY/i, 'Suryoday Bank'], [/JIOPAY/i, 'Jio'], [/TRIOTK|FAMPAY/i, 'FamApp'], [/MF$|MUTUAL/i, 'Mutual fund']]
+const BANKS: [RegExp, string][] = [[/HDFC/i, 'HDFC Bank'], [/SBI/i, 'SBI'], [/ICICI/i, 'ICICI Bank'], [/AXIS/i, 'Axis Bank'], [/KOTAK|KMB/i, 'Kotak Bank'], [/PNB/i, 'PNB'], [/BOB|BARODA/i, 'Bank of Baroda'], [/IDFC/i, 'IDFC First'], [/PAYTM|PYTM/i, 'Paytm'], [/PHONEPE/i, 'PhonePe'], [/AMAZONPAY/i, 'Amazon Pay'], [/ONECARD/i, 'OneCard'], [/YES/i, 'Yes Bank'], [/CANBNK|CANARA/i, 'Canara Bank'], [/UNION|UBOI/i, 'Union Bank'], [/SSFBNK|SURYODAY/i, 'Suryoday Bank'], [/JIOPAY/i, 'Jio'], [/TRIOTK|FAMPAY/i, 'FamApp'], [/MF$|MUTUAL/i, 'Mutual fund']]
 /** When the SMS names no payee: the bank, from the sender ("AX-HDFCBK" → "HDFC Bank"). */
 export function senderName(address: string) {
   const code = address.replace(MAIL, '').replace(/^[A-Z]{2}-/, '').replace(/-[A-Z]$/, '')
@@ -77,4 +79,4 @@ export function senderName(address: string) {
 export const isBankName = (title: string) => BANKS.some(([, name]) => name === title)
 
 /** A bank-looking SMS with an amount that our parsers couldn't read (a candidate for "Ask Gemma"). */
-export const looksLikeMoney = (body: string) => AMT.test(body) && !SKIP.test(body)
+export const looksLikeMoney = (body: string) => AMT.test(body) && !notMoney(body)
