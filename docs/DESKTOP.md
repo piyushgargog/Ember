@@ -1,6 +1,6 @@
 # Ember for laptops
 
-A native app written in Rust. It is not released yet. It is made for Windows first. On Linux it has everything except updates from inside the app and a ready package; it was tested on Ubuntu with a stand-in for the desktop, not yet on a real Linux desktop. On macOS it builds and passes its tests, but has no notifications, icon beside the clock, quick add or updates yet.
+A native app written in Rust. It is not released yet. It is made for Windows first. On Linux it has the same parts, except that an update is downloaded and checked by Ember but installed by you; it was tested on Ubuntu 24.04 with a stand-in for the desktop, not yet on a real Linux desktop. On macOS it builds and passes its tests, but has no notifications, icon beside the clock, quick add or updates yet.
 
 ## Parts
 
@@ -54,6 +54,8 @@ A native app written in Rust. It is not released yet. It is made for Windows fir
 - Notifications work on every desktop that follows freedesktop.org. Locked, they do not say what they are about, and locking takes the open ones away.
 - The icon needs a panel that shows such icons: KDE, Ubuntu and most others do, plain GNOME needs the AppIndicator extension. Without one, closing the window ends Ember.
 - Quick add: in your desktop's keyboard settings, give a shortcut the command `ember --quick-add`. It works on Wayland and X11 alike, because the desktop owns the shortcut.
+- Gemma runs on the processor or, with a Vulkan driver, on the graphics card. Only the processor has been tried: a short answer took about 3 seconds, the first one about 9.
+- The package is a `.deb` for x86-64 (Ubuntu 24.04 or newer, Debian 13). Removing it leaves the sealed vault. An update is saved to Downloads after its signature and SHA-256 were checked, and Settings shows the command that installs it.
 - "Start when you sign in" writes `~/.config/autostart/ember.desktop`.
 
 ## Setup and updates
@@ -67,6 +69,12 @@ To build the setup file you need Node.js, [NSIS](https://nsis.sourceforge.io) an
 
 ```
 node desktop/installer/build.mjs --engine <folder with litert-lm.dll>
+```
+
+For the Linux package you need Node.js, `dpkg-deb` and Google's library from the PyPI package `litert-lm-api` (`liblitert-lm.so`), with its license in the same folder. Build on the oldest system it should run on:
+
+```
+node desktop/installer/build-linux.mjs --engine <folder with liblitert-lm.so and LICENSE>
 ```
 
 ## Build and test

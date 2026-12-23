@@ -21,13 +21,22 @@ pub enum Update {
     Newest,
     There(String, ReleaseFile),
     Coming(String, u8),
+    /// Linux: checked and saved; the system's own installer does the rest.
+    #[cfg_attr(windows, allow(dead_code))]
+    Saved(PathBuf),
     Failed(SharedString),
 }
 
 /// The installer for this computer.
 fn installer(release: &Release) -> Option<&ReleaseFile> {
-    let name = format!("ember-windows-{}-setup.exe", release.version);
-    release.files.iter().find(|file| cfg!(windows) && file.name == name)
+    let name = if cfg!(windows) {
+        format!("ember-windows-{}-setup.exe", release.version)
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        format!("ember-linux-{}-amd64.deb", release.version)
+    } else {
+        return None;
+    };
+    release.files.iter().find(|file| file.name == name)
 }
 
 /// What to offer from a published `SIGNATURES.json`.
@@ -55,7 +64,7 @@ pub fn keep_looking(cx: &mut App) {
         loop {
             cx.update(|cx| {
                 let home = cx.global::<Home>();
-                if home.choices.updates && !matches!(home.update, Update::Coming(..) | Update::There(..)) {
+                if home.choices.updates && !matches!(home.update, Update::Coming(..) | Update::There(..) | Update::Saved(..)) {
                     start_looking(cx);
                 }
             });
@@ -84,7 +93,8 @@ fn pinned(file: &ReleaseFile) -> Pinned {
 }
 
 fn bring(file: &ReleaseFile, tell: impl FnMut(u64, u64)) -> Result<PathBuf> {
-    let to = system::folder()?.join("updates").join(&file.name);
+    let folder = if cfg!(windows) { system::folder()?.join("updates") } else { std::env::home_dir().ok_or_else(|| Error::Storage("No home folder".into()))?.join("Downloads") };
+    let to = folder.join(&file.name);
     download(&format!("{LATEST}/{}", file.name), &to, &pinned(file), &CancelToken::new(), tell).map_err(|error| Error::Network(error.to_string()))?;
     Ok(to)
 }
@@ -108,7 +118,7 @@ fn install(version: String, file: ReleaseFile, cx: &mut App) {
                 last = percent;
                 send.unbounded_send(Ok(percent)).ok();
             }
-        }).and_then(|path| run(&path, &file));
+        }).and_then(|path| if cfg!(windows) { run(&path, &file).map(|()| None) } else { Ok(Some(path)) });
         send.unbounded_send(Err(done)).ok();
     });
     cx.spawn(async move |cx| {
@@ -116,7 +126,8 @@ fn install(version: String, file: ReleaseFile, cx: &mut App) {
         while let Some(news) = progress.next().await {
             cx.update(|cx| match news {
                 Ok(percent) => set(Update::Coming(version.clone(), percent), cx),
-                Err(Ok(())) => {
+                Err(Ok(Some(path))) => set(Update::Saved(path), cx),
+                Err(Ok(None)) => {
                     home::lock(cx);
                     cx.quit();
                 }
@@ -135,9 +146,10 @@ pub fn line(cx: &App) -> Div {
         Update::Unknown => row("Updates come from GitHub, signed by Ember's release key.".into(), SOFT).child(again("Check for updates")),
         Update::Looking => row("Looking for a new version…".into(), SOFT),
         Update::Newest => row("This is the newest version.".into(), SOFT).child(again("Check again")),
-        Update::There(version, file) => row(format!("Ember {version} is ready to download ({} MB). Ember closes and starts again.", file.size.div_ceil(1_000_000)), GLOW)
-            .child(primary("install-update", "Install").on_click(move |_, _, cx| install(version.clone(), file.clone(), cx))),
+        Update::There(version, file) => row(format!("Ember {version} is ready to download ({} MB).{}", file.size.div_ceil(1_000_000), if cfg!(windows) { " Ember closes and starts again." } else { "" }), GLOW)
+            .child(primary("install-update", if cfg!(windows) { "Install" } else { "Download" }).on_click(move |_, _, cx| install(version.clone(), file.clone(), cx))),
         Update::Coming(version, percent) => row(format!("Downloading Ember {version}: {percent}%"), SOFT),
+        Update::Saved(path) => row(format!("Downloaded, and its signature is right. Install it with: sudo apt install \"{}\"", path.display()), GLOW),
         Update::Failed(why) => row(why.to_string(), KILN).child(again("Try again")),
     }
 }
@@ -156,11 +168,11 @@ mod tests {
         assert!(offer(DOC.as_bytes(), RELEASE_KEY, HERE).is_err());
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_installer_is_found_by_its_exact_name() {
         let file = |name: &str| ReleaseFile { name: name.into(), size: 1, sha256: String::new() };
-        let release = Release { version: "0.1.8".into(), files: vec![file("ember-0.1.8.apk"), file("ember-windows-0.1.7-setup.exe"), file("ember-windows-0.1.8-setup.exe")] };
-        assert_eq!(installer(&release).unwrap().name, "ember-windows-0.1.8-setup.exe");
+        let release = Release { version: "0.1.8".into(), files: vec![file("ember-0.1.8.apk"), file("ember-windows-0.1.7-setup.exe"), file("ember-windows-0.1.8-setup.exe"), file("ember-linux-0.1.7-amd64.deb"), file("ember-linux-0.1.8-amd64.deb")] };
+        assert_eq!(installer(&release).unwrap().name, if cfg!(windows) { "ember-windows-0.1.8-setup.exe" } else { "ember-linux-0.1.8-amd64.deb" });
     }
 }
