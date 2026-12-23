@@ -118,9 +118,11 @@ impl Ember {
             Stage::Recovery => 2,
             _ => 3,
         };
+        // Here because the password was forgotten, not to connect a new laptop.
+        let forgot = self.stage == Stage::Recovery && self.with(|vault| vault.has_password().unwrap_or(false));
         self.hearth(
             div().w(px(420.)).flex().flex_col()
-                .child(div().text_size(px(13.)).text_color(rgb(GLOW)).child(format!("Step {step} of 3")))
+                .when(!forgot, |page| page.child(div().text_size(px(13.)).text_color(rgb(GLOW)).child(format!("Step {step} of 3"))))
                 .child(div().mt_2().font_family(DISPLAY).font_weight(FontWeight::BOLD).text_size(px(38.)).line_height(px(44.)).text_color(rgb(BRIGHT)).child(title))
                 .child(div().mt_2().text_color(rgb(SOFT)).child(why))
                 .child(fields)
@@ -130,6 +132,16 @@ impl Ember {
                 .when(self.stage == Stage::Hello, |page| page.child(
                     div().id("skip").mt_4().cursor_pointer().text_color(rgb(ASH)).hover(|text| text.text_color(rgb(BRIGHT))).child("Not now")
                         .on_click(cx.listener(|this, _, window, cx| this.opened_now(window, cx))),
+                ))
+                .when(forgot, |page| page.child(
+                    div().id("back").mt_4().cursor_pointer().text_color(rgb(ASH)).hover(|text| text.text_color(rgb(BRIGHT))).child("Back to the password")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.take(&this.fields.recovery.clone(), window, cx);
+                            this.problem = None;
+                            this.stage = Stage::Locked;
+                            this.focus_first(window, cx);
+                            cx.notify();
+                        })),
                 ))
                 .child(self.problem_line()),
         )

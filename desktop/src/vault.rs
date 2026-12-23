@@ -267,7 +267,10 @@ impl Ember {
         }).collect();
         lines.sort_by_key(|line| line.title.to_lowercase());
         self.page("Secure Space", "Locks after one minute, or when you leave this window", div().flex().gap_2().child(back)
-            .child(quiet("space-lock", Some("lock"), "Lock").mt_1().on_click(cx.listener(|this, _, window, cx| this.close_space(window, cx))))
+            .child(quiet("space-lock", Some("lock"), "Lock").mt_1().on_click(cx.listener(|this, _, window, cx| {
+                this.close_space(window, cx);
+                this.space.passphrase.update(cx, |field, cx| field.focus(window, cx));
+            })))
             .child(quiet("add", Some("plus"), "New secret").mt_1().on_click(cx.listener(|this, _, window, cx| this.open_secret(None, window, cx)))))
             .when_some(self.space.open.as_ref(), |page, open| page.child(self.secret_form(open, cx)))
             .when_some(problem, |page, problem| page.child(div().flex_none().pb_2().text_color(rgb(KILN)).child(problem)))
