@@ -49,7 +49,7 @@ FCM uses [Google Application Default Credentials](https://firebase.google.com/do
 
 ### With Docker
 
-Each release publishes the relay as an image, `ghcr.io/piyushgargog/ember-relay` (tags `latest` and the version, such as `0.1.7.1`). It runs as a non-root user, listens on port 8090 and keeps its encrypted state in the `/data` volume. The image holds no key or secret: pass every setting above at run time, and mount Google credentials for FCM:
+Each release publishes the relay as an image, `ghcr.io/piyushgargog/ember-relay` (tags `latest` and the version, such as `0.1.7.2`). It runs as a non-root user, listens on port 8090 and keeps its encrypted state in the `/data` volume. The image holds no key or secret: pass every setting above at run time, and mount Google credentials for FCM:
 
 ```sh
 docker run -d --name ember-relay -p 127.0.0.1:8090:8090 \
