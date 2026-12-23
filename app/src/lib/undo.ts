@@ -10,7 +10,7 @@ export async function withUndo(change: () => Promise<unknown>): Promise<() => Pr
     const touched = Object.keys(after).filter((id) => after[id] !== before[id])
     return async () => {
       const v = useVault.getState()
-      if (touched.some((id) => v.records[id]?.updatedAt !== after[id].updatedAt)) throw new Error('Iske baad record phir badla hai, isliye Undo nahi kiya.')
+      if (touched.some((id) => v.records[id]?.updatedAt !== after[id].updatedAt)) throw new Error('This entry changed again after that, so it was not undone.')
       for (const id of touched) {
         const old = before[id]
         if (old) await v.save(old)

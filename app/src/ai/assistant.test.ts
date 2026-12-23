@@ -151,7 +151,7 @@ test('ignores an unsolicited trash action and invalid tool payloads', async () =
 test('replaces a model claim of success with the actual status when no action was proposed', async () => {
   vi.mocked(llm).mockResolvedValue(JSON.stringify({ reply: 'Kar diya', add: [] }))
   const reply = await ask('Agent test wale note mein second line jod do', recs)
-  expect(reply).toMatchObject({ text: expect.stringMatching(/^Koi change save nahi hua/), proposals: [] })
+  expect(reply).toMatchObject({ text: expect.stringMatching(/^Nothing was changed/), proposals: [] })
   expect(reply.recordPlan).toBeUndefined()
   expect(llm).toHaveBeenCalledWith(expect.stringContaining('"change"'), expect.any(String), 512, false, expect.objectContaining({ type: 'object' }))
 })

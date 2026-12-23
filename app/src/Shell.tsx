@@ -64,17 +64,17 @@ async function readNewSms() {
     // Then Gemma, on its own: SMS the parser couldn't read, and a few older entries checked against their SMS.
     const r = await gemmaSmsPass().catch(() => null)
     if (r && (r.added || r.fixed)) {
-      said.push(...[r.added && `${r.added} naye kharche`, r.fixed && `${r.fixed} entries theek ki`].filter((x): x is string => !!x))
+      said.push(...[r.added && `${r.added} new expenses`, r.fixed && `${r.fixed} entries corrected`].filter((x): x is string => !!x))
       undos.push(r.undo)
     }
   }
   // Gemma looks around: bills the SMS show as paid, and once a day what is overdue.
   const p = await proactivePass().catch(() => null)
-  if (p?.paid.length) { said.push(`paid mark kiya: ${p.paid.join(', ')}`); undos.push(p.undo) }
+  if (p?.paid.length) { said.push(`marked as paid: ${p.paid.join(', ')}`); undos.push(p.undo) }
   if (said.length) {
-    toast(`Gemma: ${said.join('; ')}`, false, { label: 'Undo', run: () => { void (async () => { for (const u of undos.reverse()) await u() })().then(() => toast('Pehle jaisa kar diya')) } })
+    toast(`Gemma: ${said.join('; ')}`, false, { label: 'Undo', run: () => { void (async () => { for (const u of undos.reverse()) await u() })().then(() => toast('Undone')) } })
   } else if (p?.nudge) {
-    toast(p.nudge, false, { label: 'Dekho', run: () => window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: 'tasks' })) })
+    toast(p.nudge, false, { label: 'Show', run: () => window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: 'tasks' })) })
   }
 }
 
@@ -90,7 +90,7 @@ async function scheduleSummaryNotifications() {
     if (Date.now() - at.getTime() > 3 * 3600e3) continue // too late, skip
     await v.updateSettings({ lastSummary: { ...(useVault.getState().settings.lastSummary ?? {}), [when]: today } })
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      new Notification(when === 'morning' ? 'Aaj ka plan' : 'Aaj ka hisaab', { body: 'Open Ember to view.' })
+      new Notification(when === 'morning' ? 'Your plan for today' : 'Your day in review', { body: 'Open Ember to view.' })
     }
   }
 }
@@ -121,8 +121,8 @@ export default function Shell() {
       if (drafts.length) setAi({ open: true, draft: drafts.join('\n').slice(0, 4000) })
       if (added.length) {
         const name = (r: AnyRecord) => (r.type === 'med' ? r.name : r.title).slice(0, 40)
-        toast(added.length === 1 ? `Lock ke time likha add ho gaya: ${name(added[0])}` : `Lock ke time likhi ${added.length} cheezein add ho gayin`, false, {
-          label: 'Undo', run: () => { void Promise.all(added.map((r) => useVault.getState().trash(r.id))).then(() => toast('Hata diya'), toastErr) },
+        toast(added.length === 1 ? `Added what you wrote while locked: ${name(added[0])}` : `Added ${added.length} things you wrote while locked`, false, {
+          label: 'Undo', run: () => { void Promise.all(added.map((r) => useVault.getState().trash(r.id))).then(() => toast('Removed'), toastErr) },
         })
       }
       if (failed) toastErr(new Error(`${failed} locked note${failed > 1 ? 's' : ''} could not be added and ${failed > 1 ? 'were' : 'was'} kept.`))

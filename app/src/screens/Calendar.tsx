@@ -7,7 +7,7 @@ import { Editor } from '../components/Editor'
 import { monthAgenda, type AgendaKind } from '../lib/agenda'
 
 const DOT: Record<AgendaKind, string> = { task: 'bg-orange-400', bill: 'bg-sky-400', date: 'bg-pink-400', expiry: 'bg-amber-300', udhaar: 'bg-sage' }
-const KIND: Record<AgendaKind, string> = { task: 'Task', bill: 'Bill', date: 'Date', expiry: 'Renewal', udhaar: 'Udhaar' }
+const KIND: Record<AgendaKind, string> = { task: 'Task', bill: 'Bill', date: 'Date', expiry: 'Renewal', udhaar: 'Lent or borrowed' }
 const WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 
 export function Calendar() {

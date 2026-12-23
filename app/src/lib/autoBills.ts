@@ -31,8 +31,8 @@ export async function autoCreateSubscriptionBills() {
     for (const guess of batch) {
       const bill = billFor(guess)
       await useVault.getState().save(bill)
-      toast(`${bill.title} ${money(guess.amount)} har mahine lagta hai. Bill bana diya`, false, {
-        label: 'Undo', run: () => { void useVault.getState().trash(bill.id).then(() => toast('Bill hata diya')) },
+      toast(`${bill.title} ${money(guess.amount)} looks monthly. Added as a bill`, false, {
+        label: 'Undo', run: () => { void useVault.getState().trash(bill.id).then(() => toast('Bill removed')) },
       })
     }
   } finally { running = false }

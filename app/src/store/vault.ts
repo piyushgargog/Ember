@@ -145,7 +145,7 @@ async function writeRow(rec: AnyRecord | { id: string; purged: true; updatedAt: 
   await db.transaction('rw', db.records, db.files, async () => {
     const cur = await db.records.get(rec.id)
     if (key !== DK) throw new Error('Vault locked before saving')
-    if (expectedUpdatedAt !== undefined && cur?.updatedAt !== expectedUpdatedAt) throw new Error('Record change ho gaya. Current version ke liye dobara pucho.')
+    if (expectedUpdatedAt !== undefined && cur?.updatedAt !== expectedUpdatedAt) throw new Error('This entry has changed since. Ask again.')
     const vv: VV = { ...(cur?.vv ?? {}) }
     vv[me] = (vv[me] ?? 0) + 1
     await db.records.put({ id: rec.id, box: sealJSON(key, rec, 'rec/' + rec.id), updatedAt: rec.updatedAt, vv })

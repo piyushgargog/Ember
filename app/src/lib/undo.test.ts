@@ -25,6 +25,6 @@ test('Undo never overwrites a newer edit', async () => {
   const edit = (title: string, updatedAt: number) => { state.records = { ...state.records, a: { id: 'a', title, updatedAt } as never } }
   const undo = await withUndo(async () => { edit('by Gemma', 2) })
   edit('by the user', 3)
-  await expect(undo()).rejects.toThrow('phir badla')
+  await expect(undo()).rejects.toThrow('changed again')
   expect(state.records.a.title).toBe('by the user')
 })

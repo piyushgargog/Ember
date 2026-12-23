@@ -7,6 +7,7 @@ import { useVault } from '../store/vault'
 import { Empty, Input, Sheet, money } from './ui'
 import { Editor } from './Editor'
 import { searchRecords } from '../lib/search'
+import { categoryName } from '../lib/blank'
 
 export function detail(r: AnyRecord): string {
   const day = (ms: number) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
@@ -17,7 +18,7 @@ export function detail(r: AnyRecord): string {
     case 'date': return `${r.kind[0].toUpperCase()}${r.kind.slice(1)}, ${day(r.date)}`
     case 'vault': return r.username || r.kind
     case 'item': return r.place
-    case 'expense': return `${money(r.amount)}, ${r.category}, ${day(r.at)}`
+    case 'expense': return `${money(r.amount)}, ${categoryName(r.category)}, ${day(r.at)}`
     case 'med': return r.times.join(', ') || 'Medicine'
   }
 }

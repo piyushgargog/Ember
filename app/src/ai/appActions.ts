@@ -6,9 +6,9 @@ import type { Run, SettingKey } from './agent'
 import { parseSetting } from './fields'
 
 export const RUN_LABEL: Record<Run, string> = {
-  sms_scan: 'Bank SMS padhe', backup: 'Backup banaya', drive_backup: 'Drive backup', calendar_sync: 'Calendar sync',
-  open_today: 'Today khola', open_tasks: 'Tasks khole', open_money: 'Money khola', open_notes: 'Notes khole',
-  open_calendar: 'Calendar khola', open_settings: 'Settings kholi',
+  sms_scan: 'Bank SMS read', backup: 'Backup made', drive_backup: 'Drive backup', calendar_sync: 'Calendar sync',
+  open_today: 'Opened Today', open_tasks: 'Opened Tasks', open_money: 'Opened Money', open_notes: 'Opened Notes',
+  open_calendar: 'Opened Calendar', open_settings: 'Opened Settings',
 }
 
 /** Screens are opened by the shell, which listens for this event. */
@@ -21,15 +21,15 @@ export async function runAppAction(run: Run): Promise<string> {
       case 'sms_scan': {
         const { scanSms } = await import('../lib/smsImport')
         const r = await scanSms()
-        return `${RUN_LABEL[run]}: ${r.added} naye kharche`
+        return `${RUN_LABEL[run]}: ${r.added} new expenses`
       }
       case 'backup': {
         const { maybeDailyPhoneBackup } = await import('../sync/backup')
-        return (await maybeDailyPhoneBackup(true)) ? RUN_LABEL[run] : 'Backup sirf phone pe banta hai'
+        return (await maybeDailyPhoneBackup(true)) ? RUN_LABEL[run] : 'Backups are made only on the phone'
       }
       case 'drive_backup': {
         const { maybeDailyDriveBackup } = await import('../sync/driveBackup')
-        return (await maybeDailyDriveBackup(true)) ? 'Drive pe backup ho gaya' : 'Drive backup is app mein nahi hai'
+        return (await maybeDailyDriveBackup(true)) ? 'Backed up to Drive' : 'This app has no Drive backup'
       }
       case 'calendar_sync': {
         const { syncCalendar } = await import('../sync/calendar')
@@ -41,7 +41,7 @@ export async function runAppAction(run: Run): Promise<string> {
         return RUN_LABEL[run]
     }
   } catch (e) {
-    return `${RUN_LABEL[run]} nahi ho paya: ${e instanceof Error ? e.message : String(e)}`
+    return `${RUN_LABEL[run]} did not work: ${e instanceof Error ? e.message : String(e)}`
   }
 }
 

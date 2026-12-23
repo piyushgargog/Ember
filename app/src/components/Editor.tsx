@@ -3,7 +3,7 @@ import { For, Index, Show, createEffect, createSignal, onCleanup, onMount, type 
 import { Copy, Eye, EyeOff, Paperclip, Mic, Square, Trash2, Wand2, Plus, X } from 'lucide-solid'
 import type { AnyRecord, Attachment, CheckItem, RecordType } from '../types'
 import { TYPE_LABEL } from '../types'
-import { blank, CATEGORIES } from '../lib/blank'
+import { blank, CATEGORIES, categoryName } from '../lib/blank'
 export { blank, CATEGORIES }
 import { useVault, newId, saveFile, loadFile } from '../store/vault'
 import { generatePassword } from '../crypto/core'
@@ -57,7 +57,7 @@ const FIELDS: Record<RecordType, Field[]> = {
   expense: [
     { k: 'title', l: 'What', kind: 'text' }, { k: 'amount', l: 'Amount (₹)', kind: 'number' },
     { k: 'kind', l: 'Type', kind: 'select', opts: [{ v: 'spent', l: 'Spent' }, { v: 'income', l: 'Income' }, { v: 'lent', l: 'Lent' }, { v: 'borrowed', l: 'Borrowed' }] },
-    { k: 'category', l: 'Category', kind: 'select', opts: CATEGORIES.map((c) => ({ v: c, l: c })) }, { k: 'at', l: 'When', kind: 'datetime' },
+    { k: 'category', l: 'Category', kind: 'select', opts: CATEGORIES.map((c) => ({ v: c, l: categoryName(c) })) }, { k: 'at', l: 'When', kind: 'datetime' },
     { k: 'person', l: 'Person (lent/borrowed)', kind: 'text' }, { k: 'dueBy', l: 'Return by', kind: 'datetime' }, { k: 'settled', l: 'Settled / returned', kind: 'toggle' },
   ],
   med: [

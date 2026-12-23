@@ -13,7 +13,7 @@ No record, question or answer ever leaves the device. There is no cloud AI and n
 | `kya pending hai aaj?` | Today's open tasks, bills and medicines |
 | `is hafte kaunse bills due hain?` | Each bill with its amount and date |
 | `mere notes padh ke batao unme kya kya hai` | Every note, by name and text |
-| `mera kitna udhaar baaki hai?` | "Rahul se lene hain ₹500", "Ramesh ko dene hain ₹300" |
+| `mera kitna udhaar baaki hai?` | "Rahul owes you ₹500", "You owe Ramesh ₹300" |
 | `aaj kitna kharcha hua?` | Today and this month, by category |
 | `chabi kahan hai?` | "📍 Chabi: drawer" |
 | `mom ka birthday kab hai?` | The date |
@@ -81,7 +81,7 @@ Everything it did on its own shows in one message with **Undo**.
 - **Passwords, passkeys, your server and the Google connection** cannot be changed by it.
 - **Delete waits for you.** Gemma can only propose a delete when you said "delete" (or "hata do", "remove"…) yourself, and the card waits for your **Confirm**.
 - **No guessing between records.** "bill paid kar do" with two bills due asks "kaunsa?" instead of paying both.
-- **No silent failure.** If nothing changed, it says so ("Kuch nahi badla") with the reason, instead of claiming "done".
+- **No silent failure.** If nothing changed, it says so ("Nothing was changed") with the reason, instead of claiming "done".
 
 ## How it works
 
@@ -92,6 +92,8 @@ Everything it did on its own shows in one message with **Undo**.
 5. **Act, with Undo.** Changes apply at once. One **Undo** puts every record back, and only if you haven't changed it since.
 
 When you ask to change something, Gemma sees record names only, not their text, so words inside a note cannot steer a change.
+
+Gemma answers in simple English whichever language you use; the words you gave a task or note stay as you wrote them.
 
 Hindi in Devanagari is turned into Roman Hinglish before anything else ("रेंट का अमाउंट" → "rent ka amount"), and matching ignores common spelling differences ("gim" finds Gym, "chaabii" finds Chabi).
 

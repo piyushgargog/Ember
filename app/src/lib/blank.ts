@@ -3,6 +3,8 @@ import type { AnyRecord, RecordType } from '../types'
 import { newId } from '../store/vault'
 
 export const CATEGORIES = ['Food', 'Groceries', 'Travel', 'Bills', 'Shopping', 'Health', 'Fun', 'Udhaar', 'Income', 'Other']
+/** The category kept as "Udhaar" in old and new records, as it is shown. */
+export const categoryName = (c: string) => c === 'Udhaar' ? 'Lent or borrowed' : c
 
 export function blank(type: RecordType, fields: Record<string, unknown> = {}): AnyRecord {
   const now = Date.now()

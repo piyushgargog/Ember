@@ -23,7 +23,7 @@ function transcriber() {
 
 async function record(signal?: AbortSignal, onRecording?: (stop: () => void) => void) {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-    throw new Error('Is browser mein microphone input available nahi hai.')
+    throw new Error('This browser has no microphone input.')
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
   try {
@@ -40,7 +40,7 @@ async function record(signal?: AbortSignal, onRecording?: (stop: () => void) => 
       }
       recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data) }
       recorder.onstop = () => { cleanup(); resolve(new Blob(chunks, { type: recorder.mimeType })) }
-      recorder.onerror = () => { cleanup(); reject(new Error('Microphone se recording nahi ho paayi.')) }
+      recorder.onerror = () => { cleanup(); reject(new Error('The microphone could not record.')) }
       signal?.addEventListener('abort', cancel, { once: true })
       try { recorder.start(); onRecording?.(stop) } catch (error) { cleanup(); reject(error) }
     })
@@ -48,7 +48,7 @@ async function record(signal?: AbortSignal, onRecording?: (stop: () => void) => 
 }
 
 async function monoPcm(recording: Blob) {
-  if (!recording.size) throw new Error('Awaaz samajh nahi aayi. Dobara bolo.')
+  if (!recording.size) throw new Error('I could not hear that. Say it again.')
   const decoder = new AudioContext()
   try {
     const audio = await decoder.decodeAudioData(await recording.arrayBuffer())
@@ -72,7 +72,7 @@ export async function webListen({ signal, onRecording, onTranscribing }: {
   const audio = await monoPcm(recording)
   try {
     if (audio.reduce((total, sample) => total + sample * sample, 0) / audio.length < 0.000004) {
-      throw new Error('Awaaz samajh nahi aayi. Dobara bolo.')
+      throw new Error('I could not hear that. Say it again.')
     }
     const model = await transcriber()
     signal?.throwIfAborted()

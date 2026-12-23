@@ -61,8 +61,8 @@ export function findOverdue(records: AnyRecord[], now = Date.now()): Nudge {
 }
 
 export function nudgeText(n: Nudge): string | undefined {
-  const parts = [n.overdueTasks && `${n.overdueTasks} task`, n.overdueBills && `${n.overdueBills} bill`, n.udhaar && `${n.udhaar} udhaar`].filter(Boolean)
-  return parts.length ? `Pending: ${parts.join(', ')} time se aage nikal gaye` : undefined
+  const parts = ([[n.overdueTasks, 'task'], [n.overdueBills, 'bill'], [n.udhaar, 'loan']] as const).filter(([count]) => count).map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`)
+  return parts.length ? `Overdue: ${parts.join(', ')}` : undefined
 }
 
 export interface ProactiveResult { paid: string[]; nudge?: string; undo: () => Promise<void> }

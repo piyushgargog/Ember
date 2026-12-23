@@ -129,14 +129,14 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
       try {
         const undoRecords = await withUndo(async () => { for (const act of acts) await act() })
         done = { labels, undo: async () => { await undoRecords(); for (const u of settingUndos.reverse()) await u() } }
-        toast(labels.length === 1 ? 'Ho gaya' : `${labels.length} badlaav ho gaye`, false, { label: 'Undo', run: () => { void undoDone(done!) } })
+        toast(labels.length === 1 ? 'Done' : `${labels.length} changes made`, false, { label: 'Undo', run: () => { void undoDone(done!) } })
       } catch (e) { toastErr(e); Object.assign(rest, { taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan }) }
     }
     // App jobs Gemma asked for (scan SMS, backup, open a screen) run last; each says how it went.
     for (const run of r.runs ?? []) notes.push(await runAppAction(run))
     if (notes.length) r.text = `${r.text}\n${notes.map((n) => `• ${n}`).join('\n')}`
     if (ids.length) toast(ids.length === 1 ? `${TYPE_LABEL[r.proposals[Number(Object.keys(savedIds)[0])].type]} saved` : `${ids.length} saved`, false, {
-      label: 'Undo', run: () => { void Promise.all(ids.map((id) => useVault.getState().trash(id))).then(() => toast('Hata diya')) },
+      label: 'Undo', run: () => { void Promise.all(ids.map((id) => useVault.getState().trash(id))).then(() => toast('Removed')) },
     })
     return { role: 'assistant', text: r.text, proposals: r.proposals, ...rest, done, usedModel: r.usedModel, savedIdx: Object.keys(savedIds).map(Number), savedIds, undone: [] }
   }
@@ -158,7 +158,7 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
     try {
       await useVault.getState().trash(id)
       setMsgs((m) => m.map((x, i) => i === mi ? { ...x, undone: [...(x.undone ?? []), pi] } : x))
-      toast('Hata diya')
+      toast('Removed')
     } catch (e) { toastErr(e) }
   }
   const voice = async () => {
@@ -188,7 +188,7 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
       await d.undo()
       // A new object for the message, so the card redraws and shows it was undone.
       setMsgs((m) => m.map((x) => x.done === d ? { ...x, done: { ...d, undone: true } } : x))
-      toast('Pehle jaisa kar diya')
+      toast('Undone')
     } catch (e) { d.undone = false; toastErr(e) }
   }
   // While typing: what sending would do, and what is already there.
@@ -208,19 +208,19 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
   return <div class="flex h-full flex-col">
     <div class="flex-1 space-y-3 overflow-y-auto pb-3">
       <Show when={!msgs().length}><div class="mx-auto grid max-w-sm gap-3 py-8">
-        <div><div class="font-display text-2xl font-bold">Aaj kya karna hai?</div><p class="mt-1 text-sm text-neutral-400">Task, kharcha, note ya sawaal, kuch bhi likho ya bolo. Ember khud kar deta hai: naya save, badlaav, done, sab turant (Undo milta hai). Sirf delete se pehle poochhta hai.</p></div>
+        <div><div class="font-display text-2xl font-bold">What would you like to do?</div><p class="mt-1 text-sm text-neutral-400">Write or say a task, an expense, a note or a question, in English, Hindi or Hinglish. Ember does it at once, and you can undo it. It asks only before it deletes.</p></div>
         <div class="flex flex-wrap gap-2">
-          <Index each={['Naya note', 'Notes dhoondo', 'Record edit karo', 'Task reschedule']}>{(label, index) => <Btn variant="soft" onClick={() => setText(['Note: ', 'Find ', 'Edit ', 'Move '][index])}>{label()}</Btn>}</Index>
+          <Index each={['New note', 'Find notes', 'Edit an entry', 'Move a task']}>{(label, index) => <Btn variant="soft" onClick={() => setText(['Note: ', 'Find ', 'Edit ', 'Move '][index])}>{label()}</Btn>}</Index>
         </div>
       </div></Show>
       <Index each={msgs()}>{(m, mi) => <div class={cx('flex', m().role === 'user' ? 'justify-end' : 'justify-start')}>
         <div class={cx('max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm', m().role === 'user' ? 'bg-orange-400 text-neutral-950' : 'border border-neutral-800 bg-neutral-950')}>
           {m().text}
-          <Show when={m().role === 'assistant'}><div class="mt-1 flex items-center gap-1 text-xs text-neutral-400">{m().usedModel ? <><Cpu size={10} />Gemma, offline</> : <><Sparkles size={10} />offline rules</>}{m().second === 'reading' && ', Gemma bhi dekh raha hai…'}</div></Show>
+          <Show when={m().role === 'assistant'}><div class="mt-1 flex items-center gap-1 text-xs text-neutral-400">{m().usedModel ? <><Cpu size={10} />Gemma, offline</> : <><Sparkles size={10} />offline rules</>}{m().second === 'reading' && ', Gemma is checking too…'}</div></Show>
           <Show when={m().done}>{(d) => <Card class="mt-2 border-orange-400/30 bg-neutral-900">
             <ul class="space-y-1 text-sm"><For each={d().labels}>{(label) => <li>{label}</li>}</For></ul>
-            {d().undone ? <div class="mt-2 text-sm text-neutral-500">Pehle jaisa kar diya</div>
-              : <div class="mt-2 flex items-center gap-2"><span class="flex-1 text-sm font-medium text-sage">✓ Ho gaya</span><Btn variant="ghost" class="px-2.5 py-1" onClick={() => undoDone(d())}>Undo</Btn></div>}
+            {d().undone ? <div class="mt-2 text-sm text-neutral-500">Undone</div>
+              : <div class="mt-2 flex items-center gap-2"><span class="flex-1 text-sm font-medium text-sage">✓ Done</span><Btn variant="ghost" class="px-2.5 py-1" onClick={() => undoDone(d())}>Undo</Btn></div>}
           </Card>}</Show>
           <Show when={m().taskPlan} keyed>{(plan) => <TaskChangeCard plan={plan} />}</Show>
           <Show when={m().repayPlan} keyed>{(plan) => <RepayCard plan={plan} />}</Show>
@@ -239,7 +239,7 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
                 </div>
                 : <div class="text-xs text-red-400">No time found. No reminder will be set.</div>
               : <div class="mt-1 text-xs text-neutral-400">{proposalDetails(p())}</div>}
-            {m().undone?.includes(pi) ? <div class="mt-2 text-sm text-neutral-500">Hata diya</div>
+            {m().undone?.includes(pi) ? <div class="mt-2 text-sm text-neutral-500">Removed</div>
               : m().savedIdx?.includes(pi) ? <div class="mt-2 flex items-center gap-2"><span class="flex-1 text-sm font-medium text-sage">✓ Saved</span>
                 <Show when={m().savedIds?.[pi]}>{(id) => <><Btn variant="ghost" class="px-2.5 py-1" onClick={() => undo(mi, pi, id())}>Undo</Btn>
                   <Btn variant="soft" class="px-2.5 py-1" onClick={() => openSaved(id())}>Edit</Btn></>}</Show></div> :
@@ -250,7 +250,7 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
         </div></div>}</Index>
       <Show when={thinking()}><div class="text-sm text-neutral-400" role="status">Thinking…</div></Show>
       <Show when={voiceStage()}><div class="text-sm text-neutral-300" role="status">
-        {voiceStage() === 'transcribing' ? 'Offline speech samajh raha hai…' : 'Hindi ya English mix mein bolo…'}
+        {voiceStage() === 'transcribing' ? 'Working out what you said…' : 'Speak in Hindi, English or both…'}
       </div></Show>
       <div ref={end} />
     </div>
@@ -264,7 +264,7 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
       </button>}</For>
     </div></Show>
     <div class="safe-b flex gap-2 border-t border-neutral-800 pt-3">
-      <input aria-label="Message Ember" value={text()} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) void send() }} placeholder="Type ya bolo…" class="min-w-0 flex-1 rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 outline-none placeholder:text-neutral-500 focus:border-orange-400" />
+      <input aria-label="Message Ember" value={text()} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) void send() }} placeholder="Type or speak…" class="min-w-0 flex-1 rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 outline-none placeholder:text-neutral-500 focus:border-orange-400" />
       <Btn variant="soft" disabled={thinking() || voiceStage() === 'starting' || voiceStage() === 'transcribing'} onClick={voice} aria-label={voiceStage() === 'recording' ? 'Stop recording' : 'Voice'}>{voiceStage() === 'recording' ? <Square size={16} /> : <Mic size={18} />}</Btn>
       <Btn onClick={() => send()} disabled={thinking() || !text().trim()} aria-label="Send"><Send size={18} /></Btn>
     </div>
@@ -273,8 +273,8 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
 }
 
 const taskLabel = ({ choices: [task], change }: TaskPlan) => change.kind === 'reschedule' ? `${task.title} → ${fmtWhen(change.due)}` : `${task.title}: done`
-const recordLabel = ({ matches: [record], action }: RecordActionPlan) => action.operation === 'rename' ? `${recordName(record)} → ${action.value}` : `${recordName(record)}: note mein joda`
-const repayLabel = (plan: RepayPlan) => `${plan.kind === 'lent' ? `${plan.person} → tum` : `Tum → ${plan.person}`}: ₹${plan.amount}`
+const recordLabel = ({ matches: [record], action }: RecordActionPlan) => action.operation === 'rename' ? `${recordName(record)} → ${action.value}` : `${recordName(record)}: added to the note`
+const repayLabel = (plan: RepayPlan) => `${plan.kind === 'lent' ? `${plan.person} → you` : `You → ${plan.person}`}: ₹${plan.amount}`
 
 /** A reply as one line, for the live answer over the box. */
 function ideaOf(r: AssistantReply) {
@@ -303,10 +303,10 @@ function RecordActionCard(props: { plan: RecordActionPlan; onEdit: (record: AnyR
         if (!isEditor) { setChosen(record); return }
         try { props.onEdit(currentActionRecord(record)) } catch (error) { toastErr(error) }
       }}>{recordName(record)} · {TYPE_LABEL[record.type]}</Btn>}</For>
-      <Show when={total > matches.length}><p class="text-xs text-neutral-400">Pehle {matches.length} results. Baaki ke liye search thoda specific karo.</p></Show>
+      <Show when={total > matches.length}><p class="text-xs text-neutral-400">The first {matches.length} results. Search for something more exact to see others.</p></Show>
     </Card>}>{(c) => <Card class="mt-2 bg-neutral-950">
       <div class="font-medium">{recordName(c())} · {TYPE_LABEL[c().type]}</div>
-      <div class="mt-1 whitespace-pre-wrap break-words text-sm text-neutral-400">{action.operation === 'trash' ? 'Trash mein move karo' : action.operation === 'rename' ? `Naya naam — ${action.value}` : `Note mein append — ${action.value}`}</div>
+      <div class="mt-1 whitespace-pre-wrap break-words text-sm text-neutral-400">{action.operation === 'trash' ? 'Move to Trash' : action.operation === 'rename' ? `New name: ${action.value}` : `Add to the note: ${action.value}`}</div>
       <Show when={!applied()} fallback={<div class="mt-2 text-xs text-orange-300" role="status">✓ Change saved</div>}><div class="mt-3 flex flex-wrap gap-2">
         <Btn disabled={busy()} onClick={async () => {
           if (pending) return
@@ -336,13 +336,13 @@ function SecondOpinionCard(props: { alt: AssistantReply; chose?: 'gemma' | 'firs
   ]
   const onlyWords = () => !steps().length && !props.alt.runs
   return <Card class="mt-2 border-neutral-700 bg-neutral-900">
-    <div class="flex items-center gap-1 text-xs font-medium text-glow"><Cpu size={12} />Gemma ne alag samjha</div>
+    <div class="flex items-center gap-1 text-xs font-medium text-glow"><Cpu size={12} />Gemma understood it differently</div>
     <Show when={steps().length} fallback={<div class="mt-1 text-sm">{props.alt.text}</div>}>
       <ul class="mt-1 space-y-1 text-sm"><For each={steps()}>{(label) => <li>{label}</li>}</For></ul>
     </Show>
-    <Show when={!props.chose} fallback={<div class="mt-2 text-sm text-neutral-500">{props.chose === 'gemma' ? '✓ Gemma wala chuna' : '✓ Pehla wala rakha'}</div>}>
-      <div class="mt-2 flex flex-wrap gap-2"><Btn class="px-3 py-1.5" onClick={() => props.onChoose('gemma')}>{onlyWords() ? 'Sawaal tha, card hatao' : 'Gemma wala karo'}</Btn>
-        <Btn variant="soft" class="px-3 py-1.5" onClick={() => props.onChoose('first')}>Pehla sahi hai</Btn></div>
+    <Show when={!props.chose} fallback={<div class="mt-2 text-sm text-neutral-500">{props.chose === 'gemma' ? '✓ Using Gemma’s version' : '✓ Kept the first'}</div>}>
+      <div class="mt-2 flex flex-wrap gap-2"><Btn class="px-3 py-1.5" onClick={() => props.onChoose('gemma')}>{onlyWords() ? 'It was a question, remove the card' : 'Use Gemma’s version'}</Btn>
+        <Btn variant="soft" class="px-3 py-1.5" onClick={() => props.onChoose('first')}>Keep the first</Btn></div>
     </Show>
   </Card>
 }
@@ -362,8 +362,8 @@ function AgentPlanCard(props: { plan: AgentPlan }) {
   return <Card class="mt-2 border-orange-400/30 bg-neutral-900">
     <div class="text-xs font-medium text-glow">Plan</div>
     <ul class="mt-1 space-y-1 text-sm"><For each={props.plan.changes}>{(c) => <li>{c.label}</li>}</For></ul>
-    {state() === 'done' ? <div class="mt-2 text-sm font-medium text-sage">✓ Ho gaya</div>
-      : state() === 'cancelled' ? <div class="mt-2 text-sm text-neutral-500">Kuch nahi badla</div>
+    {state() === 'done' ? <div class="mt-2 text-sm font-medium text-sage">✓ Done</div>
+      : state() === 'cancelled' ? <div class="mt-2 text-sm text-neutral-500">Nothing was changed</div>
       : <div class="mt-2 flex gap-2"><Btn class="px-3 py-1.5" onClick={run}><Check size={14} class="mr-1 inline" />Confirm{props.plan.changes.length > 1 ? ` all (${props.plan.changes.length})` : ''}</Btn>
         <Btn variant="soft" class="px-3 py-1.5" onClick={() => setState('cancelled')}>Cancel</Btn></div>}
   </Card>
@@ -378,13 +378,13 @@ function RepayCard(props: { plan: RepayPlan }) {
     busy = true
     try {
       await saveRepay(plan)
-      setSaved(true); toast('Hisaab update ho gaya')
+      setSaved(true); toast('Balance updated')
     } catch (e) { toastErr(e) } finally { busy = false }
   }
   const left = plan.open - plan.amount
   return <Card class="mt-2 border-orange-400/30 bg-neutral-900">
     <div class="text-xs font-medium text-glow">Paise wapas</div>
-    <div class="font-medium">{plan.kind === 'lent' ? `${plan.person} → tum` : `Tum → ${plan.person}`}: ₹{plan.amount}</div>
+    <div class="font-medium">{plan.kind === 'lent' ? `${plan.person} → you` : `You → ${plan.person}`}: ₹{plan.amount}</div>
     <div class="mt-1 text-sm text-neutral-400">{left > 0 ? `Baaki ₹${left}` : 'Poora settle'}</div>
     <Show when={!saved()} fallback={<div class="mt-2 text-sm font-medium text-sage">✓ Saved</div>}><Btn class="mt-2 px-3 py-1.5" onClick={save}><Check size={14} class="mr-1 inline" />Save</Btn></Show>
   </Card>
@@ -393,7 +393,7 @@ function RepayCard(props: { plan: RepayPlan }) {
 /** Interval reminder: shows when it rings, and asks for the hours when none were said. */
 function EveryChoice(props: { every: Every; onPick: (w: { from: string; to: string }) => void }) {
   return <Show when={!props.every.from} fallback={<div class="mt-1 text-sm font-medium text-orange-300">{everyLabel(props.every)}</div>}><div class="mt-1">
-    <div class="text-sm font-medium text-orange-300">{everyLabel(props.every)}. Kab se kab tak?</div>
+    <div class="text-sm font-medium text-orange-300">{everyLabel(props.every)}. From when to when?</div>
     <div class="mt-2 flex flex-wrap gap-2">
       <Btn variant="soft" class="px-3 py-1.5" onClick={() => props.onPick(DAY_WINDOW)}>8 am–10 pm</Btn>
       <Btn variant="soft" class="px-3 py-1.5" onClick={() => props.onPick(ALL_DAY)}>24 ghante</Btn>

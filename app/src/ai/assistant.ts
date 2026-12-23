@@ -29,7 +29,7 @@ export function isSmallTalk(input: string) {
   const ws = plain.split(/\s+/)
   return ws.length <= 6 && ws.every((w) => SMALL_TALK_WORDS.has(w)) && CORE_SMALL_TALK.test(plain)
 }
-export const SMALL_TALK_REPLY = 'Hi! Bolo kya yaad rakhna hai. Jaise “kal 10 baje bank jaana”, “250 lunch pe kharch hue” ya “passport kaha rakha hai?”'
+export const SMALL_TALK_REPLY = 'Hi! What should I remember? Try “bank tomorrow at 10 am”, “spent 250 on lunch” or “where is my passport?” Hindi and Hinglish work too.'
 
 /** "passport kaha hai", "mummy ka birthday kab hai": asked without a question mark. "doctor se puchna kab aana hai" is a task. */
 const QUESTION_END = /\b(?:kahaa?|kab|kya|kaunsa|konsa|kitn[aei])\s+(?:[a-z]+\s+){0,2}(?:hai|hain|hei|he|h|tha|thi|the|hua|hui|hue|hoga|hogi)\s*$/i
@@ -113,8 +113,8 @@ export function factsText(f: ReturnType<typeof facts>) {
   if (f.dates.length) L.push(`Coming up: ${f.dates.map((d) => `${d.title} (${d.kind}) ${new Date(dateOccurrence(d)).toDateString()}`).join('; ')}`)
   if (f.medsMissed.length) L.push(`Medicines not marked taken today: ${f.medsMissed.join('; ')}`)
   L.push(`Spent today ₹${f.todaySpent}, this month ₹${f.monthSpent}${Object.keys(f.byCat).length ? ' (' + Object.entries(f.byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${c} ₹${v}`).join(', ') + ')' : ''}`)
-  if (f.lentOpen.length) L.push(`Money others owe the user (user lent it; say "X se lene hain"): ${f.lentOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
-  if (f.borrowedOpen.length) L.push(`Money the user owes (user borrowed it; say "X ko dene hain"): ${f.borrowedOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
+  if (f.lentOpen.length) L.push(`Money others owe the user (user lent it; say "X owes you"): ${f.lentOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
+  if (f.borrowedOpen.length) L.push(`Money the user owes (user borrowed it; say "you owe X"): ${f.borrowedOpen.map((e) => `${e.person} ₹${e.amount}`).join('; ')}`)
   return L.join('\n')
 }
 
@@ -122,14 +122,14 @@ export function factsText(f: ReturnType<typeof facts>) {
 
 
 const noAction = (usedModel: boolean): AssistantReply => ({
-  text: 'Koi change save nahi hua. Record ka naam aur change ek baar clearly batao.', proposals: [], usedModel, empty: true,
+  text: 'Nothing was changed. Say which entry and what to change.', proposals: [], usedModel, empty: true,
 })
 
 function actionReply(recordPlan: RecordActionPlan, usedModel: boolean): AssistantReply {
-  const text = !recordPlan.total ? 'Koi matching record nahi mila.'
-    : recordPlan.action.operation === 'find' ? `${recordPlan.total} matching records mile.`
-    : recordPlan.matches.length > 1 ? 'Ek se zyada mile. Kaunsa?'
-    : recordPlan.action.operation === 'trash' ? 'Trash mein daalne se pehle confirm karo.' : 'Ho gaya.'
+  const text = !recordPlan.total ? 'No matching entry found.'
+    : recordPlan.action.operation === 'find' ? `${recordPlan.total} found.`
+    : recordPlan.matches.length > 1 ? 'More than one matches. Which one?'
+    : recordPlan.action.operation === 'trash' ? 'Confirm before it moves to Trash.' : 'Done.'
   return { text, proposals: [], recordPlan, usedModel }
 }
 
@@ -166,8 +166,8 @@ const KIND_WORDS: [RegExp, 'note' | 'bill' | 'task' | 'expense' | 'date' | 'med'
 const SPEND_Q = /\b(?:kitna|kitne|how much|total|tell|batao|bata|where|kahan|kaha|kis\w*)\b.*\b(?:kharch\w*|spent|spend\w*|expenses?)\b|\b(?:kharch\w*|spent|spend\w*|expenses?)\b.*\b(?:kitna|kitne|how much|kahan|kaha|where|batao|bata)\b/i
 const UDHAAR_Q = /\b(?:udhaar|udhar|udhari|owe|owes|lena|dena|lene|dene)\b/i
 function udhaarAnswer(f: ReturnType<typeof facts>) {
-  const a = f.lentOpen.map((e) => `• ${e.person} se lene hain ₹${e.amount}`), b = f.borrowedOpen.map((e) => `• ${e.person} ko dene hain ₹${e.amount}`)
-  return [...a, ...b].join('\n') || 'Koi udhaar pending nahi hai.'
+  const a = f.lentOpen.map((e) => `• ${e.person} owes you ₹${e.amount}`), b = f.borrowedOpen.map((e) => `• You owe ${e.person} ₹${e.amount}`)
+  return [...a, ...b].join('\n') || 'Nobody owes anybody anything.'
 }
 // "passport wale note mein likh do …": text added to a note that exists.
 const NOTE_APPEND = /\bnotes?\s+(?:mein|me|main|men|par|pe|mai)\s+(?:likh|jod|add|daal|dal)\w*/i
@@ -250,21 +250,21 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   const repay = isQ ? undefined : planRepayment(input, records)
   if (repay) {
     const left = repay.open - repay.amount
-    const said = repay.kind === 'lent' ? `${repay.person} ne ₹${repay.amount} wapas kiye.` : `Tumne ${repay.person} ko ₹${repay.amount} wapas kiye.`
-    { const r: AssistantReply = { text: `${said} ${left > 0 ? `Baaki ₹${left}.` : 'Hisaab poora ho gaya.'}`, proposals: [], usedModel: false, repayPlan: repay }; if (byRule(r)) return r }
+    const said = repay.kind === 'lent' ? `${repay.person} paid back ₹${repay.amount}.` : `You paid ${repay.person} back ₹${repay.amount}.`
+    { const r: AssistantReply = { text: `${said} ${left > 0 ? `₹${left} left.` : 'All settled.'}`, proposals: [], usedModel: false, repayPlan: repay }; if (byRule(r)) return r }
   }
   if (!isQ && !explicitNote(input)) {
     const parts = input.split(/\s*(?:\n|;|\b(?:and then|aur phir)\b)\s*/i).map((part) => part.trim()).filter(Boolean)
     if (parts.length > 1 && parts.length <= 8 && parts.every((part) => !isQuestion(part) && !planTaskChange(part, records, now))) {
-      { const r: AssistantReply = { text: 'Items check karke save karo.', proposals: parts.map((part) => parseQuick(part, now)), usedModel: false }; if (byRule(r)) return r }
+      { const r: AssistantReply = { text: 'Check these, then save.', proposals: parts.map((part) => parseQuick(part, now)), usedModel: false }; if (byRule(r)) return r }
     }
   }
   const plan = isQ ? undefined : planTaskChange(input, records, now)
   // The parser couldn't place it ("gym wala task"): Gemma looks for itself; the parser's hint is the offline answer.
   const parserHint = typeof plan === 'string' ? plan : undefined
-  if (plan && typeof plan !== 'string') { const r: AssistantReply = { text: plan.choices.length > 1 ? 'Ek se zyada tasks mile. Sahi task choose karo.' : 'Ho gaya.', proposals: [], usedModel: false, taskPlan: plan }; if (byRule(r)) return r }
+  if (plan && typeof plan !== 'string') { const r: AssistantReply = { text: plan.choices.length > 1 ? 'More than one task matches. Choose one.' : 'Done.', proposals: [], usedModel: false, taskPlan: plan }; if (byRule(r)) return r }
   const note = explicitNote(input)
-  if (note) { const r: AssistantReply = { text: 'Note ka preview ready hai.', proposals: [note], usedModel: false }; if (byRule(r)) return r }
+  if (note) { const r: AssistantReply = { text: 'Here is the note. Save it if it looks right.', proposals: [note], usedModel: false }; if (byRule(r)) return r }
   // "open settings" is a screen; "notes dikhao" still lists notes here.
   const explicitAction = APP_WORDS.test(input) && !/\bdikha\w*/i.test(input) ? undefined : directRecordAction(input.trim())
   const direct = explicitAction && planRecordAction(explicitAction, records, input)
@@ -273,16 +273,16 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   const original = isQ ? undefined : parseQuick(input, now)
   // Several things in one sentence, or a change to something that exists: Gemma plans it (the parser card stays the fallback).
   const forGemma = isQ || COMPOUND.test(input) || CHANGE_WORDS.test(input) || APP_WORDS.test(input) || NOTE_APPEND.test(input) || editsExisting(input, records)
-  if (original && original.type !== 'task' && !forGemma) { const r: AssistantReply = { text: 'Details check karke save karo.', proposals: [original], usedModel: false }; if (byRule(r)) return r }
+  if (original && original.type !== 'task' && !forGemma) { const r: AssistantReply = { text: 'Check the details, then save.', proposals: [original], usedModel: false }; if (byRule(r)) return r }
   // "har 1 ghante …" has no single time, so it never matched the check below and went to the model,
   // which answers in words: the user got no card and no reminder.
   if (original?.fields.every && !forGemma) {
     const chosen = !!(original.fields.every as { from?: string }).from
-    { const r: AssistantReply = { text: chosen ? 'Check karke Save dabao.' : 'Kab se kab tak yaad dilaun? Chuno, phir Save dabao.', proposals: [original], usedModel: false }; if (byRule(r)) return r }
+    { const r: AssistantReply = { text: chosen ? 'Check it, then press Save.' : 'From when to when should I remind you? Choose, then press Save.', proposals: [original], usedModel: false }; if (byRule(r)) return r }
   }
   // A to-do with a time ("20 min baad oven check karna", "every monday at 10am team meeting") is a card, not a chat.
   if (original && typeof original.fields.due === 'number' && (REMINDER_REQUEST.test(input) && !CHANGE_WORDS.test(input) || (TODO_WORDS.test(input) || original.fields.repeat !== 'none') && !forGemma)) {
-    { const r: AssistantReply = { text: 'Reminder ka time check karke Save dabao.', proposals: [original], usedModel: false }; if (byRule(r)) return r }
+    { const r: AssistantReply = { text: 'Check the time, then press Save.', proposals: [original], usedModel: false }; if (byRule(r)) return r }
   }
   const hits = search(records, input)
   const f = facts(records)
@@ -300,8 +300,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   const saidRuns = isQ ? [] : ruleRuns(input, saidSettings)
   if ((saidSettings.length || saidRuns.length) && !/\b(?:aur|and|then|phir)\b|,/i.test(input) && !records.some((r) => r.type !== 'vault' && !r.secret && !r.deletedAt && r.type !== 'task' && namedIn(r, input) && !/\b(?:backup|calendar|money|settings?|notes|tasks?|sms)\b/i.test(recordName(r)))) {
     const { ok, bad } = checkSettings(saidSettings)
-    if (ok.length || saidRuns.length) { const r: AssistantReply = { text: 'Theek hai.' + (bad.length ? `\n(Nahi kiya: ${bad.join('; ')})` : ''), proposals: [], usedModel: false, ...(ok.length ? { settings: ok } : {}), ...(saidRuns.length ? { runs: saidRuns } : {}) }; if (byRule(r)) return r }
-    { const r: AssistantReply = { text: `Ye setting nahi badli: ${bad.join('; ')}`, proposals: [], usedModel: false }; if (byRule(r)) return r }
+    if (ok.length || saidRuns.length) { const r: AssistantReply = { text: 'Done.' + (bad.length ? `\n(Not done: ${bad.join('; ')})` : ''), proposals: [], usedModel: false, ...(ok.length ? { settings: ok } : {}), ...(saidRuns.length ? { runs: saidRuns } : {}) }; if (byRule(r)) return r }
+    { const r: AssistantReply = { text: `This setting was not changed: ${bad.join('; ')}`, proposals: [], usedModel: false }; if (byRule(r)) return r }
   }
   const changeRequested = !isQ && (explicitRecordChange(input) || NOTE_APPEND.test(input) || editsExisting(input, records)) && !REMINDER_REQUEST.test(input)
   const refs = new Refs()
@@ -335,7 +335,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       // Unreadable twice: what the user's own words said plainly (a setting, a job) still happens.
       if (!turn && (saidSettings.length || saidRuns.length)) {
         const { ok, bad } = checkSettings(saidSettings)
-        return { text: 'Theek hai.' + (bad.length ? `\n(Nahi kiya: ${bad.join('; ')})` : ''), proposals: [], usedModel: true, ...(ok.length ? { settings: ok } : {}), ...(saidRuns.length ? { runs: saidRuns } : {}) }
+        return { text: 'Done.' + (bad.length ? `\n(Not done: ${bad.join('; ')})` : ''), proposals: [], usedModel: true, ...(ok.length ? { settings: ok } : {}), ...(saidRuns.length ? { runs: saidRuns } : {}) }
       }
       if (!turn && quick) return quick
       if (!turn) return legacyReply(out, input, isQ, changeRequested, original, records, now)
@@ -359,7 +359,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       let proposals = isQ ? [] : asProposals(turn.add ?? [], now)
       // "night review 10 baje kar do" is a setting; a new task in its place would be wrong.
       if (SETTING_NAMED.test(input) && !turn.setting?.length && proposals.length && !turn.change?.length) {
-        return { text: 'Ye setting samajh nahi aayi. Aise bolo: "night review 22:00 kar do", ya Settings mein badal do.', proposals: [], usedModel: true }
+        return { text: 'I did not understand that setting. Try "set night review to 22:00", or change it in Settings.', proposals: [], usedModel: true }
       }
       // A single missing time can be recovered from the original request; with several adds we can't tell whose it is.
       // Several adds: a time Gemma dropped ("call papa at 8pm") is taken back from the user's own words for that item.
@@ -402,30 +402,30 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         proposals = proposals.filter((_, i) => !extra.has((turn.add ?? [])[i]))
       }
       const agentPlan = plan?.changes.length ? plan : undefined
-      let skipped = plan?.skipped.length ? `\n(Nahi kiya: ${plan.skipped.join('; ')})` : ''
+      let skipped = plan?.skipped.length ? `\n(Not done: ${plan.skipped.join('; ')})` : ''
       const wanted = [...new Set([...(turn.run?.filter(asked) ?? []), ...saidRuns])]
       const runs = wanted.length ? wanted : undefined
       // Settings read from the user's own words win over Gemma's reading of them; every one is checked.
       const merged = [...saidSettings, ...(isQ ? [] : turn.setting ?? []).filter((x) => !saidSettings.some((y) => y.key === x.key))]
       const checked = checkSettings(merged)
       const settings = checked.ok.length ? checked.ok : undefined
-      const badSettings = checked.bad.length ? `\n(Nahi kiya: ${checked.bad.join('; ')})` : ''
+      const badSettings = checked.bad.length ? `\n(Not done: ${checked.bad.join('; ')})` : ''
       skipped += badSettings
       // A setting by name that Gemma didn't set is never turned into a task card.
-      if (SETTING_NAMED.test(input) && !settings && !agentPlan && !isQ) return { text: 'Ye setting samajh nahi aayi. Aise bolo: "night review 22:00 kar do", ya Settings mein badal do.', proposals: [], usedModel: true, runs }
+      if (SETTING_NAMED.test(input) && !settings && !agentPlan && !isQ) return { text: 'I did not understand that setting. Try "set night review to 22:00", or change it in Settings.', proposals: [], usedModel: true, runs }
       // Gemma only chatted: fall back to the parser's card for anything that clearly is a capture.
       if (!gemmaFirst && !proposals.length && !agentPlan && !runs && !settings && !isQ && original && !changeRequested && !CHANGE_WORDS.test(input)
         && (TODO_WORDS.test(input) || original.type !== 'task' || original.fields.due !== undefined || original.fields.every)) {
-        return { text: 'Check karke Save dabao.', proposals: [original], usedModel: true }
+        return { text: 'Check it, then press Save.', proposals: [original], usedModel: true }
       }
       // Never let a "done!" stand when nothing was actually proposed.
       // Never let "done!" stand when nothing was changed.
-      if (!agentPlan && !proposals.length && !settings && !runs && !isQ && (changeRequested || turn.change?.length)) return skipped ? { ...noAction(true), text: `Kuch nahi badla.${skipped}` } : noAction(true)
-      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? 'Delete karna hai? Neeche confirm karo.' : named(turn.reply) || 'Ho gaya.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
+      if (!agentPlan && !proposals.length && !settings && !runs && !isQ && (changeRequested || turn.change?.length)) return skipped ? { ...noAction(true), text: `Nothing was changed.${skipped}` } : noAction(true)
+      return { text: (agentPlan?.changes.some((c) => c.step.do === 'trash') ? 'Delete this? Confirm below.' : named(turn.reply) || 'Done.') + skipped, proposals, usedModel: true, agentPlan, runs, settings }
     }
     // Gemma only kept looking: a question is answered from the records, never with raw search lines.
-    if (lastLook && isQ) return { text: lastLook === 'nothing found' ? ruleAnswer(input, given, f) : `Ye mila:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
-    if (lastLook) return { text: lastLook === 'nothing found' ? 'Kuch nahi mila.' : `Ye mila:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
+    if (lastLook && isQ) return { text: lastLook === 'nothing found' ? ruleAnswer(input, given, f) : `Found:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
+    if (lastLook) return { text: lastLook === 'nothing found' ? 'Nothing found.' : `Found:\n${lastLook.split('\n').map((l) => '• ' + l.replace(/^r\d+ /, '')).join('\n')}`, proposals: [], usedModel: true }
   } catch (e) { console.warn('LLM failed, using rules', e) }
 
   // ---- Offline rules fallback (web, or model not downloaded) ----
@@ -434,7 +434,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   if (changeRequested) return noAction(false)
   if (!isQ) {
     const p = parseQuick(input, now)
-    return { text: `Samjha: ${p.summary}. Save karu?`, proposals: [p], usedModel: false }
+    return { text: `${p.summary}. Save it?`, proposals: [p], usedModel: false }
   }
   return { text: ruleAnswer(input, hits, f), proposals: [], usedModel: false }
 }
@@ -498,16 +498,16 @@ export const preview = (input: string, records: AnyRecord[]) => ask(input, recor
 function legacyReply(out: string, input: string, isQ: boolean, changeRequested: boolean, original: Proposal | undefined, records: AnyRecord[], now: Date): AssistantReply {
   const j = parseModelReply(out)
   // Unreadable JSON is never shown to the user as the answer.
-  if (!j) return changeRequested || /[{}`]/.test(out) ? (changeRequested ? noAction(true) : { text: 'Samajh nahi aaya. Thoda alag shabdon mein bolo.', proposals: [], usedModel: true }) : { text: out.trim(), proposals: isQ ? [] : [parseQuick(input, now)], usedModel: true }
+  if (!j) return changeRequested || /[{}`]/.test(out) ? (changeRequested ? noAction(true) : { text: 'I did not understand that. Try other words.', proposals: [], usedModel: true }) : { text: out.trim(), proposals: isQ ? [] : [parseQuick(input, now)], usedModel: true }
   if (j.reminder && !isQ && DURATION_HINT.test(input)) {
     const due = Date.now() + j.reminder.afterSeconds * 1000
-    return { text: 'Reminder ka time check karke Save dabao.', proposals: [{ type: 'task', fields: { title: j.reminder.title.trim(), due, remind: true, repeat: 'none' }, summary: `Task — remind ${fmtWhen(due)}` }], usedModel: true }
+    return { text: 'Check the time, then press Save.', proposals: [{ type: 'task', fields: { title: j.reminder.title.trim(), due, remind: true, repeat: 'none' }, summary: `Task — remind ${fmtWhen(due)}` }], usedModel: true }
   }
   const recordPlan = j.action && (j.action.operation === 'find' || !isQ) && planRecordAction(j.action, records, input)
   if (recordPlan) return actionReply(recordPlan, true)
   if (changeRequested || (!isQ && REMINDER_REQUEST.test(input) && !j.proposals.length)) return noAction(true)
   const proposals = isQ ? [] : j.proposals.map((entry) => parseQuick(entry, now))
-  if (!isQ && !proposals.length && original && TODO_WORDS.test(input)) return { text: 'Check karke Save dabao.', proposals: [original], usedModel: true }
+  if (!isQ && !proposals.length && original && TODO_WORDS.test(input)) return { text: 'Check it, then press Save.', proposals: [original], usedModel: true }
   return { text: j.reply, proposals, usedModel: true }
 }
 
@@ -519,23 +519,23 @@ function ruleAnswer(q: string, hits: AnyRecord[], f: ReturnType<typeof facts>): 
   }
   if (UDHAAR_Q.test(s)) return udhaarAnswer(f)
   if (/kharch|spent|spend|paisa|paise|money|kitna/.test(s)) {
-    return `Aaj ₹${f.todaySpent}, is mahine ₹${f.monthSpent} kharch hue.` + (Object.keys(f.byCat).length ? '\n' + Object.entries(f.byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `• ${c}: ₹${v}`).join('\n') : '')
+    return `Spent today ₹${f.todaySpent}, this month ₹${f.monthSpent}.` + (Object.keys(f.byCat).length ? '\n' + Object.entries(f.byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `• ${c}: ₹${v}`).join('\n') : '')
   }
-  if (/bill|due|bharna/.test(s)) return f.bills.length ? f.bills.map((b) => `• ${b.title}${b.amount ? ' ₹' + b.amount : ''} — ${fmtWhen(b.due)}`).join('\n') : 'Is hafte koi bill due nahi.'
+  if (/bill|due|bharna/.test(s)) return f.bills.length ? f.bills.map((b) => `• ${b.title}${b.amount ? ' ₹' + b.amount : ''} — ${fmtWhen(b.due)}`).join('\n') : 'No bills due this week.'
   if (/aaj|today|summary|kya karna/.test(s)) return summaryText(f, 'morning')
   if (hits.length) return hits.slice(0, 6).map((r) => '• ' + describe(r)).join('\n')
-  return 'Kuch nahi mila. Thoda alag shabdon me pucho, ya Search use karo.'
+  return 'Nothing found. Try other words, or use Search.'
 }
 
 export function summaryText(f: ReturnType<typeof facts>, when: 'morning' | 'night'): string {
-  const L: string[] = [when === 'morning' ? '☀️ Good morning! Aaj ka plan:' : '🌙 Aaj ka hisaab:']
+  const L: string[] = [when === 'morning' ? '☀️ Good morning! Your plan for today:' : '🌙 Your day in review:']
   if (f.overdue.length) L.push(`⚠️ Pending: ${f.overdue.map((t) => t.title).join(', ')}`)
-  if (when === 'morning') L.push(f.today.length ? `📝 Aaj: ${f.today.map((t) => t.title).join(', ')}` : '📝 Aaj koi task nahi')
-  else L.push(f.tomorrow.length ? `📅 Kal: ${f.tomorrow.map((t) => t.title).join(', ')}` : '📅 Kal ke liye kuch nahi')
+  if (when === 'morning') L.push(f.today.length ? `📝 Today: ${f.today.map((t) => t.title).join(', ')}` : '📝 No tasks today')
+  else L.push(f.tomorrow.length ? `📅 Tomorrow: ${f.tomorrow.map((t) => t.title).join(', ')}` : '📅 Nothing for tomorrow')
   if (f.bills.length) L.push(`💸 Bills: ${f.bills.slice(0, 3).map((b) => `${b.title} (${new Date(b.due).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})`).join(', ')}`)
   if (f.dates.length) L.push(`🎂 ${f.dates.map((d) => d.title).join(', ')}`)
-  if (f.medsMissed.length) L.push(`💊 Dawai baaki: ${f.medsMissed.join(', ')}`)
-  L.push(`💰 Aaj ₹${f.todaySpent} · Mahina ₹${f.monthSpent}`)
+  if (f.medsMissed.length) L.push(`💊 Medicines left: ${f.medsMissed.join(', ')}`)
+  L.push(`💰 Today ₹${f.todaySpent}, this month ₹${f.monthSpent}`)
   return L.join('\n')
 }
 
@@ -556,12 +556,12 @@ export function weekFacts(records: AnyRecord[], now = Date.now()) {
 }
 
 export function weekText(w: ReturnType<typeof weekFacts>) {
-  const L: string[] = ['🗓️ Hafte ka hisaab:']
-  L.push(w.done.length ? `✅ ${w.done.length} kaam poore: ${w.done.slice(0, 6).map((t) => t.title).join(', ')}` : '✅ Is hafte koi kaam complete nahi hua')
+  const L: string[] = ['🗓️ Your week in review:']
+  L.push(w.done.length ? `✅ ${w.done.length} done: ${w.done.slice(0, 6).map((t) => t.title).join(', ')}` : '✅ No tasks finished this week')
   if (w.slipped.length) L.push(`⚠️ Pending: ${w.slipped.slice(0, 6).map((t) => t.title).join(', ')}`)
   const top = Object.entries(w.byCat).sort((a, b) => b[1] - a[1]).slice(0, 3)
-  L.push(w.spent ? `💸 Kharcha ₹${w.spent}${top.length ? ` (sabse zyada ${top.map(([c, v]) => `${c} ₹${v}`).join(', ')})` : ''}` : '💸 Is hafte koi kharcha record nahi hua')
-  if (w.ahead.length) L.push(`📝 Agle hafte: ${w.ahead.slice(0, 6).map((t) => `${t.title} (${fmtWhen(t.due!)})`).join(', ')}`)
+  L.push(w.spent ? `💸 Spent ₹${w.spent}${top.length ? ` (most on ${top.map(([c, v]) => `${c} ₹${v}`).join(', ')})` : ''}` : '💸 No spending recorded this week')
+  if (w.ahead.length) L.push(`📝 Next week: ${w.ahead.slice(0, 6).map((t) => `${t.title} (${fmtWhen(t.due!)})`).join(', ')}`)
   if (w.bills.length) L.push(`🧾 Bills: ${w.bills.map((b) => `${b.title}${b.amount ? ' ₹' + b.amount : ''}`).join(', ')}`)
   if (w.dates.length) L.push(`🎂 ${w.dates.map((d) => d.title).join(', ')}`)
   return L.join('\n')
@@ -571,7 +571,7 @@ export async function smartSummary(records: AnyRecord[], when: 'morning' | 'nigh
   if (when === 'week') {
     const base = weekText(weekFacts(records))
     try {
-      const out = await llm('You write a short, warm Hinglish weekly review (max 8 lines, with emojis) from the DATA: wins, what slipped, spending, and one suggestion for next week. Do not invent anything.',
+      const out = await llm('You write a short, warm weekly review in simple English (max 8 lines, with emojis) from the DATA: wins, what slipped, spending, and one suggestion for next week. Do not invent anything.',
         `Weekly review.\nDATA:\n${base}`, 400)
       if (out) return out.trim()
     } catch { /* fall back */ }
@@ -581,7 +581,7 @@ export async function smartSummary(records: AnyRecord[], when: 'morning' | 'nigh
   const base = summaryText(f, when)
   try {
     const out = await llm(
-      'You write a very short, warm Hinglish daily brief (max 6 lines, with emojis) from the DATA. Do not invent anything.',
+      'You write a very short, warm daily brief in simple English (max 6 lines, with emojis) from the DATA. Do not invent anything.',
       `${when === 'morning' ? 'Morning plan' : 'Night review: what happened today, what is pending, what is tomorrow'}.\nDATA:\n${factsText(f)}`, 300)
     if (out) return out.trim()
   } catch { /* fall back */ }

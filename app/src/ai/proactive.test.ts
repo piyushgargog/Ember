@@ -60,7 +60,7 @@ test('what is overdue, said once a day', async () => {
   put({ id: 't', type: 'task', title: 'Call', due: now - day, done: false, remind: true, repeat: 'none', priority: 'normal', createdAt: 1, updatedAt: 1 } as unknown as AnyRecord,
     { id: 'u', type: 'expense', title: 'Rahul', amount: 500, at: now - 9 * day, kind: 'lent', category: 'Udhaar', dueBy: now - day, createdAt: 1, updatedAt: 1 } as unknown as AnyRecord)
   expect(findOverdue(Object.values(records), now)).toEqual({ overdueTasks: 1, overdueBills: 0, udhaar: 1 })
-  expect((await proactivePass(now)).nudge).toBe('Pending: 1 task, 1 udhaar time se aage nikal gaye')
+  expect((await proactivePass(now)).nudge).toBe('Overdue: 1 task, 1 loan')
   expect((await proactivePass(now + 3600e3)).nudge).toBeUndefined()
 })
 

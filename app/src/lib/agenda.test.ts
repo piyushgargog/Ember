@@ -21,7 +21,7 @@ test('one month: repeats, yearly dates, expiries and money due back; no interval
   const summary = Object.fromEntries([...days].map(([d, items]) => [d, items.map((i) => i.label)]))
   expect(summary).toEqual({
     1: ['Gym'], 8: ['Gym'], 15: ['Gym', 'Bank'], 22: ['Gym'], 29: ['Gym'],
-    5: ['Rent, ₹15,000'], 20: ["Maa's birthday"], 28: ['Passport expires'], 10: ['Rahul se ₹500 lene hain'],
+    5: ['Rent, ₹15,000'], 20: ["Maa's birthday"], 28: ['Passport expires'], 10: ['Rahul owes you ₹500'],
   })
   expect(monthAgenda(records, 2027, 0).get(5)?.map((i) => i.kind)).toEqual(['task', 'bill']) // the weekly gym task lands on 5 Jan too
 })

@@ -34,7 +34,7 @@ class SpeechPlugin : Plugin() {
     @PermissionCallback
     private fun microphonePermission(call: PluginCall) {
         if (getPermissionState("microphone") != PermissionState.GRANTED) {
-            call.reject("Ember ko microphone permission chahiye.")
+            call.reject("Ember needs permission to use the microphone.")
             return
         }
         activity.runOnUiThread { startRecognition(call) }
@@ -50,9 +50,9 @@ class SpeechPlugin : Plugin() {
 
     @Suppress("DEPRECATION")
     private fun startRecognition(call: PluginCall) {
-        if (pending != null) return call.reject("Voice input already chal raha hai.")
+        if (pending != null) return call.reject("Ember is already listening.")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-            return call.reject("Is phone par offline speech recognition available nahi hai.")
+            return call.reject("This phone has no offline speech recognition.")
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -83,7 +83,7 @@ class SpeechPlugin : Plugin() {
                 override fun onResults(results: Bundle?) {
                     if (recognizer !== service) return
                     val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                    if (guesses.isEmpty()) finish(error = "Awaaz samajh nahi aayi. Dobara bolo.") else finish(guesses.first(), alternatives = guesses.drop(1))
+                    if (guesses.isEmpty()) finish(error = "I could not hear that. Say it again.") else finish(guesses.first(), alternatives = guesses.drop(1))
                 }
                 override fun onError(error: Int) {
                     if (recognizer !== service) return
@@ -92,20 +92,20 @@ class SpeechPlugin : Plugin() {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 runCatching { service.triggerModelDownload(intent) }
                             }
-                            "Hindi offline speech pack chahiye. Pack ready hone ke baad dobara try karo."
+                            "The offline Hindi speech pack is needed. Try again once it has been downloaded."
                         }
-                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "Is phone ka offline recognizer Hindi support nahi karta."
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Awaaz samajh nahi aayi. Dobara bolo."
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Ember ko microphone permission chahiye."
-                        else -> "Offline voice input nahi chal paaya. Dobara try karo."
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "This phone's offline speech recognition has no Hindi."
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I could not hear that. Say it again."
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Ember needs permission to use the microphone."
+                        else -> "Voice input did not work. Try again."
                     }
                     finish(error = message)
                 }
             })
             service.startListening(intent)
         } catch (_: RuntimeException) {
-            if (pending === call) finish(error = "Offline voice input start nahi hua.")
-            else call.reject("Offline voice input start nahi hua.")
+            if (pending === call) finish(error = "Voice input did not start.")
+            else call.reject("Voice input did not start.")
         }
     }
 
