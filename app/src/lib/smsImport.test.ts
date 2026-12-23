@@ -73,7 +73,7 @@ test('entries an older parser saved are corrected once from the inbox; edited on
   expect(trashed).toEqual(['a'])
   // The second save only adds the payment number to the entry.
   expect(saved.slice(0, 1)).toMatchObject([{ id: 'b', title: 'RAMESH KUMAR', amount: 45, kind: 'spent' }])
-  expect(settings.smsRepaired).toBe(3)
+  expect(settings.smsRepaired).toBe(4)
   saved.length = 0; trashed.length = 0
   expect(await scanSms()).toEqual({ added: 0, fixed: 0 })
 })
@@ -118,7 +118,7 @@ test('Gemma decides, but an amount that is not written in the SMS is never taken
 })
 
 test('Gemma reads what the parser could not, fixes older entries itself, leaves edited ones, and Undo restores all', async () => {
-  settings.smsRepaired = 3
+  settings.smsRepaired = 4
   const at = Date.now() - 864e5
   settings.smsUnread = [{ id: '30', address: 'JK-ODDBNK-S', body: 'Amt Rs 75 gone to MOMO STALL via upi', date: at }]
   inbox.push({ id: '31', address: 'AD-SHOPXX-S', body: 'Get Rs 100 back on your next order', date: at + 1 })
