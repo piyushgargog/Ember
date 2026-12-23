@@ -10,6 +10,9 @@ updates:
       # 2.x replaces the readable JavaScript with a prebuilt WebAssembly blob: same output for Ember, larger and slower.
       - dependency-name: "@indic-transliteration/sanscript"
         update-types: ["version-update:semver-major"]
+      # Solid 2 needs a planned migration; the app does not build on it yet.
+      - dependency-name: "solid-js"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /server
     schedule: { interval: weekly }

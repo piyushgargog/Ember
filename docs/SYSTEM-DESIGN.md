@@ -97,7 +97,8 @@ With your permission, Android reads new bank SMS on the phone:
 | Decide | Gemma on the device | One JSON answer; on Android it is constrained to `AGENT_SCHEMA` while it is written |
 | Check | `agent.ts`, `fields.ts` | Refs must be ones it was shown; fields and values must fit; unknown jobs or settings void the answer |
 | Ask | `agent.ts` | Delete needs your own word and your Confirm; the same step on unnamed records asks "which one?" |
-| Act | `agent.ts`, `appActions.ts` | Applied at once; one Undo restores every record, only if unchanged since |
+| Act | `agent.ts`, `appActions.ts` | Every record is checked before anything is written; a failure halfway is rolled back; one Undo restores every record |
+| Second look | `secondOpinion()` in `assistant.ts` | When the parser answered at once, Gemma reads the request in the background; if it understood something else, both are shown and nothing changes until the user picks |
 
 When you ask to change something, Gemma sees record names only, so instructions hidden in a note's text cannot steer a change. Totals and who owes whom are computed by Ember and given to Gemma as facts.
 

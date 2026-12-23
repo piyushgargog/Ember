@@ -95,6 +95,17 @@ When you ask to change something, Gemma sees record names only, not their text, 
 
 Hindi in Devanagari is turned into Roman Hinglish before anything else ("रेंट का अमाउंट" → "rent ka amount"), and matching ignores common spelling differences ("gim" finds Gym, "chaabii" finds Chabi).
 
+### The second look
+
+Ember's parser answers plain requests at once (`300 chai pe kharch`). Gemma then reads the same request on its own, in the background:
+
+- Gemma understood the same thing, or nothing useful: you see nothing more.
+- Gemma understood something else: a card says **Gemma ne alag samjha** and shows it. **Gemma wala karo** takes back the first answer and does Gemma's; **Pehla sahi hai** keeps the first. Nothing changes until you tap.
+
+Example: `makaan malik ne kiraya badha ke 17000 kar diya`. The parser saves a new entry; Gemma offers `Rent: amount → ₹17000`.
+
+Spending totals, settings and app jobs said plainly are exact, so they get no second look. Gemma can't offer to change someone's udhaar, a birthday or where a thing is kept unless you said its name, and it can't rename or write in the notes of a record you didn't name.
+
 Without the model (no download yet, or an old phone), Ember's own parser still understands most single requests.
 
 ## How good is it

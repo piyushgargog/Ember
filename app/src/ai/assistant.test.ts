@@ -275,3 +275,18 @@ test('Gemma cannot offer to change another person’s record', async () => {
   const aman = 'maine aman ko 250 diye the wapas lene hain'
   expect(await secondOpinion(aman, records, [], await ask(aman, records))).toBeUndefined()
 })
+
+test('Gemma cannot write in the notes of a record that was not named', async () => {
+  const input = 'aadhe ghante baad gas band karni hai', records = house()
+  const quick = await ask(input, records)
+  vi.mocked(llm).mockImplementation(async (_s, prompt) => `{"reply":"ok","change":[{"do":"set","ref":"${prompt.match(/(r\d+) bill: Rent/)?.[1]}","field":"notes","value":"gas band karna"}]}`)
+  expect(await secondOpinion(input, records, [], quick)).toBeUndefined()
+})
+
+test('for a question Gemma sees what the open records say, not only their names', async () => {
+  const input = 'chaabi kaha rakhi thi maine', records = house()
+  const quick = await ask(input, records)
+  vi.mocked(llm).mockResolvedValue('{"reply":"Chabi drawer mein hai."}')
+  await secondOpinion(input, records, [], quick)
+  expect(vi.mocked(llm).mock.calls[0][1]).toContain('₹15000')
+})

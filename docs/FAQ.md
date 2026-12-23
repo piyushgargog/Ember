@@ -26,6 +26,9 @@ Yes: Hinglish, English and Hindi in Devanagari all work, typed or spoken.
 **It is slow.**
 The first answer after opening Ember loads the model (a few seconds). After that, E2B usually answers in a few seconds on the phone GPU. Simple adds like `kal 5 baje dentist` use the built-in parser and are instant.
 
+**What is "Gemma ne alag samjha"?**
+The built-in parser answered first, then Gemma read the same words and understood something else. Tap the one you meant; until then nothing more changes.
+
 More: [GEMMA-AGENT.md](GEMMA-AGENT.md).
 
 ## Reminders

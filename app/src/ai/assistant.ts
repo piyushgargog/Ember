@@ -307,7 +307,8 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   const shown = refs.show(given.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault' && !r.secret), changeRequested)
   // On its second look Gemma also gets the names of what is open, so "kiraya 17000 ho gaya" can find Rent.
   const others = gemmaFirst ? OPEN_KINDS.flatMap((kind) => lookUp(records, { kind, when: 'open' }, now.getTime(), 3)).filter((r) => !given.some((g) => g.id === r.id)) : []
-  const listed = [given.length ? shown : '', others.length ? refs.show(others, true) : ''].filter(Boolean).join('\n')
+  // For a question it needs what they say, not just their names: with names alone it made a birthday up.
+  const listed = [given.length ? shown : '', others.length ? refs.show(others, changeRequested || !ASKS.test(input)) : ''].filter(Boolean).join('\n')
   const convo = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Ember'}: ${m.text}`).join('\n')
   let prompt = `Today is ${now.toString().slice(0, 21)}.\nDATA:\n${factsText(f)}\n${listed ? 'Records for this request:\n' + listed : ''}\n\n${convo ? 'Recent chat:\n' + convo + '\n\n' : ''}User: ${input}`
 
@@ -471,8 +472,9 @@ export async function secondOpinion(input: string, records: AnyRecord[], history
   let gemma = await ask(input, records, history, true)
   if (!gemma.usedModel || gemma.empty) return
   // Someone's udhaar, a birthday or a thing's place is that one only if its name was said: "papa ka birthday" is never Mom's.
-  // A bill, task or medicine may be meant by other words ("kiraya" is Rent).
-  const changes = (gemma.agentPlan?.changes ?? []).filter((c) => !['expense', 'date', 'item'].includes(c.record.type) || namedIn(c.record, input))
+  // A bill, task or medicine may be meant by other words ("kiraya" is Rent), but not to rename it or write in its notes.
+  const writes = (s: Step) => s.do === 'rename' || s.do === 'append' || /^(?:title|name|notes?|body|text)$/i.test(s.field ?? '')
+  const changes = (gemma.agentPlan?.changes ?? []).filter((c) => namedIn(c.record, input) || (!['expense', 'date', 'item'].includes(c.record.type) && !writes(c.step)))
   if (gemma.agentPlan && changes.length !== gemma.agentPlan.changes.length) gemma = { ...gemma, agentPlan: changes.length ? { ...gemma.agentPlan, changes } : undefined }
   if (changes.length) return !gemma.proposals.length && sameChange(quick, changes) ? undefined : gemma
   if (gemma.proposals.length) {
