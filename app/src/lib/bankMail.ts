@@ -2,7 +2,7 @@
 // asks Google only for messages of the senders below, on this phone, and keeps nothing but the expense.
 import { getMeta, setMeta } from '../db/db'
 import { useVault } from '../store/vault'
-import { gfetch } from '../sync/google'
+import { gfetch, TooFastError } from '../sync/google'
 import { MAIL } from './payments'
 import { notMoney, type SmsMsg } from './sms'
 import { addPayments } from './smsImport'
@@ -99,36 +99,64 @@ export function asMessage(mail: Mail, senders: string[]): SmsMsg | undefined {
 
 export const mailAuto = async () => (await getMeta<boolean>('mailAuto')) === true
 
+/** Words of which every payment email has one, so that offers and newsletters are not even opened. */
+const PAYMENT_WORDS = '{debited credited spent paid payment transaction withdrawn sent received refund}'
+const AT_ONCE = 4, SAVE_EVERY = 20
+
+/** One request to Gmail. When Google finds Ember too fast, it waits for the next minute, a few times. */
+async function ask<T>(path: string, interactive: boolean): Promise<T> {
+  for (let tries = 0; ; tries++) {
+    try { return await (await gfetch(API + path, {}, interactive)).json() as T } catch (err) {
+      if (!(err instanceof TooFastError) || tries >= 4) throw err
+      await new Promise((go) => setTimeout(go, 20_000 + Math.random() * 5_000))
+    }
+  }
+}
+
+let running: Promise<number> | undefined
 /** Reads new bank emails. `interactive` may show Google's sign-in; the check after an unlock never does. */
-export async function scanMail(interactive = false): Promise<number> {
+export function scanMail(interactive = false): Promise<number> {
+  running ??= scan(interactive).finally(() => { running = undefined })
+  return running
+}
+
+async function scan(interactive: boolean): Promise<number> {
   const v = useVault.getState()
+  const sum = { read: 0, added: 0, matched: 0, skipped: 0 }
   try {
     const senders = [...BANK_SENDERS, ...(v.settings.mailSenders ?? [])]
     const since = Math.min(v.settings.mailLastRead ?? 0, Date.now() - 3 * DAY) || Date.now() - 30 * DAY
-    const seen = new Set(await getMeta<string[]>('mailSeen') ?? [])
+    let seen = await getMeta<string[]>('mailSeen') ?? []
     const ids: string[] = []
     let page = ''
     do {
-      const query = new URLSearchParams({ q: `from:(${senders.join(' OR ')}) after:${Math.floor(since / 1000)}`, maxResults: '100', ...(page && { pageToken: page }) })
-      const list = await (await gfetch(`${API}?${query}`, {}, interactive)).json() as { messages?: { id: string }[]; nextPageToken?: string }
+      const query = new URLSearchParams({ q: `from:(${senders.join(' OR ')}) ${PAYMENT_WORDS} after:${Math.floor(since / 1000)}`, maxResults: '100', ...(page && { pageToken: page }) })
+      const list = await ask<{ messages?: { id: string }[]; nextPageToken?: string }>(`?${query}`, interactive)
       ids.push(...(list.messages ?? []).map((m) => m.id))
       page = list.nextPageToken ?? ''
     } while (page && ids.length < 2000)
-    const fresh = ids.filter((id) => !seen.has(id)).reverse(), messages: SmsMsg[] = []
+    const known = new Set(seen), fresh = ids.filter((id) => !known.has(id)).reverse()
     let newest = v.settings.mailLastRead ?? since
-    for (let i = 0; i < fresh.length; i += 8) {
-      const mails = await Promise.all(fresh.slice(i, i + 8).map(async (id) => await (await gfetch(`${API}/${encodeURIComponent(id)}?format=full`, {}, interactive)).json() as Mail))
-      for (const mail of mails) {
-        const date = Number(mail.internalDate)
-        if (date <= Date.now() + 60_000) newest = Math.max(newest, date)
-        try { const m = asMessage(mail, senders); if (m) messages.push(m) } catch { /* one odd email must not stop the rest */ }
+    // Saved in small steps: a long first check that is broken off goes on where it stopped.
+    for (let done = 0; done === 0 || done < fresh.length; done += SAVE_EVERY) {
+      const part = fresh.slice(done, done + SAVE_EVERY), messages: SmsMsg[] = []
+      for (let i = 0; i < part.length; i += AT_ONCE) {
+        const mails = await Promise.all(part.slice(i, i + AT_ONCE).map((id) => ask<Mail>(`/${encodeURIComponent(id)}?format=full`, interactive)))
+        for (const mail of mails) {
+          const date = Number(mail.internalDate)
+          if (date <= Date.now() + 60_000) newest = Math.max(newest, date)
+          try { const m = asMessage(mail, senders); if (m) messages.push(m) } catch { /* one odd email must not stop the rest */ }
+        }
       }
+      const r = await addPayments(messages)
+      sum.read += messages.length; sum.added += r.added; sum.matched += r.matched; sum.skipped += r.skipped
+      const left = Math.max(0, fresh.length - done - SAVE_EVERY), now = useVault.getState()
+      // The last-read time moves only at the end. A locked vault throws here, before the emails count as seen.
+      await now.updateSettings({ ...(left ? {} : { mailLastRead: newest }), smsUnread: [...(now.settings.smsUnread ?? []), ...r.unread].slice(-50), mailScan: { at: Date.now(), left, ...sum } })
+      seen = [...seen, ...part].slice(-3000)
+      await setMeta('mailSeen', seen)
     }
-    const { added, matched, skipped, unread } = await addPayments(messages)
-    const now = useVault.getState()
-    await now.updateSettings({ mailLastRead: newest, smsUnread: [...(now.settings.smsUnread ?? []), ...unread].slice(-50), mailScan: { at: Date.now(), read: messages.length, added, matched, skipped } })
-    await setMeta('mailSeen', [...seen, ...fresh].slice(-1000))
-    return added
+    return sum.added
   } catch (err) {
     const now = useVault.getState()
     if (now.status === 'unlocked') await now.updateSettings({ mailScan: { at: Date.now(), error: err instanceof Error ? err.message : String(err) } }).catch(() => null)

@@ -154,16 +154,24 @@ export async function gfetch(url: string, init: RequestInit = {}, interactive = 
     if (replacement) r = await send(replacement)
     if (r.status === 401) { delete tokens[service]; throw new Error('Google session expired — sync again') }
   }
-  if (gmail && r.status === 403) {
+  if (gmail && (r.status === 403 || r.status === 429)) {
+    const refusal = await r.json().catch(() => null)
+    if (r.status === 429 || tooFast(refusal)) throw new TooFastError()
     // Neither Ember nor Android may use this token again, or a permission given now would count only after an hour.
     const used = tokens.gmail?.value ?? value
     delete tokens.gmail
     if (Capacitor.isNativePlatform()) await NativeGoogle.forgetToken({ accessToken: used }).catch(() => null)
-    throw new Error(gmailRefusal(await r.json().catch(() => null)))
+    throw new Error(gmailRefusal(refusal))
   }
   if (!r.ok) throw new Error(`Google API ${r.status}`)
   return r
 }
+
+/** Google allows only so many requests a minute. Wait and ask again. */
+export class TooFastError extends Error {
+  constructor() { super('Google asks Ember to read more slowly. It goes on from here at the next check.') }
+}
+export const tooFast = (body: unknown) => /rate_?limit|quota exceeded/i.test(JSON.stringify(body ?? ''))
 
 /** Why Google refused, in words that say what to do. */
 export function gmailRefusal(body: unknown): string {
