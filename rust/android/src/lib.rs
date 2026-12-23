@@ -1,45 +1,51 @@
 //! JNI bridge: `app.yaad.plugins.PqNative.sign(seed, purpose, message)` → hybrid ML-DSA-65 + Ed25519 signature,
-//! and `publicKey(seed)`. The seed is wiped after use. Returns null on any error (the caller then falls back).
-use jni::JNIEnv;
+//! and `publicKey(seed)`. The seed is wiped after use. Returns null on any error (the caller then falls back);
+//! a panic is caught too, so a fault here can never take the app down.
+use ember_vault::pq;
+use jni::errors::{LogErrorAndDefault, Result};
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::jbyteArray;
+use jni::{Env, EnvUnowned};
 use zeroize::Zeroizing;
 
-fn seed_of(env: &mut JNIEnv, seed: &JByteArray) -> Option<Zeroizing<[u8; 32]>> {
-    let bytes = Zeroizing::new(env.convert_byte_array(seed).ok()?);
-    Some(Zeroizing::new(bytes.as_slice().try_into().ok()?))
+fn seed_of(env: &Env, seed: &JByteArray) -> Result<Option<Zeroizing<[u8; 32]>>> {
+    let bytes = Zeroizing::new(env.convert_byte_array(seed)?);
+    Ok(bytes.as_slice().try_into().ok().map(Zeroizing::new))
 }
 
-fn out(env: &mut JNIEnv, bytes: Option<Vec<u8>>) -> jbyteArray {
-    bytes
-        .and_then(|b| env.byte_array_from_slice(&b).ok())
-        .map(|a| a.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+fn out<'l>(env: &mut Env<'l>, bytes: Option<Vec<u8>>) -> Result<JByteArray<'l>> {
+    match bytes {
+        Some(bytes) => env.byte_array_from_slice(&bytes),
+        None => Ok(JByteArray::null()),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_yaad_plugins_PqNative_sign<'l>(
-    mut env: JNIEnv<'l>,
+    mut env: EnvUnowned<'l>,
     _class: JClass<'l>,
     seed: JByteArray<'l>,
     purpose: JString<'l>,
     message: JByteArray<'l>,
-) -> jbyteArray {
-    let signed = (|| {
-        let seed = seed_of(&mut env, &seed)?;
-        let purpose: String = env.get_string(&purpose).ok()?.into();
-        let message = env.convert_byte_array(&message).ok()?;
-        ember_vault::pq::hybrid_sign(&seed, &purpose, &message).ok()
-    })();
-    out(&mut env, signed)
+) -> JByteArray<'l> {
+    env.with_env(|env| -> Result<_> {
+        let purpose = purpose.try_to_string(env)?;
+        let message = env.convert_byte_array(&message)?;
+        let signed =
+            seed_of(env, &seed)?.and_then(|seed| pq::hybrid_sign(&seed, &purpose, &message).ok());
+        out(env, signed)
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_yaad_plugins_PqNative_publicKey<'l>(
-    mut env: JNIEnv<'l>,
+    mut env: EnvUnowned<'l>,
     _class: JClass<'l>,
     seed: JByteArray<'l>,
-) -> jbyteArray {
-    let public = seed_of(&mut env, &seed).map(|s| ember_vault::pq::sign_public(&s));
-    out(&mut env, public)
+) -> JByteArray<'l> {
+    env.with_env(|env| -> Result<_> {
+        let public = seed_of(env, &seed)?.map(|seed| pq::sign_public(&seed));
+        out(env, public)
+    })
+    .resolve::<LogErrorAndDefault>()
 }

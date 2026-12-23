@@ -33,7 +33,7 @@
     "@mediapipe/tasks-genai": "^0.10.30",
     "chrono-node": "^2.10.3",
     "dexie": "^4.4.7",
-    "lucide-solid": "^1.91.0",
+    "lucide-solid": "^1.93.0",
     "solid-js": "^1.9.21",
     "transaction-sms-parser": "^3.3.3"
   },
@@ -42,10 +42,10 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.6",
     "fake-indexeddb": "^6.2.9",
-    "oxlint": "^1.94.0",
+    "oxlint": "^1.98.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0",
+    "vite": "^8.4.4",
     "vite-plugin-solid": "^2.11.17",
     "vitest": "^5.1.2"
   }
