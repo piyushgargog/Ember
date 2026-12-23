@@ -7,7 +7,9 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{alive, example, gone_within};
+#[cfg(windows)]
+use common::alive;
+use common::{example, gone_within};
 use ember_ai::{
     Ai, AiError, Backend, CancelToken, Config, ErrorKind, LoadOptions, Message, Request,
 };

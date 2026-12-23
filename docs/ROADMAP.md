@@ -22,11 +22,11 @@ Ember has one goal: your whole everyday life in one place that only you can open
 | Android app | Released: [0.1.7.2](https://github.com/piyushgargog/Ember/releases/latest) |
 | Web app and your own server | Released |
 | Laptop app for Windows | Built and in testing, not released. See [DESKTOP.md](DESKTOP.md) |
-| Laptop app for Linux and Mac | Planned after Windows |
+| Laptop app for Linux and Mac | Both build and pass their tests. Linux has reminders, the tray icon and quick add; a `.deb` package can be built; it still needs a test on a real desktop. All of these are missing on Mac |
 
 ## What comes next, in this order
 
-1. **Windows app, first release.** What is left: a check against a real vault without writing to it, an installer, and updates that are installed only when their signature is right.
+1. **Windows app, first release.** The setup file and signed updates are ready, and it has opened a real vault: every record was the same as on the phone.
 2. **Linux, then Mac.** A Mac build will not be called stable before it has been tested on a real Mac.
 3. **One core everywhere.** The laptop app already runs on a shared Rust core (`rust/core`): storage, sync, parser, reminders and the assistant's rules. The phone and web app will move onto it part by part, so that a new rule is written once.
 

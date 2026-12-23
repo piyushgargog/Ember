@@ -25,6 +25,9 @@ mod toast;
 mod today;
 #[cfg(windows)]
 mod tray;
+#[cfg(target_os = "linux")]
+#[path = "tray_linux.rs"]
+mod tray;
 mod ui;
 mod unlock;
 mod update;
@@ -107,7 +110,7 @@ pub struct Ember {
     busy: bool,
     problem: Option<SharedString>,
     /// What the last sync said, for the side menu.
-    synced: Option<Result<bool, SharedString>>,
+    synced: Option<Result<(), SharedString>>,
     focus: FocusHandle,
     fields: Fields,
     page: Page,
@@ -362,11 +365,11 @@ impl Ember {
                         if let Some(bell) = &cx.global::<home::Home>().bell {
                             bell.look();
                         }
-                        if matches!(event, live::Event::Synced(true)) {
+                        if matches!(event, live::Event::Synced) {
                             this.look_around(cx);
                         }
                         this.synced = Some(match event {
-                            live::Event::Synced(sent) => Ok(sent),
+                            live::Event::Synced => Ok(()),
                             live::Event::Failed(why) => Err(why.into()),
                         });
                         cx.notify();
@@ -493,8 +496,7 @@ impl Ember {
             .child(div().flex_1())
             .when_some(self.synced.clone(), |side, synced| {
                 let (color, text) = match synced {
-                    Ok(true) => (DIM, "Synced".into()),
-                    Ok(false) => (GLOW, "Up to date. Changes made here are not sent yet.".into()),
+                    Ok(()) => (DIM, "Synced".into()),
                     Err(why) => (KILN, SharedString::from(format!("Not synced: {why}"))),
                 };
                 side.child(div().px_3().pb_2().flex().gap_3().text_size(px(13.)).text_color(rgb(color)).child(icon("synced", 18., color)).child(div().flex_1().min_w_0().child(text)))

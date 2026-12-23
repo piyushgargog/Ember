@@ -163,7 +163,7 @@ impl Ember {
     }
 
     /// Reminders, the shortcut and starting by itself: only for this laptop.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     fn here(&self, cx: &mut Context<Self>) -> Div {
         let home = cx.global::<Home>();
         let (choices, works) = (home.choices.clone(), home.shortcut_works());
@@ -179,8 +179,10 @@ impl Ember {
         };
         part("This laptop", "")
             .child(row("ring-here", "Ring reminders here", "Your phone rings too. While Ember is locked, a reminder does not say what it is about.", choices.ring, |_, on, cx| cx.global_mut::<Home>().choose(|choices| choices.ring = on), cx))
-            .child(row("quick-here", "Quick add with Ctrl+Alt+E", if choices.quick_add && !works { "Another program is using this shortcut." } else { "A small line to type into, from any program." }, choices.quick_add, |_, on, cx| cx.global_mut::<Home>().choose(|choices| choices.quick_add = on), cx))
-            .child(row("start-here", "Start with Windows", "Without a window, only beside the clock. Reminders need Ember to be running.", system::starts_itself(), |_, on, _| system::start_itself(on), cx))
+            .when(cfg!(target_os = "linux"), |part| part.child(div().child("Quick add")
+                .child(div().text_size(px(13.)).text_color(rgb(ASH)).child("In your desktop's keyboard settings, give a shortcut the command: ember --quick-add"))))
+            .when(cfg!(windows), |part| part.child(row("quick-here", "Quick add with Ctrl+Alt+E", if choices.quick_add && !works { "Another program is using this shortcut." } else { "A small line to type into, from any program." }, choices.quick_add, |_, on, cx| cx.global_mut::<Home>().choose(|choices| choices.quick_add = on), cx)))
+            .child(row("start-here", if cfg!(windows) { "Start with Windows" } else { "Start when you sign in" }, "Without a window, only beside the clock. Reminders need Ember to be running.", system::starts_itself(), |_, on, _| system::start_itself(on), cx))
             .child(row("update-here", "Look for new versions", "Once a day, on GitHub. A new version is installed only when you say so and its signature is right.", choices.updates, |_, on, cx| cx.global_mut::<Home>().choose(|choices| choices.updates = on), cx))
     }
 
@@ -188,8 +190,7 @@ impl Ember {
         let hello = self.with(|vault| vault.has_device_lock()).unwrap_or(false);
         let unreadable = self.with(|vault| vault.unreadable()).unwrap_or(0);
         let (sync, color) = match &self.synced {
-            Some(Ok(true)) => ("Everything is sent and received.".into(), SOFT),
-            Some(Ok(false)) => ("Up to date. Changes made here are not sent yet.".into(), GLOW),
+            Some(Ok(())) => ("Everything is sent and received.".into(), SOFT),
             Some(Err(why)) => (SharedString::from(format!("Not synced: {why}")), KILN),
             None if self.server.is_some() => ("Checking your server.".into(), SOFT),
             None => ("This laptop is not connected to a server.".into(), SOFT),
@@ -224,7 +225,7 @@ impl Ember {
         self.page("Settings", "", div()).child(
             div().id("settings").flex_1().min_h_0().overflow_y_scroll().child(
                 div().max_w(px(620.)).pb_6().child(password).when(self.demo || crate::hello_ready(), |page| page.child(quick)).map(|page| {
-                    #[cfg(windows)]
+                    #[cfg(not(target_os = "macos"))]
                     let page = page.when(!self.demo, |page| page.child(self.here(cx)));
                     page
                 }).child(syncing).child(part("Gemma", "The AI that runs on this laptop. Nothing you write leaves it.").child(self.gemma_settings(cx))).child(backup).child(times).child(about),

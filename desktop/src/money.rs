@@ -78,8 +78,10 @@ fn entry_line(entry: &Record, zone: &TimeZone) -> Line {
         _ => "−",
     };
     let mut about = vec![ember_core::parse::category_name(text(entry, "category")).to_owned(), day(time_of(entry, "at"), zone)];
-    if text(entry, "source") == "sms" {
-        about.push("from SMS".into());
+    match text(entry, "source") {
+        "sms" => about.push("from SMS".into()),
+        "mail" => about.push("from email".into()),
+        _ => {}
     }
     if is_udhaar(entry) && !settled && count(entry, "repaid") > 0 {
         about.push(format!("{} left", money(remaining(entry))));
