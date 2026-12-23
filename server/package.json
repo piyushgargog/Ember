@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "@noble/post-quantum": "^0.8.0",
-    "wrangler": "^4.50.0"
+    "wrangler": "^4.176.0"
   },
   "cloudflare": {
     "label": "Ember",
