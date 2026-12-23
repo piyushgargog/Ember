@@ -377,7 +377,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         // "add milk to groceries note": Gemma made a new item; it belongs in that note.
         if (notes.length === 1 && /\bnotes?\b/i.test(input) && /\b(?:add|jod\w*|likh\w*|daal\w*|dal)\b/i.test(input) && ref(notes[0])) {
           const title = sounds(recordName(notes[0]))
-          steps = (turn.add ?? []).map((a) => ({ do: 'append' as const, ref: ref(notes[0]), value: a.split(/\s+/).filter((w) => !['to', 'in', 'into', 'mein', 'me', 'note', title].includes(sounds(w))).join(' ') || a }))
+          steps = (turn.add ?? []).map((a) => ({ do: 'append' as const, ref: ref(notes[0]), value: a.split(/\s+/).filter((w) => !['to', 'in', 'into', 'mein', 'me', sounds('my'), 'the', 'note', title].includes(sounds(w))).join(' ').replace(/\s+(?:likh|daal|dal|jod|add)o?(?:\s+(?:do|de|dena|lo))?$/i, '') || a }))
           proposals = []
         } else if (changeRequested) {
           // A change was asked, so a new card in its place would be wrong. A time for the one named task is a move.

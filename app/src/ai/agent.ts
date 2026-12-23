@@ -74,6 +74,14 @@ User: rent ka amount 16000 kar do aur 3 din pehle yaad dilana
 {"look":{"kind":"bill","query":"rent"}}
 RESULT: r1 bill: Rent
 {"reply":"Rent is now ₹16000. I will remind you 3 days before.","change":[{"do":"set","ref":"r1","field":"amount","value":"16000"},{"do":"set","ref":"r1","field":"remindDaysBefore","value":"3"}]}
+User: meeting ko parso 4 baje kar do
+{"look":{"kind":"task","query":"meeting"}}
+RESULT: r1 Task: Client meeting, due Tue, 15 Dec, 2:00 pm
+{"reply":"Moved the client meeting.","change":[{"do":"move","ref":"r1","when":"parso 4 baje"}]}
+User: chashma ab gaadi mein hai
+{"look":{"kind":"item","query":"chashma"}}
+RESULT: r1 Item: Chashma, kept in Drawer
+{"reply":"Noted, it is in the car.","change":[{"do":"set","ref":"r1","field":"place","value":"gaadi"}]}
 User: mera budget 20000 kar do aur sms check karke money dikhao
 {"reply":"Budget set to ₹20000. Reading your SMS.","setting":[{"key":"monthlyBudget","value":"20000"}],"run":["sms_scan","open_money"]}
 User: night review 10 baje kar do
