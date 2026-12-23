@@ -12,7 +12,7 @@ Every person runs Ember on their own: the app on the phone, plus a small server 
 
 | | Today |
 | --- | --- |
-| **Android and web** | Released. Version 0.1.7.1; the next one brings the new look and English texts everywhere |
+| **Android and web** | Released: version 0.1.7.2, with a new look, English texts everywhere and a Gemma that follows your words better |
 | **Laptop** | A native Windows app in Rust is built and in testing. Not released yet; Linux and Mac follow. See [docs/DESKTOP.md](docs/DESKTOP.md) |
 | **AI** | Gemma 4 acts on your records offline, in English, Hindi and Hinglish |
 | **Security** | End-to-end encrypted, your own server, post-quantum sign-in, inbox and release signatures |
