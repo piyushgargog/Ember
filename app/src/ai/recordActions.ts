@@ -77,7 +77,7 @@ export function currentActionRecord(snapshot: ActionRecord): ActionRecord {
   const vault = useVault.getState()
   const current = vault.records[snapshot.id]
   if (vault.status !== 'unlocked' || !current || !searchable(current) || current.type !== snapshot.type || current.updatedAt !== snapshot.updatedAt) {
-    throw new Error('Record change ho gaya. Current version ke liye dobara pucho.')
+    throw new Error('This entry has changed since. Ask again.')
   }
   return current
 }
@@ -88,11 +88,11 @@ export async function applyRecordAction(snapshot: ActionRecord, action: ModelAct
   let updated: ActionRecord
   switch (action.operation) {
     case 'rename':
-      if (!value || value.length > 256) throw new Error('Naam 1 se 256 characters tak rakho.')
+      if (!value || value.length > 256) throw new Error('A name can have 1 to 256 characters.')
       updated = current.type === 'med' ? { ...current, name: value } : { ...current, title: value }
       break
     case 'append_note':
-      if (current.type !== 'note' || !value || value.length > 4096) throw new Error('Note ke liye valid text chahiye.')
+      if (current.type !== 'note' || !value || value.length > 4096) throw new Error('The note needs some text.')
       updated = { ...current, body: current.body ? `${current.body}\n${value}` : value }
       break
     case 'trash':

@@ -13,7 +13,7 @@ test('settings change with Undo, and bad values are refused', async () => {
   expect(typeof out).toBe('object')
   expect(settings.nightTime).toBe('22:15')
   if (typeof out === 'object') { await out.undo(); expect(settings.nightTime).toBe('21:30') }
-  expect(await changeSetting('nightTime', '25:00')).toMatch(/time jaise/)
+  expect(await changeSetting('nightTime', '25:00')).toMatch(/a time like/)
   expect(await changeSetting('monthlyBudget', 'lots')).toMatch(/rupees/)
 })
 
@@ -28,7 +28,7 @@ test('opening a screen is an event the shell handles', async () => {
   const seen: string[] = []
   const target = new EventTarget()
   vi.stubGlobal('window', { dispatchEvent: (e: CustomEvent<string>) => { seen.push(e.detail); return target.dispatchEvent(e) } })
-  expect(await runAppAction('open_money')).toBe('Money khola')
+  expect(await runAppAction('open_money')).toBe('Opened Money')
   expect(seen).toEqual(['money'])
   expect(OPEN_EVENT).toBe('ember:open')
   vi.unstubAllGlobals()

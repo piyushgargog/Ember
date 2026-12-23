@@ -58,8 +58,8 @@ export function alertsFor(records: AnyRecord[], from: number, to: number): Alert
     } else if (isUdhaar(r)) {
       const left = remaining(r)
       if (left <= 0) continue
-      const due = udhaarDueAt(r), who = r.person?.trim() || 'Someone'
-      out.push({ key: `udhaar:${r.id}:${due}`, recId: r.id, title: r.kind === 'lent' ? `${who} se ₹${left} wapas lene hain` : `${who} ko ₹${left} wapas dene hain`, body: 'Udhaar', at: Math.max(due, snoozed) })
+      const due = udhaarDueAt(r), who = r.person?.trim() || (r.kind === 'lent' ? 'Someone' : 'someone')
+      out.push({ key: `udhaar:${r.id}:${due}`, recId: r.id, title: r.kind === 'lent' ? `${who} owes you ₹${left}` : `You owe ${who} ₹${left}`, body: 'Lent and borrowed', at: Math.max(due, snoozed) })
     } else if (r.type === 'med') {
       const m = r as Med
       if (!m.active) continue
@@ -182,13 +182,13 @@ export async function rescheduleNative(incoming?: ReadonlySet<string>) {
       const [h, m] = (when === 'morning' ? st.morningTime : st.nightTime).split(':').map(Number)
       const at = new Date(now + d * DAY); at.setHours(h, m, 0, 0)
       if (at.getTime() <= now) continue
-      notifications.push({ id: 1_999_999_900 + d * 2 + (when === 'morning' ? 0 : 1), title: when === 'morning' ? '☀️ Aaj ka plan' : '🌙 Aaj ka hisaab', body: REMINDER_BODY, schedule: { at, allowWhileIdle: true }, channelId: 'reminders' })
+      notifications.push({ id: 1_999_999_900 + d * 2 + (when === 'morning' ? 0 : 1), title: when === 'morning' ? '☀️ Your plan for today' : '🌙 Your day in review', body: REMINDER_BODY, schedule: { at, allowWhileIdle: true }, channelId: 'reminders' })
     }
     // Weekly review: next Sunday, half an hour after the night review.
     const [nh, nm] = st.nightTime.split(':').map(Number)
     const sunday = new Date(now); sunday.setDate(sunday.getDate() + ((7 - sunday.getDay()) % 7)); sunday.setHours(nh, nm + 30, 0, 0)
     if (sunday.getTime() <= now) sunday.setDate(sunday.getDate() + 7)
-    notifications.push({ id: 1_999_999_950, title: '🗓️ Hafte ka hisaab', body: REMINDER_BODY, schedule: { at: sunday, allowWhileIdle: true }, channelId: 'reminders' })
+    notifications.push({ id: 1_999_999_950, title: '🗓️ Your week in review', body: REMINDER_BODY, schedule: { at: sunday, allowWhileIdle: true }, channelId: 'reminders' })
     if (notifications.length) await LocalNotifications.schedule({ notifications })
     const next = plan.map((p) => p.at).filter((at) => at > now).sort((x, y) => x - y)[0] ?? 0
     await EmberWidget.setNext({ at: next }).catch(() => null)
@@ -211,7 +211,7 @@ export async function setupNative() {
   await LocalNotifications.registerActionTypes({
     types: [{ id: 'ALERT', actions: [
       { id: 'done', title: 'Done ✓' }, { id: 'snooze15', title: '15 min' }, { id: 'snooze60', title: '1 hour' },
-      { id: 'reply', title: 'Reply', input: true, inputPlaceholder: 'e.g. kal 10 baje' },
+      { id: 'reply', title: 'Reply', input: true, inputPlaceholder: 'e.g. tomorrow at 10 am' },
     ] }, { id: 'EVERY', actions: [{ id: 'done', title: 'Done ✓' }, { id: 'stop', title: 'Stop these' }] }],
   })
   await LocalNotifications.addListener('localNotificationActionPerformed', async (ev) => {

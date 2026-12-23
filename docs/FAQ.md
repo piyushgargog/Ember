@@ -9,7 +9,7 @@ No. Gemma runs on your phone (or in your browser with WebGPU). Download the mode
 Gemma 4 E2B (about 2.6 GB) is the default and runs well on most recent phones. E4B is smarter but slower and bigger.
 
 **Gemma said it did something, but nothing changed.**
-Ember shows what actually happened, not what the model said: if nothing changed, the reply says "Kuch nahi badla" and why. Say the record's name and the change once more, for example `rent ka amount 16000 kar do`.
+Ember shows what actually happened, not what the model said: if nothing changed, the reply says "Nothing was changed" and why. Say the record's name and the change once more, for example `rent ka amount 16000 kar do`.
 
 **Gemma changed the wrong thing.**
 Tap **Undo** on its message. Every change it makes comes back with one tap, as long as you haven't edited the record since.
@@ -21,7 +21,7 @@ Only when you say "delete" (or "hata do", "remove") yourself, and only after you
 No. The vault, Secure Space and items marked secret are never given to the model.
 
 **Can I talk to it in Hindi?**
-Yes: Hinglish, English and Hindi in Devanagari all work, typed or spoken.
+Yes: Hinglish, English and Hindi in Devanagari all work, typed or spoken. The app itself, its notifications and its answers are in English.
 
 **It is slow.**
 The first answer after opening Ember loads the model (a few seconds). After that, E2B usually answers in a few seconds on the phone GPU. Simple adds like `kal 5 baje dentist` use the built-in parser and are instant.

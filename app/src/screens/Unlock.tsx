@@ -222,7 +222,7 @@ function LockedNote() {
     <Show when={open()} fallback={<Btn class="mt-6 w-full" variant="soft" onClick={() => setOpen(true)}><PenLine size={16} class="mr-2 inline" />Note it now, add after unlock</Btn>}>
       <Card class="mt-6 p-4">
         <textarea ref={focusSoon} rows={3} maxLength={MAX_DROP_CHARS} value={text()} onInput={(e) => setText(e.currentTarget.value)}
-          placeholder="Doodh lana hai kal subah…" class="w-full resize-none rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2 text-base outline-none focus:border-orange-400" />
+          placeholder="Buy milk tomorrow morning…" class="w-full resize-none rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2 text-base outline-none focus:border-orange-400" />
         <Show when={peers().length}>
           <Label>Send to</Label>
           <select value={to()} onChange={(e) => setTo(e.currentTarget.value)} class="w-full rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2">

@@ -202,17 +202,23 @@ function parseInner(input: string, now: Date): Proposal {
     const t = clean(s.replace(/\b(rakha|rakhi|rakhe|kept|placed|hai|maine)\b/g, ' '))
     return { type: 'item', fields: { title: cap(t), place: '' }, summary: 'Where is it' }
   }
+  // "passport is in the top drawer": only for places people keep things in, so "meeting is in delhi" stays a task.
+  const isIn = due === undefined && s.match(/^(?!\s*(?:where|what|which|who|how|is|are)\b)\s*(?:(?:my|the|i|kept|put) )*(.+?) (?:is |are )?(?:kept |lying )?(in|inside|on|under|behind|near) ((?:the |my )?(?:\w+ ){0,4}(?:drawer|almirah|almari|cupboard|wardrobe|closet|cabinet|shelf|locker|safe|bag|backpack|purse|wallet|box|table|desk|fridge|rack|pocket|suitcase|trunk|bed)s?)\s*$/)
+  if (isIn && has(/\b(?:is|are|kept|put)\b/)) {
+    const what = clean(isIn[1]), place = clean(/^in/.test(isIn[2]) ? isIn[3] : `${isIn[2]} ${isIn[3]}`)
+    return { type: 'item', fields: { title: cap(what), place }, summary: `"${what}": ${place}` }
+  }
   // "ramesh ko 300 dene hain" = the user owes Ramesh; "rahul se 500 lene hain" = Rahul owes the user.
   const owes = s.match(/\b(\w+) ko\b.*\b(?:dene|dena)(?: hain| hai| he| h)?\b/), owed = s.match(/\b(\w+) se\b.*\b(?:lene|lena)(?: hain| hai| he| h)?\b/)
-  const lent = owed ?? (owes ? null : s.match(/\b(\w+) ko\b.*\b(udhaar|udhar|diye|diya|di|lent|de diye)\b/) || s.match(/\b(?:lent|gave|given)\b.* to (\w+)/))
-  const borrowed = owes ?? (owed ? null : s.match(/\b(\w+) se\b.*\b(udhaar|udhar|liye|liya|li|borrowed|le liye)\b/) || s.match(/\bborrowed\b.* from (\w+)/))
+  const lent = owed ?? (owes ? null : s.match(/\b(\w+) ko\b.*\b(udhaar|udhar|diye|diya|di|lent|de diye)\b/) || s.match(/\b(?:lent|gave|given)\b.* to (\w+)/) || s.match(/\b(\w+) owes me\b/) || s.match(/\b(?:lent|loaned) (?!(?:to|a|the|my|some|money|cash|rs|rupees?)\b)([a-z]\w*)/))
+  const borrowed = owes ?? (owed ? null : s.match(/\b(\w+) se\b.*\b(udhaar|udhar|liye|liya|li|borrowed|le liye)\b/) || s.match(/\bborrowed\b.* from (\w+)/) || s.match(/\bi owe (\w+)/))
   if ((lent || borrowed) && amount) {
     const kind = lent ? 'lent' : 'borrowed'
     const person = cap((lent ?? borrowed)![1])
     return {
       type: 'expense',
       fields: { title: kind === 'lent' ? `Lent to ${person}` : `Borrowed from ${person}`, amount, kind, person, at: Date.now(), category: 'Udhaar', settled: false, dueBy: due, source: 'manual' },
-      summary: `${kind === 'lent' ? 'Diye' : 'Liye'} ₹${amount} ${kind === 'lent' ? 'to' : 'from'} ${person}. Reminder ${fmtWhen(due ?? combine(addDays(now, 7), '10:00', now, false))}`,
+      summary: `${kind === 'lent' ? 'Lent' : 'Borrowed'} ₹${amount} ${kind === 'lent' ? 'to' : 'from'} ${person}. Reminder ${fmtWhen(due ?? combine(addDays(now, 7), '10:00', now, false))}`,
     }
   }
   if (has(/\b(birthday|bday|janamdin|janmdin|anniversary|expiry|expire|expires|validity)\b/)) {
@@ -233,7 +239,7 @@ function parseInner(input: string, now: Date): Proposal {
   if (amount && (!day && !rel && !times.length || expenseWords && !rel) && repeat === 'none') {
     const income = has(/\b(salary|mila|mile|mili|received|income|aaya|aaye|aayi|aai|credited|bonus|refund|returned|wapas|lautaye|lautaya)\b/)
     const title = cap(clean(s.replace(/\b(ka|ki|ke|kharcha|kharch|spent|paid|diya|diye|mila|mile|mili|received|got|income|aaya|aaye|aayi|aai|credited|on|for|hue|hua|hui|gaye|gaya|gayi|lage|laga|lagi|kiye|kiya|bhar|i|dalwaya|dalwaye|dalaya|bharwaya|kharida|kharidi|liya|liye|li|ne|wapas|returned|lautaye|lautaya)\b/g, ' '))) || 'Expense'
-    return { type: 'expense', fields: { title, amount, kind: income ? 'income' : 'spent', at: due ?? now.getTime(), category: guessCategory(title), source: 'manual' }, summary: `${income ? 'Income' : 'Kharcha'} ₹${amount} — ${title}` }
+    return { type: 'expense', fields: { title, amount, kind: income ? 'income' : 'spent', at: due ?? now.getTime(), category: guessCategory(title), source: 'manual' }, summary: `${income ? 'Income' : 'Spent'} ₹${amount} — ${title}` }
   }
   const title = cap(clean(s.replace(REMINDER_REQUEST, ' ')).replace(/(?:\s+(?:by|before|till|until|tak|se pehle))+$/, '')) || cap(input.trim())
   return {

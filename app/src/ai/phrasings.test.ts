@@ -62,7 +62,7 @@ test.each(['hi', 'Hi', 'Hi lol', 'hii', 'hello', 'hey there', 'Hey Ember!', 'goo
   const r = await ask(line, [])
   expect(r.proposals).toEqual([])
   expect(r.taskPlan ?? r.agentPlan ?? r.repayPlan).toBeUndefined()
-  expect(r.text).toMatch(/kya yaad rakhna hai/)
+  expect(r.text).toMatch(/What should I remember/)
 })
 
 // Lines that start like chat but are real things to keep still become cards.

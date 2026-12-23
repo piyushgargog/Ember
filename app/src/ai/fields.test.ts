@@ -27,14 +27,14 @@ test('a new due time clears an old snooze', () => {
 })
 
 test('wrong fields and values are refused with a reason', () => {
-  expect(setField(r('task'), 'done', 'true', now)).toMatch(/nahi badal sakte/)
-  expect(setField(r('expense'), 'smsHash', 'x', now)).toMatch(/nahi badal sakte/)
+  expect(setField(r('task'), 'done', 'true', now)).toMatch(/has no .* to change/)
+  expect(setField(r('expense'), 'smsHash', 'x', now)).toMatch(/has no .* to change/)
   expect(setField(r('expense'), 'amount', '-5', now)).toMatch(/amount/)
   expect(setField(r('task'), 'repeat', 'hourly', now)).toMatch(/none, daily/)
   expect(typeof setField(r('task'), 'due', 'kal subah', now)).toBe('object')
-  expect(setField(r('task'), 'due', 'aaj subah 6 baje', now)).toMatch(/nikal/)
+  expect(setField(r('task'), 'due', 'aaj subah 6 baje', now)).toMatch(/passed/)
   expect(setField(r('med'), 'times', '25:00', now)).toMatch(/times/)
-  expect(setField(r('note'), 'title', '', now)).toMatch(/khaali/)
+  expect(setField(r('note'), 'title', '', now)).toMatch(/empty/)
 })
 
 test('amounts the way people say them', async () => {

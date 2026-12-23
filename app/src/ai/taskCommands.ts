@@ -24,20 +24,20 @@ export function planTaskChange(input: string, records: AnyRecord[], now: Date): 
   } else if (shifted) {
     name = shifted[1]
     const due = parseQuick(`${shifted[2]} reminder`, now).fields.due
-    if (typeof due !== 'number' || due <= now.getTime()) return 'Naya time clear nahi hai. Jaise “Electricity bill ko kal 6 baje shift karo”.'
+    if (typeof due !== 'number' || due <= now.getTime()) return 'The new time is not clear. Try “move Electricity bill to tomorrow at 6 pm”.'
     change = { kind: 'reschedule', due }
   } else if (/^(?:move|reschedule|shift)\b/i.test(command) || moveSuffix.test(command)) {
-    return 'Task ka naam aur naya time batao. Jaise “Move gym to tomorrow at 7 am”.'
+    return 'Say which task and the new time, like “move gym to tomorrow at 7 am”.'
   } else return
 
   // "gym wala task", "dentist waali": the name is the part before these words.
   const query = normalize(name).replace(/(?:\s+(?:wala|waala|wali|waali|wale|waale|vala|wali))?(?:\s+(?:task|kaam|reminder))?$/, '').trim()
-  if (!query) return 'Kaunsa task? Uska naam batao.'
+  if (!query) return 'Which task? Say its name.'
   const tasks = records.filter((row): row is Task => row.type === 'task' && !row.secret && !row.deletedAt && !row.done)
   const exact = tasks.filter((task) => normalize(task.title) === query)
   const choices = exact.length ? exact : tasks.filter((task) => (` ${normalize(task.title)} `).includes(` ${query} `))
-  if (!choices.length) return 'Is naam ka koi open task nahi mila.'
-  if (choices.length > 5) return 'Is naam ke kaafi tasks hain. Thoda aur specific naam batao.'
+  if (!choices.length) return 'No open task has that name.'
+  if (choices.length > 5) return 'Many tasks have that name. Say more of it.'
   return { change, choices }
 }
 
@@ -45,9 +45,9 @@ export async function applyTaskChange(snapshot: Task, change: TaskChange) {
   const vault = useVault.getState()
   const current = vault.records[snapshot.id]
   if (vault.status !== 'unlocked' || current?.type !== 'task' || current.secret || current.done || current.deletedAt || current.updatedAt !== snapshot.updatedAt) {
-    throw new Error('Task change ho gaya. Current version ke liye dobara pucho.')
+    throw new Error('This task has changed since. Ask again.')
   }
   if (change.kind === 'complete') return completeTask(current, current.updatedAt)
-  if (change.due <= Date.now()) throw new Error('Woh time nikal gaya. Naya time batao.')
+  if (change.due <= Date.now()) throw new Error('That time has passed. Say a new one.')
   await vault.save({ ...current, due: change.due, remind: true, snoozedUntil: undefined, anchorDay: undefined }, { expectedUpdatedAt: current.updatedAt })
 }

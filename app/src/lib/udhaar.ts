@@ -62,6 +62,7 @@ export function planRepayment(input: string, records: AnyRecord[]): RepayPlan | 
   let person: string | undefined, kind: 'lent' | 'borrowed' | undefined
   let m: RegExpMatchArray | null
   if ((m = s.match(/\b([a-z]+) ne\b/)) && !NOT_A_NAME.test(m[1])) { person = m[1]; kind = 'lent' }
+  else if ((m = s.match(/\b([a-z]+) (?:(?:paid|gave)(?: me)? back|returned)\b/)) && !NOT_A_NAME.test(m[1])) { person = m[1]; kind = 'lent' }
   else if ((m = s.match(/\bback from ([a-z]+)\b/))) { person = m[1]; kind = 'lent' }
   else if ((m = s.match(/\b([a-z]+) ko\b/)) && !NOT_A_NAME.test(m[1])) { person = m[1]; kind = 'borrowed' }
   else if ((m = s.match(/\bpaid (?:back )?([a-z]+)\b/))) { person = m[1]; kind = 'borrowed' }

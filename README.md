@@ -1,6 +1,6 @@
 # Ember
 
-Ember is a private life organizer for Android and the web. Tell it things in Hinglish or English, typed or spoken: tasks, reminders, bills, spending, money you lent, notes, birthdays, document expiry dates, medicines and where you kept something. Everything is encrypted on your device before it is stored or synced, and the AI runs offline on your phone.
+Ember is a private life organizer for Android and the web. The app is in English; tell it things in English, Hindi or Hinglish, typed or spoken: tasks, reminders, bills, spending, money you lent, notes, birthdays, document expiry dates, medicines and where you kept something. Everything is encrypted on your device before it is stored or synced, and the AI runs offline on your phone.
 
 **Get the Android app:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Your own server (5 min, free):** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Gemma agent:** [docs/GEMMA-AGENT.md](docs/GEMMA-AGENT.md) · **Security:** [SECURITY.md](SECURITY.md) · **FAQ:** [docs/FAQ.md](docs/FAQ.md)
 

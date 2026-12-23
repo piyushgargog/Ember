@@ -14,6 +14,7 @@ import { passwordIssues, type PasswordIssue } from '../lib/passwordHealth'
 import { everyLabel, withWindow } from '../lib/every'
 import { expiresIn } from '../lib/expiry'
 import { applyRepayment, balances, remaining, type Balance } from '../lib/udhaar'
+import { categoryName } from '../lib/blank'
 
 const DAY = 864e5
 const startOfDay = (ms = Date.now()) => new Date(ms).setHours(0, 0, 0, 0)
@@ -62,7 +63,7 @@ export function Tasks() {
     <Switch>
       <Match when={tab() === 'open'}>
         <Show when={recurring().length > 0}><Section title="Again and again">{rows(recurring())}</Section></Show>
-        <Show when={scheduled().length} fallback={<Show when={!recurring().length}><Empty>Nothing scheduled. Add a task with a time, like “kal 10 baje bank jaana”.</Empty></Show>}>
+        <Show when={scheduled().length} fallback={<Show when={!recurring().length}><Empty>Nothing scheduled. Add a task with a time, like “bank tomorrow at 10 am”.</Empty></Show>}>
           <For each={groups()}>{([title, list]) => <Section title={title}>{rows(list)}</Section>}</For>
         </Show>
       </Match>
@@ -128,7 +129,7 @@ export function Money() {
         </div>
         <BudgetBar spent={spent()} budget={budget()} />
         <Show when={cats().length > 0}><Section title="By category"><Card class="space-y-3.5"><For each={cats()}>{([c, v]) => <div>
-          <div class="flex justify-between text-sm"><span>{c}</span><span class="tabular-nums text-neutral-400">{money(v)}</span></div>
+          <div class="flex justify-between text-sm"><span>{categoryName(c)}</span><span class="tabular-nums text-neutral-400">{money(v)}</span></div>
           <div class="mt-1.5 h-1.5 rounded-full bg-neutral-800"><div class="h-1.5 rounded-full bg-neutral-400" style={{ width: `${(v / spent()) * 100}%` }} /></div></div>}</For></Card></Section></Show>
         <Section title="Entries"><Show when={month().length} fallback={<Empty>No entries this month. Type “250 chai” in Add or ask, or turn on bank SMS in Settings.</Empty>}><For each={month()}>{(x) => <ExpRow x={x} onOpen={() => e.open(x)} />}</For></Show></Section>
       </Match>
@@ -138,7 +139,7 @@ export function Money() {
           <div><p class="text-sm text-neutral-400">You owe</p><p class="font-display text-[1.75rem] font-bold tabular-nums text-neutral-50">{money(borrowedOpen())}</p></div>
         </div></Show>
         <Show when={people().length > 0}><Section title="Who owes whom"><For each={people()}>{(b) => <BalanceRow b={b} />}</For></Section></Show>
-        <Section title="All entries"><Show when={udhaar().length} fallback={<Empty>Nothing lent or borrowed. Try “Rahul ko 500 diye”.</Empty>}><For each={[...udhaar()].sort((a, b) => Number(a.settled) - Number(b.settled))}>{(x) => <ExpRow x={x} onOpen={() => e.open(x)} />}</For></Show></Section>
+        <Section title="All entries"><Show when={udhaar().length} fallback={<Empty>Nothing lent or borrowed. Try “lent Rahul 500”.</Empty>}><For each={[...udhaar()].sort((a, b) => Number(a.settled) - Number(b.settled))}>{(x) => <ExpRow x={x} onOpen={() => e.open(x)} />}</For></Show></Section>
       </Match>
       <Match when={tab() === 'bills'}>
         <Section title="Bills & renewals"><Show when={bills().length} fallback={<Empty>No bills yet. Add rent, recharge or insurance and Ember reminds you before the due date.</Empty>}><For each={bills()}>{(b) => <BillRow b={b} onOpen={() => e.open(b)} />}</For></Show></Section>
@@ -153,7 +154,7 @@ function ExpRow(props: { x: Expense; onOpen: () => void }) {
   const meta = () => {
     const r = x()
     const part = (r.kind === 'lent' || r.kind === 'borrowed') && !r.settled && r.repaid?.length ? `${money(remaining(r))} left` : ''
-    return [r.category, shortDate(r.at), r.source === 'sms' ? 'from SMS' : '', part, r.settled ? 'settled' : ''].filter(Boolean).join(', ')
+    return [categoryName(r.category), shortDate(r.at), r.source === 'sms' ? 'from SMS' : '', part, r.settled ? 'settled' : ''].filter(Boolean).join(', ')
   }
   return <Card onClick={() => props.onOpen()} class={cx('flex items-center justify-between gap-3', x().settled && 'opacity-50')}>
     <div class="min-w-0"><div class="truncate">{x().title}</div><div class="text-sm text-neutral-400">{meta()}</div></div>
@@ -172,7 +173,7 @@ function BalanceRow(props: { b: Balance }) {
       const t = total()
       for (const x of applyRepayment(entries, amount)) await useVault.getState().save(x)
       setOpen(false)
-      toast(amount >= t ? `${b.person}: hisaab poora` : `${b.person}: ${money(t - amount)} baaki`)
+      toast(amount >= t ? `${b.person}: all settled` : `${b.person}: ${money(t - amount)} left`)
     } catch (e) { toastErr(e) }
   }
   return <Card>
@@ -317,7 +318,7 @@ export function Dates() {
 export function Items() {
   const records = useVault((s) => s.records)
   const items = createMemo(() => live(records(), 'item').sort((a, b) => a.title.localeCompare(b.title)))
-  return <SimpleList<Item> title="Where is it?" type="item" sub="Where you kept things" items={items()} searchText={(i) => `${i.title} ${i.place} ${i.notes ?? ''}`} empty="Tell Ember where you kept something, like “passport almari ke upar wale drawer mein”."
+  return <SimpleList<Item> title="Where is it?" type="item" sub="Where you kept things" items={items()} searchText={(i) => `${i.title} ${i.place} ${i.notes ?? ''}`} empty="Tell Ember where you kept something, like “passport is in the top drawer”."
     row={(i) => <><div class="font-medium">{i.title}</div><div class="flex items-center gap-1.5 text-sm text-neutral-400"><MapPin size={13} class="shrink-0" />{i.place || 'No place saved'}</div></>} />
 }
 export function Meds() {

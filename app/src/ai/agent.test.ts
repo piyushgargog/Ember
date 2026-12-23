@@ -50,7 +50,7 @@ test('cannot act on records it was never shown, or delete without the word', asy
   replies({ look: { query: 'rent' } }, { reply: 'Done', change: [{ do: 'trash', ref: 'r1' }] })
   const r = await ask('rent wala bill theek karo', records)
   expect(r.agentPlan).toBeUndefined()
-  expect(r.text).toMatch(/delete tabhi jab tum khud bolo/)
+  expect(r.text).toMatch(/deletes only when you ask/)
 })
 
 test('a question gets an answer, never a change', async () => {
@@ -64,7 +64,7 @@ test('stops looking after three tries and shows what it found', async () => {
   replies({ look: { kind: 'bill' } }, { look: { kind: 'bill' } }, { look: { kind: 'bill' } }, { look: { kind: 'bill' } })
   const r = await ask('bills ka kuch karo', records)
   expect(vi.mocked(llm)).toHaveBeenCalledTimes(4)
-  expect(r.text).toMatch(/Ye mila/)
+  expect(r.text).toMatch(/Found:/)
 })
 
 test('strict reading of model turns', () => {
@@ -86,8 +86,8 @@ test('a field that does not exist or a wrong value is skipped, not guessed', asy
   replies({ look: { kind: 'bill', query: 'rent' } }, { reply: 'ok', change: [{ do: 'set', ref: 'r1', field: 'password', value: 'x' }, { do: 'set', ref: 'r1', field: 'amount', value: 'bahut' }] })
   const r = await ask('rent ka password aur amount badal do', records)
   expect(r.agentPlan).toBeUndefined()
-  expect(r.text).toMatch(/password.*nahi badal sakte/)
-  expect(r.text).toMatch(/amount samajh nahi aaya/)
+  expect(r.text).toMatch(/no "password" to change/)
+  expect(r.text).toMatch(/the amount is not clear/)
 })
 
 test('an answer out of format is sent back once, and the second try is used', async () => {
@@ -137,11 +137,39 @@ test('adding to a note goes to Gemma, not into a new card', async () => {
   expect(r.agentPlan?.changes).toMatchObject([{ record: { id: 'pass' }, step: { do: 'append' } }])
 })
 
+test('only the new thing is written into the note, not the words of the request', async () => {
+  const withNote = [...records, rec('note', { id: 'list', title: 'Groceries', body: 'Milk' })]
+  for (const [said, added, value] of [
+    ['add eggs to my groceries note', 'eggs to my groceries note', 'eggs'],
+    ['groceries note mein ande likh do', 'groceries note mein ande likh do', 'ande'],
+  ]) {
+    vi.mocked(llm).mockReset()
+    replies({ reply: 'ok', add: [added] })
+    const r = await ask(said, withNote)
+    expect(r.agentPlan?.changes.map((c) => [c.record.id, c.step.do, c.step.value]), said).toEqual([['list', 'append', value]])
+  }
+})
+
+test('the day the user said wins over the one Gemma wrote', async () => {
+  replies({ reply: 'ok', change: [{ do: 'move', ref: 'r1', when: 'kal subah 7 baje' }] })
+  const r = await ask('gym parso subah 7 baje kar do', records)
+  const day = new Date(now); day.setDate(day.getDate() + 2); day.setHours(7, 0, 0, 0)
+  expect(r.agentPlan?.changes.map((c) => [c.record.id, c.due])).toEqual([['gym', day.getTime()]])
+})
+
+test('correcting an amount adds nothing new', async () => {
+  const withLoan = [...records, rec('expense', { id: 'u1', title: 'Rahul', person: 'Rahul', amount: 500, kind: 'lent', category: 'Udhaar', at: now })]
+  replies({ reply: 'ok', add: ['nahi 700 500'], change: [{ do: 'set', ref: 'r1', field: 'amount', value: '700' }] })
+  const r = await ask('rahul ko 500 nahi 700 diye the', withLoan, [], true)
+  expect(r.proposals).toEqual([])
+  expect(r.agentPlan?.changes.map((c) => c.record.id)).toEqual(['u1'])
+})
+
 test('who owes whom is answered from the records, never by the model', async () => {
   const withUdhaar = [...records, rec('expense', { id: 'u1', title: 'Rahul', person: 'Rahul', amount: 500, kind: 'lent', category: 'Udhaar', at: now }),
     rec('expense', { id: 'u2', title: 'Ramesh', person: 'Ramesh', amount: 300, kind: 'borrowed', category: 'Udhaar', at: now })]
   const r = await ask('mera kitna udhaar baaki hai?', withUdhaar)
-  expect(r.text).toBe('• Rahul se lene hain ₹500\n• Ramesh ko dene hain ₹300')
+  expect(r.text).toBe('• Rahul owes you ₹500\n• You owe Ramesh ₹300')
   expect(vi.mocked(llm)).not.toHaveBeenCalled()
 })
 
@@ -149,7 +177,7 @@ test('a setting by name is never turned into a task', async () => {
   replies({ reply: 'Night review 10 baje set kar diya.', add: ['कल रात 10 बजे Night review'] })
   const r = await ask('night review thoda late kar do', records)
   expect(r.proposals).toEqual([])
-  expect(r.text).toMatch(/setting samajh nahi aayi/)
+  expect(r.text).toMatch(/did not understand that setting/)
   vi.mocked(llm).mockReset()
   // Said plainly, the setting is read from the words at once, without the model.
   expect(await ask('night review 10 baje kar do', records)).toMatchObject({ settings: [{ key: 'nightTime', value: '22:00' }], usedModel: false })
@@ -161,7 +189,7 @@ test('a setting by name is never turned into a task', async () => {
   // A wrong one is said, never applied.
   const bad = await ask('night review 25 baje kar do', records)
   expect(bad.settings).toBeUndefined()
-  expect(bad.text).toMatch(/nightTime: time jaise 08:00/)
+  expect(bad.text).toMatch(/nightTime: a time like 08:00/)
   expect(vi.mocked(llm)).not.toHaveBeenCalled()
 })
 
@@ -182,13 +210,13 @@ test('nothing changed means no "done" reply', async () => {
   replies({ look: { kind: 'task', query: 'gym' } }, { reply: 'Kal ka gym cancel kar diya.', change: [{ do: 'trash', ref: 'r1' }] })
   const r = await ask('kal ka gym cancel kar do', records)
   expect(r.agentPlan).toBeUndefined()
-  expect(r.text).toMatch(/^Kuch nahi badla/)
+  expect(r.text).toMatch(/^Nothing was changed/)
 })
 
 test('a delete asks plainly, without claiming it is already done', async () => {
   replies({ look: { kind: 'bill', query: 'rent' } }, { reply: 'Rent delete kar diya.', change: [{ do: 'trash', ref: 'r1' }] })
   const r = await ask('rent wala bill delete kar do', records)
-  expect(r.text).toBe('Delete karna hai? Neeche confirm karo.')
+  expect(r.text).toBe('Delete this? Confirm below.')
 })
 
 test('screens open by name, not by searching records', async () => {
@@ -235,7 +263,7 @@ test('naming a kind ("mere notes") hands Gemma those records even when no name m
 test('a question where Gemma only searched gets an answer from the records', async () => {
   replies({ look: { kind: 'bill', when: 'week', query: 'zzz' } }, { look: { kind: 'bill', query: 'zzz' } }, { look: { kind: 'bill', query: 'zzz' } }, { look: { kind: 'bill', query: 'zzz' } })
   const r = await ask('is hafte kaunse bills due hain?', [])
-  expect(r.text).toBe('Is hafte koi bill due nahi.')
+  expect(r.text).toBe('No bills due this week.')
 })
 
 test('replies never show the short refs, only record names', async () => {
@@ -270,7 +298,7 @@ test('a task time asked as "remind", clock times and exact dates are understood'
 
 test('spending totals are counted, not guessed, and raw JSON is never shown', async () => {
   const r = await ask('aaj kitna kharcha hua?', records)
-  expect(r.text).toMatch(/^Aaj ₹\d+, is mahine ₹\d+ kharch hue/)
+  expect(r.text).toMatch(/^Spent today ₹\d+, this month ₹\d+/)
   expect(vi.mocked(llm)).not.toHaveBeenCalled()
   vi.mocked(llm).mockResolvedValue('```json {"reply":"x","open_money" } }```')
   const r2 = await ask('kuch batao yaar mujhe', records)
@@ -281,7 +309,7 @@ test('a setting Gemma did not set never becomes a task card', async () => {
   replies({ reply: 'Morning brief kar diya.', run: ['open_tasks'] })
   const r = await ask('morning brief jaldi kar do', records)
   expect(r.proposals).toEqual([])
-  expect(r.text).toMatch(/setting samajh nahi aayi/)
+  expect(r.text).toMatch(/did not understand that setting/)
 })
 
 test('jobs said plainly run at once; drive backup is not a phone backup', async () => {
@@ -295,7 +323,7 @@ test('jobs said plainly run at once; drive backup is not a phone backup', async 
 test('Hindi script is read in its Roman form', async () => {
   const r = await ask('बैकअप ले लो', records)
   expect(r.runs).toEqual(['backup'])
-  expect((await ask('मेरा कितना उधार बाकी है?', records)).text).toMatch(/se lene hain|ko dene hain|Koi udhaar/)
+  expect((await ask('मेरा कितना उधार बाकी है?', records)).text).toMatch(/owes you|You owe|Nobody owes/)
 })
 
 test('a step said as its own key, a job among settings, pin, and a dotted field are read', () => {
@@ -308,7 +336,7 @@ test('the same step on records the user did not name asks which one', async () =
   replies({ reply: 'Bill pay kar diya.', change: [{ do: 'settle', ref: 'r1' }, { do: 'settle', ref: 'r2' }] })
   const r = await ask('is hafte ke bill paid kar do', records)
   expect(r.agentPlan).toBeUndefined()
-  expect(r.text).toMatch(/kaunsa\?/)
+  expect(r.text).toMatch(/which one\?/)
 })
 
 test('a new item Gemma made for a named note goes into that note', async () => {
@@ -382,7 +410,7 @@ test('job names never reach the user; spending questions are counted; fenced bro
   replies({ reply: 'Details ke liye open_money use karo.' })
   expect((await ask('rent ke baare mein kuch batao yaar', records)).text).toMatch(/Money screen/)
   vi.mocked(llm).mockReset()
-  expect((await ask('tell me this month spending and where I spent them', records)).text).toMatch(/^Aaj ₹\d+, is mahine ₹\d+ kharch hue/)
+  expect((await ask('tell me this month spending and where I spent them', records)).text).toMatch(/^Spent today ₹\d+, this month ₹\d+/)
   expect(vi.mocked(llm)).not.toHaveBeenCalled()
   expect(parseAgentTurn('```json { "reply":"x","setting":[{"key":"monthlyBudget","value":"15000"},{"run":["open_money"]} } ```')).toMatchObject({ run: ['open_money'], setting: [{ key: 'monthlyBudget' }] })
 })

@@ -66,7 +66,7 @@ export default function Today() {
     <NotifyWarning />
     <div class="grid min-w-0 lg:grid-cols-[minmax(0,1.6fr)_minmax(17rem,1fr)] lg:gap-10">
       <div class="min-w-0">
-        <Show when={past().length || alerts().length || ahead().length} fallback={<p class="mb-9 max-w-prose leading-relaxed text-neutral-300">{all().length ? 'Add something with a time, like “dawai 9 baje”, and it shows up here.' : 'Your vault is empty. Tap the plus and type “kal 10 baje bank jaana”.'}</p>}>
+        <Show when={past().length || alerts().length || ahead().length} fallback={<p class="mb-9 max-w-prose leading-relaxed text-neutral-300">{all().length ? 'Add something with a time, like “medicine at 9 pm”, and it shows up here.' : 'Your vault is empty. Tap the plus and type “bank tomorrow at 10 am”.'}</p>}>
           <ol aria-label="Today" class="mb-9">
             <For each={past()}>{(t) => <TaskMoment task={t} now={now()} onOpen={() => setEdit(t)} />}</For>
             <For each={alerts()}>{(a) => <Moment glow when={clock(a.at)} title={a.title} note={a.body && a.body !== 'Task' ? `Ringing now. ${a.body}` : 'Ringing now'} onOpen={() => { const r = records()[a.recId]; if (r) setEdit(r) }}>

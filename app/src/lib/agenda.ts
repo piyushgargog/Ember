@@ -35,7 +35,7 @@ export function monthAgenda(records: AnyRecord[], year: number, month: number): 
       const d = new Date(r.date)
       put({ rec: r, kind: 'date', at: (r.yearly ? new Date(year, d.getMonth(), d.getDate()) : d).getTime(), label: r.title })
     } else if (r.type === 'vault' && r.expires && !r.secureSpace) put({ rec: r, kind: 'expiry', at: r.expires, label: `${r.title} expires` })
-    else if (isUdhaar(r) && remaining(r) > 0) put({ rec: r, kind: 'udhaar', at: udhaarDueAt(r), label: r.kind === 'lent' ? `${r.person ?? 'Someone'} se ${rupees(remaining(r))} lene hain` : `${r.person ?? 'Someone'} ko ${rupees(remaining(r))} dene hain` })
+    else if (isUdhaar(r) && remaining(r) > 0) put({ rec: r, kind: 'udhaar', at: udhaarDueAt(r), label: r.kind === 'lent' ? `${r.person ?? 'Someone'} owes you ${rupees(remaining(r))}` : `You owe ${r.person ?? 'someone'} ${rupees(remaining(r))}` })
   }
   for (const list of days.values()) list.sort((a, b) => a.at - b.at)
   return days
