@@ -80,7 +80,7 @@ export const FIELDS: Record<Kind, Record<string, Coerce>> = {
 }
 
 /** The field list Gemma is told about, e.g. "task: title, notes, due, …". */
-export const FIELD_HELP = (Object.keys(FIELDS) as Kind[]).map((k) => `${k}: ${Object.keys(FIELDS[k]).join(', ')}`).join('; ')
+export const FIELD_HELP = (Object.keys(FIELDS) as Kind[]).map((k) => `${k}: ${Object.keys(FIELDS[k]).map((f) => f === 'place' ? 'place (where it is kept now)' : f).join(', ')}`).join('; ')
 
 /** Turns Gemma's "set field to value" into a change, or a short reason why not. */
 /** Names a small model uses for a field ("time" of a task is its due). */

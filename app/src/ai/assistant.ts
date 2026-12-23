@@ -10,9 +10,11 @@ import { parseModelReply } from '../crypto/rust'
 import { directRecordAction, explicitRecordChange, planRecordAction, recordName, type RecordActionPlan } from './recordActions'
 import { spokenHinglish } from './voice'
 import { AGENT_SCHEMA, AGENT_SYSTEM, asProposals, lookUp, namedIn, parseAgentTurn, planChanges, Refs, RUNS, sounds, type AgentPlan, type Run, type SettingKey, type Step } from './agent'
-import { parseSetting } from './fields'
+import { FIELDS, parseSetting } from './fields'
 
-export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; runs?: Run[]; settings?: { key: SettingKey; value: string }[] }
+export interface AssistantReply { text: string; proposals: Proposal[]; usedModel: boolean; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; runs?: Run[]; settings?: { key: SettingKey; value: string }[]
+  /** Nothing was understood well enough to do. */
+  empty?: true }
 
 const QUESTION_START = /^\s*(kya|kab|kaha|kahan|kitna|kitne|kitni|kaun|kaunsa|konsa|kaise|kyu|kyun|batao|bata|dikhao|show|list|what|when|where|how|which|who|summary)\b/i
 // Greetings, thanks and chat fillers ("hi", "Hi lol", "ok thanks", "kaise ho") are not things to save.
@@ -117,7 +119,7 @@ export function factsText(f: ReturnType<typeof facts>) {
 
 
 const noAction = (usedModel: boolean): AssistantReply => ({
-  text: 'Koi change save nahi hua. Record ka naam aur change ek baar clearly batao.', proposals: [], usedModel,
+  text: 'Koi change save nahi hua. Record ka naam aur change ek baar clearly batao.', proposals: [], usedModel, empty: true,
 })
 
 function actionReply(recordPlan: RecordActionPlan, usedModel: boolean): AssistantReply {
@@ -134,6 +136,12 @@ const TODO_WORDS = /\b(?:karna|karni|karne|krna|krni|lana|lani|lane|lena|leni|de
 const COMPOUND = /,|\b(?:aur|and|phir|then|also)\b/i
 // Changing something that already exists.
 const CHANGE_WORDS = /\b(?:done|complete|completed|ho gaya|ho gya|kar liya|kr liya|paid kar\w*|mark|bhar diya|bhar diye|bhar di|hata\w*|delete|remove|badal\w*|badl\w*|change|move|shift|reschedule|postpone|cancel|settle|(?:theek|thik|sahi) kar\w*|fix|update|rename)\b/i
+
+/** For the reminder to Gemma: what can be set on the records the user named ("r3 Wifi bill: title, amount, due, …"). */
+function fieldsOf(given: AnyRecord[], refs: Refs, input: string): string {
+  const named = given.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault' && !r.secret && namedIn(r, input) && !!refs.refOf(r)).slice(0, 3)
+  return named.length ? ` Fields you can set: ${named.map((r) => `${refs.refOf(r)} (${recordName(r)}): ${Object.keys(FIELDS[r.type]).join(', ')}`).join('; ')}.` : ''
+}
 
 /** For each add without a time, the part of the user's sentence about it ("call papa at 8pm") gives the time. */
 function recoverTimes(proposals: Proposal[], input: string, now: Date) {
@@ -224,68 +232,72 @@ function checkSettings(list: { key: SettingKey; value: string }[]) {
   return { ok, bad }
 }
 
-export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = []): Promise<AssistantReply> {
+/** `gemmaFirst`: Gemma reads the request before the rules may answer it (used for its second look, see secondOpinion). */
+export async function ask(input: string, records: AnyRecord[], history: { role: string; text: string }[] = [], gemmaFirst = false): Promise<AssistantReply> {
   const now = new Date()
+  let quick: AssistantReply | undefined
+  /** Gemma first: what the rules would answer is kept for when Gemma is missing or unreadable. */
+  const byRule = (r: AssistantReply) => { if (!gemmaFirst) return true; quick ??= r; return false }
   // Hindi script: Ember's rules and Gemma both work on the Roman form ("रेंट का अमाउंट" → "rent ka amount").
   if (/\p{Script=Devanagari}/u.test(input)) input = (await spokenHinglish(input)) || input
   // Answer at once: nothing to save, and no need to wait for the model.
-  if (isSmallTalk(input)) return { text: SMALL_TALK_REPLY, proposals: [], usedModel: false }
+  if (isSmallTalk(input)) { const r: AssistantReply = { text: SMALL_TALK_REPLY, proposals: [], usedModel: false }; if (byRule(r)) return r }
   const isQ = isQuestion(input)
   const repay = isQ ? undefined : planRepayment(input, records)
   if (repay) {
     const left = repay.open - repay.amount
     const said = repay.kind === 'lent' ? `${repay.person} ne ₹${repay.amount} wapas kiye.` : `Tumne ${repay.person} ko ₹${repay.amount} wapas kiye.`
-    return { text: `${said} ${left > 0 ? `Baaki ₹${left}.` : 'Hisaab poora ho gaya.'}`, proposals: [], usedModel: false, repayPlan: repay }
+    { const r: AssistantReply = { text: `${said} ${left > 0 ? `Baaki ₹${left}.` : 'Hisaab poora ho gaya.'}`, proposals: [], usedModel: false, repayPlan: repay }; if (byRule(r)) return r }
   }
   if (!isQ && !explicitNote(input)) {
     const parts = input.split(/\s*(?:\n|;|\b(?:and then|aur phir)\b)\s*/i).map((part) => part.trim()).filter(Boolean)
     if (parts.length > 1 && parts.length <= 8 && parts.every((part) => !isQuestion(part) && !planTaskChange(part, records, now))) {
-      return { text: 'Items check karke save karo.', proposals: parts.map((part) => parseQuick(part, now)), usedModel: false }
+      { const r: AssistantReply = { text: 'Items check karke save karo.', proposals: parts.map((part) => parseQuick(part, now)), usedModel: false }; if (byRule(r)) return r }
     }
   }
   const plan = isQ ? undefined : planTaskChange(input, records, now)
   // The parser couldn't place it ("gym wala task"): Gemma looks for itself; the parser's hint is the offline answer.
   const parserHint = typeof plan === 'string' ? plan : undefined
-  if (plan && typeof plan !== 'string') return { text: plan.choices.length > 1 ? 'Ek se zyada tasks mile. Sahi task choose karo.' : 'Ho gaya.', proposals: [], usedModel: false, taskPlan: plan }
+  if (plan && typeof plan !== 'string') { const r: AssistantReply = { text: plan.choices.length > 1 ? 'Ek se zyada tasks mile. Sahi task choose karo.' : 'Ho gaya.', proposals: [], usedModel: false, taskPlan: plan }; if (byRule(r)) return r }
   const note = explicitNote(input)
-  if (note) return { text: 'Note ka preview ready hai.', proposals: [note], usedModel: false }
+  if (note) { const r: AssistantReply = { text: 'Note ka preview ready hai.', proposals: [note], usedModel: false }; if (byRule(r)) return r }
   // "open settings" is a screen; "notes dikhao" still lists notes here.
   const explicitAction = APP_WORDS.test(input) && !/\bdikha\w*/i.test(input) ? undefined : directRecordAction(input.trim())
   const direct = explicitAction && planRecordAction(explicitAction, records, input)
-  if (direct) return actionReply(direct, false)
+  if (direct) { const r: AssistantReply = actionReply(direct, false); if (byRule(r)) return r }
   // Preserve the user's amounts, dates and wording for structured non-task captures.
   const original = isQ ? undefined : parseQuick(input, now)
   // Several things in one sentence, or a change to something that exists: Gemma plans it (the parser card stays the fallback).
   const forGemma = isQ || COMPOUND.test(input) || CHANGE_WORDS.test(input) || APP_WORDS.test(input) || NOTE_APPEND.test(input) || editsExisting(input, records)
-  if (original && original.type !== 'task' && !forGemma) return { text: 'Details check karke save karo.', proposals: [original], usedModel: false }
+  if (original && original.type !== 'task' && !forGemma) { const r: AssistantReply = { text: 'Details check karke save karo.', proposals: [original], usedModel: false }; if (byRule(r)) return r }
   // "har 1 ghante …" has no single time, so it never matched the check below and went to the model,
   // which answers in words: the user got no card and no reminder.
   if (original?.fields.every && !forGemma) {
     const chosen = !!(original.fields.every as { from?: string }).from
-    return { text: chosen ? 'Check karke Save dabao.' : 'Kab se kab tak yaad dilaun? Chuno, phir Save dabao.', proposals: [original], usedModel: false }
+    { const r: AssistantReply = { text: chosen ? 'Check karke Save dabao.' : 'Kab se kab tak yaad dilaun? Chuno, phir Save dabao.', proposals: [original], usedModel: false }; if (byRule(r)) return r }
   }
   // A to-do with a time ("20 min baad oven check karna", "every monday at 10am team meeting") is a card, not a chat.
   if (original && typeof original.fields.due === 'number' && (REMINDER_REQUEST.test(input) && !CHANGE_WORDS.test(input) || (TODO_WORDS.test(input) || original.fields.repeat !== 'none') && !forGemma)) {
-    return { text: 'Reminder ka time check karke Save dabao.', proposals: [original], usedModel: false }
+    { const r: AssistantReply = { text: 'Reminder ka time check karke Save dabao.', proposals: [original], usedModel: false }; if (byRule(r)) return r }
   }
   const hits = search(records, input)
   const f = facts(records)
   // Who owes whom is exact data: answered from the records, never in the model's words.
-  if (isQ && UDHAAR_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) return { text: udhaarAnswer(f), proposals: [], usedModel: false }
+  if (isQ && UDHAAR_Q.test(input) && !/\b(?:aur|and)\b/i.test(input)) { const r: AssistantReply = { text: udhaarAnswer(f), proposals: [], usedModel: false }; if (byRule(r)) return r }
   // "chabi kahan hai?": where a named thing is kept is in its own record; read it out exactly.
   if (isQ && /\b(?:kahan|kahaan|kaha|kidhar|kidhr|where)\b/i.test(input)) {
     const kept = hits.filter((r): r is Item | Note => (r.type === 'item' || r.type === 'note') && namedIn(r, input)).slice(0, 3)
-    if (kept.length) return { text: kept.map((r) => r.type === 'item' ? `📍 ${r.title}: ${r.place}` : `📝 ${r.title}: ${r.body.slice(0, 300)}`).join('\n'), proposals: [], usedModel: false }
+    if (kept.length) { const r: AssistantReply = { text: kept.map((r) => r.type === 'item' ? `📍 ${r.title}: ${r.place}` : `📝 ${r.title}: ${r.body.slice(0, 300)}`).join('\n'), proposals: [], usedModel: false }; if (byRule(r)) return r }
   }
   // Spending totals are sums: counted here, never guessed by the model.
-  if (isQ && SPEND_Q.test(input) && !/\b(?:aur|and)\b.*\b(?:kar|karo|add|daal|set|bana|delete|hata|likh)\w*/i.test(input)) return { text: ruleAnswer(input, [], f), proposals: [], usedModel: false }
+  if (isQ && SPEND_Q.test(input) && !/\b(?:aur|and)\b.*\b(?:kar|karo|add|daal|set|bana|delete|hata|likh)\w*/i.test(input)) { const r: AssistantReply = { text: ruleAnswer(input, [], f), proposals: [], usedModel: false }; if (byRule(r)) return r }
   // Only a setting or an app job, said plainly: done here at once, no model needed.
   const saidSettings = isQ ? [] : ruleSettings(input)
   const saidRuns = isQ ? [] : ruleRuns(input, saidSettings)
   if ((saidSettings.length || saidRuns.length) && !/\b(?:aur|and|then|phir)\b|,/i.test(input) && !records.some((r) => r.type !== 'vault' && !r.secret && !r.deletedAt && r.type !== 'task' && namedIn(r, input) && !/\b(?:backup|calendar|money|settings?|notes|tasks?|sms)\b/i.test(recordName(r)))) {
     const { ok, bad } = checkSettings(saidSettings)
-    if (ok.length || saidRuns.length) return { text: 'Theek hai.' + (bad.length ? `\n(Nahi kiya: ${bad.join('; ')})` : ''), proposals: [], usedModel: false, ...(ok.length ? { settings: ok } : {}), ...(saidRuns.length ? { runs: saidRuns } : {}) }
-    return { text: `Ye setting nahi badli: ${bad.join('; ')}`, proposals: [], usedModel: false }
+    if (ok.length || saidRuns.length) { const r: AssistantReply = { text: 'Theek hai.' + (bad.length ? `\n(Nahi kiya: ${bad.join('; ')})` : ''), proposals: [], usedModel: false, ...(ok.length ? { settings: ok } : {}), ...(saidRuns.length ? { runs: saidRuns } : {}) }; if (byRule(r)) return r }
+    { const r: AssistantReply = { text: `Ye setting nahi badli: ${bad.join('; ')}`, proposals: [], usedModel: false }; if (byRule(r)) return r }
   }
   const changeRequested = !isQ && (explicitRecordChange(input) || NOTE_APPEND.test(input) || editsExisting(input, records)) && !REMINDER_REQUEST.test(input)
   const refs = new Refs()
@@ -293,8 +305,14 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   const kindRows = KIND_WORDS.filter(([re]) => re.test(input)).flatMap(([, kind]) => lookUp(records, { kind, when: kind === 'task' || kind === 'bill' ? 'open' : undefined }, now.getTime(), 12))
   const given = [...new Map([...hits, ...kindRows].map((r) => [r.id, r])).values()]
   const shown = refs.show(given.filter((r): r is Exclude<AnyRecord, { type: 'vault' }> => r.type !== 'vault' && !r.secret), changeRequested)
+  // On its second look Gemma also gets the names of what is open, so "kiraya 17000 ho gaya" can find Rent.
+  const others = gemmaFirst ? OPEN_KINDS.flatMap((kind) => lookUp(records, { kind, when: 'open' }, now.getTime(), 3)).filter((r) => !given.some((g) => g.id === r.id)) : []
+  const listed = [given.length ? shown : '', others.length ? refs.show(others, true) : ''].filter(Boolean).join('\n')
   const convo = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Ember'}: ${m.text}`).join('\n')
-  let prompt = `Today is ${now.toString().slice(0, 21)}.\nDATA:\n${factsText(f)}\n${given.length ? 'Records for this request:\n' + shown : ''}\n\n${convo ? 'Recent chat:\n' + convo + '\n\n' : ''}User: ${input}`
+  let prompt = `Today is ${now.toString().slice(0, 21)}.\nDATA:\n${factsText(f)}\n${listed ? 'Records for this request:\n' + listed : ''}\n\n${convo ? 'Recent chat:\n' + convo + '\n\n' : ''}User: ${input}`
+
+  // Jobs run only when the user named them: Gemma never starts a scan or backup on its own here.
+  const asked = (r: Run) => ({ sms_scan: /\b(?:sms|message|bank)\w*/i, backup: /\bbackup\b/i, drive_backup: /\bdrive\b/i, calendar_sync: /\bcalendar\b/i }[r as string] ?? new RegExp(`\\b${r.slice(5).replace(/s$/, '')}`, 'i')).test(input)
 
   try {
     let lastLook = '', retried = false, nudged = false
@@ -314,11 +332,12 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
         const { ok, bad } = checkSettings(saidSettings)
         return { text: 'Theek hai.' + (bad.length ? `\n(Nahi kiya: ${bad.join('; ')})` : ''), proposals: [], usedModel: true, ...(ok.length ? { settings: ok } : {}), ...(saidRuns.length ? { runs: saidRuns } : {}) }
       }
+      if (!turn && quick) return quick
       if (!turn) return legacyReply(out, input, isQ, changeRequested, original, records, now)
       // Asked to change something, Gemma said "done" but changed nothing: remind it once.
-      if (changeRequested && !nudged && !turn.look && !turn.change?.length && !turn.add?.length && !turn.setting?.length && !turn.run?.length) {
+      if (changeRequested && !nudged && !turn.look && !turn.change?.length && !turn.add?.length && !turn.setting?.length && !turn.run?.some(asked)) {
         nudged = true; round--
-        prompt += `\n${out.slice(0, 300)}\nYou changed nothing, but the user asked to change a record listed above. Put that step in "change" (for a field use {"do":"set","ref":"r1","field":"…","value":"…"}). Answer again with ONE JSON object.`
+        prompt += `\n${out.slice(0, 300)}\nYou changed nothing, but the user asked to change a record listed above. Put that step in "change" (for a field use {"do":"set","ref":"r1","field":"…","value":"…"}).${fieldsOf(given, refs, input)} Answer again with ONE JSON object.`
         continue
       }
       if (turn.look) {
@@ -362,6 +381,14 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
           proposals = []
         }
       }
+      // "…aur uske notes mein likho ki pan card le jaana", written by Gemma as a new item "Bank KYC: pan card le jaana": it is text for that record.
+      if (!isQ && steps.length && /\b(?:notes?|likh\w*|write)\b/i.test(input)) {
+        for (const a of turn.add ?? []) {
+          const m = a.match(/^([^:]{0,79}[^:\d]):\s*(\S[\s\S]*)$/)
+          const step = m && steps.find((x) => { const r = refs.get(x.ref); return r && namedIn(r, m[1]) })
+          if (m && step && !steps.some((x) => x.ref === step.ref && (x.do === 'append' || /^(?:notes?|body|text)$/i.test(x.field ?? '')))) steps = [...steps, { do: 'append', ref: step.ref, value: m[2] }]
+        }
+      }
       const plan = isQ ? undefined : planChanges(steps, refs, input, now)
       // "chai wala 150 ka tha, theek kar do": a new card naming the very record being corrected is a duplicate of the change.
       if (changeRequested && plan?.changes.length && proposals.length) {
@@ -371,8 +398,6 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       }
       const agentPlan = plan?.changes.length ? plan : undefined
       let skipped = plan?.skipped.length ? `\n(Nahi kiya: ${plan.skipped.join('; ')})` : ''
-      // Jobs run only when the user named them: Gemma never starts a scan or backup on its own here.
-      const asked = (r: Run) => ({ sms_scan: /\b(?:sms|message|bank)\w*/i, backup: /\bbackup\b/i, drive_backup: /\bdrive\b/i, calendar_sync: /\bcalendar\b/i }[r as string] ?? new RegExp(`\\b${r.slice(5).replace(/s$/, '')}`, 'i')).test(input)
       const wanted = [...new Set([...(turn.run?.filter(asked) ?? []), ...saidRuns])]
       const runs = wanted.length ? wanted : undefined
       // Settings read from the user's own words win over Gemma's reading of them; every one is checked.
@@ -384,7 +409,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
       // A setting by name that Gemma didn't set is never turned into a task card.
       if (SETTING_NAMED.test(input) && !settings && !agentPlan && !isQ) return { text: 'Ye setting samajh nahi aayi. Aise bolo: "night review 22:00 kar do", ya Settings mein badal do.', proposals: [], usedModel: true, runs }
       // Gemma only chatted: fall back to the parser's card for anything that clearly is a capture.
-      if (!proposals.length && !agentPlan && !runs && !settings && !isQ && original && !changeRequested && !CHANGE_WORDS.test(input)
+      if (!gemmaFirst && !proposals.length && !agentPlan && !runs && !settings && !isQ && original && !changeRequested && !CHANGE_WORDS.test(input)
         && (TODO_WORDS.test(input) || original.type !== 'task' || original.fields.due !== undefined || original.fields.every)) {
         return { text: 'Check karke Save dabao.', proposals: [original], usedModel: true }
       }
@@ -399,6 +424,7 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
   } catch (e) { console.warn('LLM failed, using rules', e) }
 
   // ---- Offline rules fallback (web, or model not downloaded) ----
+  if (quick) return quick
   if (parserHint) return { text: parserHint, proposals: [], usedModel: false }
   if (changeRequested) return noAction(false)
   if (!isQ) {
@@ -406,6 +432,56 @@ export async function ask(input: string, records: AnyRecord[], history: { role: 
     return { text: `Samjha: ${p.summary}. Save karu?`, proposals: [p], usedModel: false }
   }
   return { text: ruleAnswer(input, hits, f), proposals: [], usedModel: false }
+}
+
+const OPEN_KINDS = ['bill', 'med', 'expense', 'item', 'date', 'task', 'note'] as const
+const ASKS = /\?|\b(?:kya|kab|kaha\w*|kidhar|kidhr|kitn[aei]|kaun\w*|kons[aei]|kaise|kyu\w*|what|when|where|how|which|who|why)\b/i
+const minute = (v: unknown) => typeof v === 'number' ? Math.round(v / 60e3) : undefined
+
+/** The same new thing: kind of record, amount and time agree. A detail Gemma left out is not a disagreement. */
+function sameCard(mine: Proposal, hers: Proposal) {
+  if (mine.type !== hers.type) return false
+  const a = mine.fields, b = hers.fields
+  return (b.kind === undefined || a.kind === b.kind) && (b.amount === undefined || a.amount === b.amount) && (b.due === undefined || minute(a.due) === minute(b.due))
+}
+
+/** Whether Gemma's changes do what the rules already did. */
+function sameChange(quick: AssistantReply, changes: AgentPlan['changes']) {
+  const on = (ids: string[], ok: (c: AgentPlan['changes'][number]) => boolean) => changes.every((c) => ids.includes(c.record.id) && ok(c))
+  const time = (c: AgentPlan['changes'][number]) => minute(c.due ?? (c.patch as { due?: number } | undefined)?.due)
+  if (quick.repayPlan) return on(quick.repayPlan.entries.map((e) => e.id), () => true) // the exact sum is the rules' job
+  if (quick.taskPlan) {
+    const { change, choices } = quick.taskPlan
+    return on(choices.map((t) => t.id), (c) => change.kind === 'complete' ? c.step.do === 'complete' : time(c) === minute(change.due))
+  }
+  if (quick.recordPlan) {
+    const does = { rename: ['rename', 'set'], append_note: ['append', 'set'], trash: ['trash'] }[quick.recordPlan.action.operation as string] ?? []
+    return on(quick.recordPlan.matches.map((r) => r.id), (c) => does.includes(c.step.do))
+  }
+  return false
+}
+
+/**
+ * The rules answered at once; Gemma now reads the same request on its own. Returns what it understood only when that is
+ * something else, for the user to choose. Sums, settings and app jobs said plainly are exact and get no second look.
+ * `records` are the ones from before the rules' change.
+ */
+export async function secondOpinion(input: string, records: AnyRecord[], history: { role: string; text: string }[], quick: AssistantReply): Promise<AssistantReply | undefined> {
+  if (quick.usedModel || !(quick.proposals.length || quick.taskPlan || quick.repayPlan || (quick.recordPlan && quick.recordPlan.action.operation !== 'find'))) return
+  let gemma = await ask(input, records, history, true)
+  if (!gemma.usedModel || gemma.empty) return
+  // Someone's udhaar, a birthday or a thing's place is that one only if its name was said: "papa ka birthday" is never Mom's.
+  // A bill, task or medicine may be meant by other words ("kiraya" is Rent).
+  const changes = (gemma.agentPlan?.changes ?? []).filter((c) => !['expense', 'date', 'item'].includes(c.record.type) || namedIn(c.record, input))
+  if (gemma.agentPlan && changes.length !== gemma.agentPlan.changes.length) gemma = { ...gemma, agentPlan: changes.length ? { ...gemma.agentPlan, changes } : undefined }
+  if (changes.length) return !gemma.proposals.length && sameChange(quick, changes) ? undefined : gemma
+  if (gemma.proposals.length) {
+    if (quick.proposals.length !== gemma.proposals.length) return quick.proposals.length ? gemma : undefined
+    return quick.proposals.every((p, i) => sameCard(p, gemma.proposals[i])) ? undefined : gemma
+  }
+  if (gemma.settings || gemma.runs) return gemma
+  // Only words: worth showing when the user asked something and got a card instead of an answer.
+  return quick.proposals.length && ASKS.test(input) && gemma.text.trim() ? gemma : undefined
 }
 
 /** Replies in the older format ({"add":…,"action":…,"reminder":…}) or plain text. */

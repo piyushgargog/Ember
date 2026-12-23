@@ -169,17 +169,17 @@ internal object ServerBackground {
         if (!fresh) session?.let { if (it.url == link.url && it.expires - 60_000 > now) return it.token }
         val seedBytes = decode(seed)
         val signature = try { PqNative.signOrNull(seedBytes, "device-login", "ember-login/v1\n$device\n$now".toByteArray(Charsets.UTF_8)) } finally { seedBytes.fill(0) }
-            ?: return link.token
+        if (signature == null) { Log.w("EmberServer", "Could not sign the device login; using the device token"); return link.token }
         return try {
             val body = JSONObject().put("device", device).put("t", now).put("sig", encode(signature)).toString().toByteArray(Charsets.UTF_8)
             val (status, reply) = request(link.url, "POST", "login", body, mapOf("Content-Type" to "application/json"), null, 16 * 1024)
-            if (status != 200) return link.token
+            if (status != 200) { Log.w("EmberServer", "Signed login refused ($status)"); return link.token }
             val value = JSONObject(String(reply, Charsets.UTF_8))
             val token = value.getString("token")
             require(tokenFormat.matches(token))
             session = Session(link.url, token, value.getLong("expires"))
             token
-        } catch (_: Exception) { link.token }
+        } catch (e: Exception) { Log.w("EmberServer", "Signed login failed (${e.javaClass.simpleName})"); link.token }
     }
 
     fun call(link: Link, method: String, path: String, body: ByteArray? = null, headers: Map<String, String> = emptyMap(), limit: Int = 256 * 1024): Pair<Int, ByteArray> {
@@ -230,9 +230,12 @@ class ServerBackgroundWorker(context: Context, parameters: WorkerParameters) : W
                 prefetch(link)
             }
             Result.success()
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            // Often the network is only just waking up; WorkManager tries again after 30 seconds. The class says why, never what was sent.
+            Log.i("EmberServer", "Background sync will retry (${e.javaClass.simpleName})")
             Result.retry()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("EmberServer", "Background sync failed (${e.javaClass.simpleName})")
             if (runAttemptCount < 2) Result.retry() else Result.failure()
         }
     }

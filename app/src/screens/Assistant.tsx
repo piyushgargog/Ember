@@ -1,7 +1,7 @@
 import { For, Index, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js'
 import { Mic, Square, Send, Check, Sparkles, Cpu } from 'lucide-solid'
 import { useVault } from '../store/vault'
-import { ask } from '../ai/assistant'
+import { ask, secondOpinion, type AssistantReply } from '../ai/assistant'
 import { applyTaskChange, type TaskPlan } from '../ai/taskCommands'
 import { applyRecordAction, currentActionRecord, recordName, type RecordActionPlan } from '../ai/recordActions'
 import { listen } from '../ai/voice'
@@ -18,7 +18,9 @@ import { TYPE_LABEL } from '../types'
 
 interface Msg { role: 'user' | 'assistant'; text: string; proposals?: Proposal[]; taskPlan?: TaskPlan; recordPlan?: RecordActionPlan; repayPlan?: RepayPlan; agentPlan?: AgentPlan; usedModel?: boolean; savedIdx?: number[]; savedIds?: Record<number, string>; undone?: number[]
   /** Changes Ember made by itself for this reply, with one Undo for all of them. */
-  done?: { labels: string[]; undo: () => Promise<void>; undone?: boolean } }
+  done?: { labels: string[]; undo: () => Promise<void>; undone?: boolean }
+  /** Gemma's second look at a request the rules answered: still reading, or what it understood instead. */
+  second?: 'reading' | AssistantReply; chose?: 'gemma' | 'first' }
 
 /** `initial` is sent at once (voice, notification reply); `draft` is only placed in the box for review (shared text). */
 export default function Assistant(props: { initial?: string; draft?: string }) {
@@ -45,62 +47,96 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
     setMsgs((m) => [...m, { role: 'user', text: t }])
     setThinking(true)
     try {
-      const r = await ask(t, Object.values(useVault.getState().records), history)
-      // New things are saved at once (Undo on the card and in the toast); only a series still missing its hours waits.
-      const savedIds: Record<number, string> = {}
-      for (const [pi, p] of r.proposals.entries()) {
-        if (p.fields.every && !(p.fields.every as Every).from) continue
-        const rec = blank(p.type, p.fields)
-        await useVault.getState().save(rec)
-        savedIds[pi] = rec.id
-      }
-      const ids = Object.values(savedIds)
-      // Changes to existing records are made at once, with Undo. Only moving things to Trash waits for a yes.
-      const rest = { taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan }
-      const acts: (() => Promise<unknown>)[] = [], labels: string[] = []
-      if (r.taskPlan?.choices.length === 1) {
-        const { choices: [task], change } = r.taskPlan
-        acts.push(() => applyTaskChange(task, change)); rest.taskPlan = undefined
-        labels.push(change.kind === 'reschedule' ? `${task.title} → ${fmtWhen(change.due)}` : `${task.title}: done`)
-      }
-      if (r.recordPlan?.matches.length === 1 && (r.recordPlan.action.operation === 'rename' || r.recordPlan.action.operation === 'append_note')) {
-        const { matches: [record], action } = r.recordPlan
-        acts.push(() => applyRecordAction(record, action)); rest.recordPlan = undefined
-        labels.push(action.operation === 'rename' ? `${recordName(record)} → ${action.value}` : `${recordName(record)}: note mein joda`)
-      }
-      if (r.repayPlan) {
-        const plan = r.repayPlan
-        acts.push(() => saveRepay(plan)); rest.repayPlan = undefined
-        labels.push(`${plan.kind === 'lent' ? `${plan.person} → tum` : `Tum → ${plan.person}`}: ₹${plan.amount}`)
-      }
-      if (r.agentPlan) {
-        const safe = r.agentPlan.changes.filter((c) => c.step.do !== 'trash')
-        const trash = r.agentPlan.changes.filter((c) => c.step.do === 'trash')
-        if (safe.length) { acts.push(() => applyPlan(safe)); labels.push(...safe.map((c) => c.label)) }
-        rest.agentPlan = trash.length ? { ...r.agentPlan, changes: trash } : undefined
-      }
-      let done: Msg['done']
-      const settingUndos: (() => Promise<void>)[] = [], notes: string[] = []
-      for (const { key, value } of r.settings ?? []) {
-        const out = await changeSetting(key, value)
-        if (typeof out === 'string') notes.push(out)
-        else { labels.push(out.label); settingUndos.push(out.undo) }
-      }
-      if (acts.length || settingUndos.length) {
-        try {
-          const undoRecords = await withUndo(async () => { for (const act of acts) await act() })
-          done = { labels, undo: async () => { await undoRecords(); for (const u of settingUndos.reverse()) await u() } }
-          toast(labels.length === 1 ? 'Ho gaya' : `${labels.length} badlaav ho gaye`, false, { label: 'Undo', run: () => { void undoDone(done!) } })
-        } catch (e) { toastErr(e); Object.assign(rest, { taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan }) }
-      }
-      // App jobs Gemma asked for (scan SMS, backup, open a screen) run last; each says how it went.
-      for (const run of r.runs ?? []) notes.push(await runAppAction(run))
-      if (notes.length) r.text = `${r.text}\n${notes.map((n) => `• ${n}`).join('\n')}`
-      setMsgs((m) => [...m, { role: 'assistant', text: r.text, proposals: r.proposals, ...rest, done, usedModel: r.usedModel, savedIdx: Object.keys(savedIds).map(Number), savedIds, undone: [] }])
-      if (ids.length) toast(ids.length === 1 ? `${TYPE_LABEL[r.proposals[Number(Object.keys(savedIds)[0])].type]} saved` : `${ids.length} saved`, false, {
-        label: 'Undo', run: () => { void Promise.all(ids.map((id) => useVault.getState().trash(id))).then(() => toast('Hata diya')) },
-      })
+      // Gemma's second look reads the records as they were before this reply changed them.
+      const records = Object.values(useVault.getState().records)
+      const r = await ask(t, records, history)
+      const said = await carryOut(r)
+      setMsgs((m) => [...m, said])
+      if (!r.usedModel) void lookAgain(msgs().length - 1, t, records, history, r)
     } catch (e) { toastErr(e) } finally { sending = false; setThinking(false) }
+  }
+  /** Gemma reads the same request in the background. Only when it understood something else does the user see a choice. */
+  const lookAgain = async (mi: number, t: string, records: AnyRecord[], history: { role: string; text: string }[], quick: AssistantReply) => {
+    const put = (second: Msg['second']) => setMsgs((m) => m.map((x, i) => i === mi ? { ...x, second } : x))
+    put('reading')
+    try { put(await secondOpinion(t, records, history, quick)) } catch { put(undefined) }
+  }
+  /** Takes back what the rules did, then does what Gemma understood. */
+  const choose = async (mi: number, which: 'gemma' | 'first') => {
+    const m = msgs()[mi], alt = m.second
+    if (!alt || alt === 'reading' || m.chose || sending) return
+    sending = true
+    const mark = (chose: Msg['chose']) => setMsgs((all) => all.map((x, i) => i === mi ? { ...x, chose } : x))
+    mark(which)
+    try {
+      if (which === 'first') return
+      if (m.done && !m.done.undone) await undoDone(m.done)
+      for (const [pi, id] of Object.entries(m.savedIds ?? {})) if (!msgs()[mi].undone?.includes(Number(pi))) await undo(mi, Number(pi), id)
+      // Never both: if the first one could not be taken back, Gemma's is not done.
+      if ((m.done && !m.done.undone) || Object.keys(m.savedIds ?? {}).some((pi) => !msgs()[mi].undone?.includes(Number(pi)))) { mark(undefined); return }
+      // Undo saved the records again, so Gemma's plan is set on those same records as they are now.
+      const now = useVault.getState().records
+      const plan = alt.agentPlan && { ...alt.agentPlan, changes: alt.agentPlan.changes.map((c) => ({ ...c, record: (m.done ? now[c.record.id] ?? c.record : c.record) as typeof c.record })) }
+      const said = await carryOut({ ...alt, agentPlan: plan })
+      setMsgs((all) => [...all, said])
+    } catch (e) { mark(undefined); toastErr(e) } finally { sending = false }
+  }
+  /** Does what a reply says (with Undo) and returns the message that shows it. */
+  const carryOut = async (r: AssistantReply): Promise<Msg> => {
+    // New things are saved at once (Undo on the card and in the toast); only a series still missing its hours waits.
+    const savedIds: Record<number, string> = {}
+    for (const [pi, p] of r.proposals.entries()) {
+      if (p.fields.every && !(p.fields.every as Every).from) continue
+      const rec = blank(p.type, p.fields)
+      await useVault.getState().save(rec)
+      savedIds[pi] = rec.id
+    }
+    const ids = Object.values(savedIds)
+    // Changes to existing records are made at once, with Undo. Only moving things to Trash waits for a yes.
+    const rest = { taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan }
+    const acts: (() => Promise<unknown>)[] = [], labels: string[] = []
+    if (r.taskPlan?.choices.length === 1) {
+      const { choices: [task], change } = r.taskPlan
+      acts.push(() => applyTaskChange(task, change)); rest.taskPlan = undefined
+      labels.push(change.kind === 'reschedule' ? `${task.title} → ${fmtWhen(change.due)}` : `${task.title}: done`)
+    }
+    if (r.recordPlan?.matches.length === 1 && (r.recordPlan.action.operation === 'rename' || r.recordPlan.action.operation === 'append_note')) {
+      const { matches: [record], action } = r.recordPlan
+      acts.push(() => applyRecordAction(record, action)); rest.recordPlan = undefined
+      labels.push(action.operation === 'rename' ? `${recordName(record)} → ${action.value}` : `${recordName(record)}: note mein joda`)
+    }
+    if (r.repayPlan) {
+      const plan = r.repayPlan
+      acts.push(() => saveRepay(plan)); rest.repayPlan = undefined
+      labels.push(`${plan.kind === 'lent' ? `${plan.person} → tum` : `Tum → ${plan.person}`}: ₹${plan.amount}`)
+    }
+    if (r.agentPlan) {
+      const safe = r.agentPlan.changes.filter((c) => c.step.do !== 'trash')
+      const trash = r.agentPlan.changes.filter((c) => c.step.do === 'trash')
+      if (safe.length) { acts.push(() => applyPlan(safe)); labels.push(...safe.map((c) => c.label)) }
+      rest.agentPlan = trash.length ? { ...r.agentPlan, changes: trash } : undefined
+    }
+    let done: Msg['done']
+    const settingUndos: (() => Promise<void>)[] = [], notes: string[] = []
+    for (const { key, value } of r.settings ?? []) {
+      const out = await changeSetting(key, value)
+      if (typeof out === 'string') notes.push(out)
+      else { labels.push(out.label); settingUndos.push(out.undo) }
+    }
+    if (acts.length || settingUndos.length) {
+      try {
+        const undoRecords = await withUndo(async () => { for (const act of acts) await act() })
+        done = { labels, undo: async () => { await undoRecords(); for (const u of settingUndos.reverse()) await u() } }
+        toast(labels.length === 1 ? 'Ho gaya' : `${labels.length} badlaav ho gaye`, false, { label: 'Undo', run: () => { void undoDone(done!) } })
+      } catch (e) { toastErr(e); Object.assign(rest, { taskPlan: r.taskPlan, recordPlan: r.recordPlan, repayPlan: r.repayPlan, agentPlan: r.agentPlan }) }
+    }
+    // App jobs Gemma asked for (scan SMS, backup, open a screen) run last; each says how it went.
+    for (const run of r.runs ?? []) notes.push(await runAppAction(run))
+    if (notes.length) r.text = `${r.text}\n${notes.map((n) => `• ${n}`).join('\n')}`
+    if (ids.length) toast(ids.length === 1 ? `${TYPE_LABEL[r.proposals[Number(Object.keys(savedIds)[0])].type]} saved` : `${ids.length} saved`, false, {
+      label: 'Undo', run: () => { void Promise.all(ids.map((id) => useVault.getState().trash(id))).then(() => toast('Hata diya')) },
+    })
+    return { role: 'assistant', text: r.text, proposals: r.proposals, ...rest, done, usedModel: r.usedModel, savedIdx: Object.keys(savedIds).map(Number), savedIds, undone: [] }
   }
   const setWindow = (mi: number, pi: number, window: { from: string; to: string }) => setMsgs((m) => m.map((x, i) => i !== mi ? x : {
     ...x, proposals: x.proposals?.map((p, j) => j !== pi ? p : { ...p, fields: { ...p.fields, every: { ...(p.fields.every as Every), ...window } } }),
@@ -110,8 +146,9 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
     if (saves.has(key)) return
     saves.add(key)
     try {
-      await useVault.getState().save(blank(p.type, p.fields))
-      setMsgs((m) => m.map((x, i) => i === mi ? { ...x, savedIdx: [...(x.savedIdx ?? []), pi] } : x))
+      const rec = blank(p.type, p.fields)
+      await useVault.getState().save(rec)
+      setMsgs((m) => m.map((x, i) => i === mi ? { ...x, savedIdx: [...(x.savedIdx ?? []), pi], savedIds: { ...x.savedIds, [pi]: rec.id } } : x))
       toast(`${TYPE_LABEL[p.type]} saved`)
     } catch (e) { saves.delete(key); toastErr(e) }
   }
@@ -165,7 +202,7 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
       <Index each={msgs()}>{(m, mi) => <div class={cx('flex', m().role === 'user' ? 'justify-end' : 'justify-start')}>
         <div class={cx('max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm', m().role === 'user' ? 'bg-orange-400 text-neutral-950' : 'border border-neutral-800 bg-neutral-950')}>
           {m().text}
-          <Show when={m().role === 'assistant'}><div class="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m().usedModel ? <><Cpu size={10} />Gemma · offline</> : <><Sparkles size={10} />offline rules</>}</div></Show>
+          <Show when={m().role === 'assistant'}><div class="mt-1 flex items-center gap-1 text-[10px] text-neutral-500">{m().usedModel ? <><Cpu size={10} />Gemma · offline</> : <><Sparkles size={10} />offline rules</>}{m().second === 'reading' && ' · Gemma bhi dekh raha hai…'}</div></Show>
           <Show when={m().done}>{(d) => <Card class="mt-2 border-orange-400/30 bg-neutral-900">
             <ul class="space-y-1 text-sm"><For each={d().labels}>{(label) => <li>{label}</li>}</For></ul>
             {d().undone ? <div class="mt-2 text-sm text-neutral-500">Pehle jaisa kar diya</div>
@@ -195,6 +232,7 @@ export default function Assistant(props: { initial?: string; draft?: string }) {
               <div class="mt-2 flex gap-2"><Btn class="px-3 py-1.5" disabled={!!p().fields.every && !(p().fields.every as Every).from} onClick={() => confirm(mi, pi, p())}><Check size={14} class="mr-1 inline" />Save</Btn>
                 <Btn variant="soft" class="px-3 py-1.5" onClick={() => { setEditExisting(false); setEdit(blank(p().type, p().fields)) }}>Edit</Btn></div>}
           </Card>}</Index>
+          <Show when={m().second !== 'reading' && m().second as AssistantReply | undefined}>{(alt) => <SecondOpinionCard alt={alt()} chose={m().chose} onChoose={(which) => void choose(mi, which)} />}</Show>
         </div></div>}</Index>
       <Show when={thinking()}><div class="text-sm text-neutral-400" role="status">Thinking…</div></Show>
       <Show when={voiceStage()}><div class="text-sm text-neutral-300" role="status">
@@ -246,6 +284,26 @@ function RecordActionCard(props: { plan: RecordActionPlan; onEdit: (record: AnyR
 async function saveRepay(plan: RepayPlan) {
   const current = plan.entries.map((x) => useVault.getState().records[x.id] as typeof x)
   for (const x of applyRepayment(current, plan.amount)) await useVault.getState().save(x)
+}
+
+/** Gemma understood the request differently from the rules: both stand side by side, one tap picks. */
+function SecondOpinionCard(props: { alt: AssistantReply; chose?: 'gemma' | 'first'; onChoose: (which: 'gemma' | 'first') => void }) {
+  const steps = () => [
+    ...(props.alt.agentPlan?.changes.map((c) => c.label) ?? []),
+    ...props.alt.proposals.map((p) => `+ ${TYPE_LABEL[p.type]}: ${String(p.fields.title ?? p.fields.name ?? '')}${p.type === 'task' && typeof p.fields.due === 'number' ? `, ${fmtWhen(p.fields.due)}` : typeof p.fields.amount === 'number' ? `, ₹${p.fields.amount}` : ''}`),
+    ...(props.alt.settings?.map((x) => `${x.key} → ${x.value}`) ?? []),
+  ]
+  const onlyWords = () => !steps().length && !props.alt.runs
+  return <Card class="mt-2 border-neutral-700 bg-neutral-900">
+    <div class="flex items-center gap-1 text-xs font-medium text-glow"><Cpu size={12} />Gemma ne alag samjha</div>
+    <Show when={steps().length} fallback={<div class="mt-1 text-sm">{props.alt.text}</div>}>
+      <ul class="mt-1 space-y-1 text-sm"><For each={steps()}>{(label) => <li>{label}</li>}</For></ul>
+    </Show>
+    <Show when={!props.chose} fallback={<div class="mt-2 text-sm text-neutral-500">{props.chose === 'gemma' ? '✓ Gemma wala chuna' : '✓ Pehla wala rakha'}</div>}>
+      <div class="mt-2 flex flex-wrap gap-2"><Btn class="px-3 py-1.5" onClick={() => props.onChoose('gemma')}>{onlyWords() ? 'Sawaal tha, card hatao' : 'Gemma wala karo'}</Btn>
+        <Btn variant="soft" class="px-3 py-1.5" onClick={() => props.onChoose('first')}>Pehla sahi hai</Btn></div>
+    </Show>
+  </Card>
 }
 
 /** What is left of Gemma's plan after Ember made the rest: moving to Trash, which waits for a yes. */

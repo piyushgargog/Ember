@@ -86,6 +86,16 @@ User: is hafte ke bill dikhao aur jo bhar diye unhe paid kar do
 const str = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max ? v.trim() : undefined
 const only = (o: object, keys: string[]) => Object.keys(o).every((k) => keys.includes(k))
 
+/**
+ * The answer around them is broken, but every step in it is whole ({"do":"set","ref":"r1",…}): the steps still count.
+ * One broken step voids them all, so a request is never half-done. The model's own "done" words are not kept.
+ */
+function wholeSteps(out: string): { change: unknown[] } | null {
+  const change: unknown[] = []
+  for (const m of out.match(/\{[^{}]*"do"[^{}]*\}/g) ?? []) { try { change.push(JSON.parse(m)) } catch { return null } }
+  return change.length && change.length === (out.match(/"do"\s*:/g) ?? []).length ? { change } : null
+}
+
 /** Strict reading of one model turn; anything unexpected makes it invalid instead of half-applied. */
 /** Mends brackets only (never text inside strings): a wrong closer becomes the right one, a stray one is dropped, open ones are closed. */
 export function balanceBrackets(s: string): string {
@@ -118,7 +128,7 @@ export function parseAgentTurn(out: string): AgentTurn | null {
   let j: unknown
   try { j = JSON.parse(out.slice(start, end + 1)) } catch {
     // A small model sometimes closes a bracket with the wrong one or adds a stray one: balance them and try once more.
-    try { j = JSON.parse(balanceBrackets(out.slice(start))) } catch { return null }
+    try { j = JSON.parse(balanceBrackets(out.slice(start))) } catch { j = wholeSteps(out) }
   }
   if (!j || typeof j !== 'object' || Array.isArray(j)) return null
   const o = j as Record<string, unknown>
@@ -139,6 +149,13 @@ export function parseAgentTurn(out: string): AgentTurn | null {
     const steps = (o[k] as unknown[]).map((x) => typeof x === 'string' ? { ref: x } : x).filter((x) => x && typeof x === 'object' && !Array.isArray(x)).map((x) => ({ do: as, ...(x as object) }))
     o.change = [...(Array.isArray(o.change) ? o.change : []), ...steps]; delete o[k]
   }
+  // {"setting":[{"key":"r1","field":"remind","value":"off"}]}: a field of a record put among the settings.
+  if (Array.isArray(o.setting)) o.setting = o.setting.filter((x) => {
+    const y = x as { key?: unknown; field?: unknown; value?: unknown } | null
+    if (!y || typeof y !== 'object' || typeof y.key !== 'string' || !/^r\d{1,3}$/.test(y.key) || typeof y.field !== 'string') return true
+    o.change = [...(Array.isArray(o.change) ? o.change : []), { do: 'set', ref: y.key, field: y.field, value: y.value }]
+    return false
+  })
   // {"setting":[…,{"run":["open_money"]}]}: a job put among the settings.
   if (Array.isArray(o.setting)) o.setting = o.setting.filter((x) => {
     const r = x && typeof x === 'object' ? (x as { run?: unknown }).run : undefined
@@ -189,6 +206,8 @@ export function parseAgentTurn(out: string): AgentTurn | null {
       if (s.do === 'append' && s.field !== undefined && !/^(?:body|notes?|text)$/i.test(String(s.field))) s.do = 'set'
       if (s.field !== undefined && s.value !== undefined && (s.do === 'settle' || s.do === 'complete' || s.do === 'move' || (s.do === 'rename' && !/^(?:title|name)$/i.test(String(s.field))))) s.do = 'set'
       if (!DOS.includes(s.do as Step['do']) || typeof s.ref !== 'string' || !/^r\d{1,3}$/.test(s.ref)) return null
+      // {"do":"set","ref":"r1","when":"kal 6 baje"}: a new time and nothing else is a move.
+      if (s.do === 'set' && s.field === undefined && s.value === undefined && s.when !== undefined) s.do = 'move'
       const step: Step = { do: s.do as Step['do'], ref: s.ref }
       if (s.when !== undefined) { const w = str(s.when, 80); if (!w) return null; step.when = w }
       if (s.value !== undefined) { const v = typeof s.value === 'number' || typeof s.value === 'boolean' ? String(s.value) : str(s.value, 20000); if (!v) return null; step.value = v }
@@ -271,6 +290,16 @@ export function namedIn(r: ActionRecord, input: string): boolean {
   return sounds(recordName(r)).split(/[^\p{L}\p{N}]+/u).some((w) => w.length >= 2 && !GENERIC.has(w) && !/^(?:to|ka|ki|ke)$/.test(w) && said.has(w))
 }
 
+/** The new value is what the record already says: nothing to do, and nothing to claim. */
+function unchanged(record: ActionRecord, patch: object): boolean {
+  const old = record as unknown as Record<string, unknown>
+  return Object.entries(patch).every(([k, v]) => {
+    if (v === undefined) return true
+    if (record.type === 'date' && record.yearly && k === 'date' && typeof v === 'number') return new Date(v).toDateString().slice(4, 10) === new Date(record.date).toDateString().slice(4, 10)
+    return JSON.stringify(v) === JSON.stringify(old[k])
+  })
+}
+
 const REPLACE_WORD = /\b(?:replace|badal|badlo|overwrite|naya likh|poora badal)\w*/i
 const TRASH_WORD = /\b(?:trash|delete|remove|hata(?:o| do| de|na)?|mita(?:o| do| de)?)\b/i
 
@@ -313,6 +342,7 @@ export function planChanges(steps: Step[], refs: Refs, input: string, now = new 
         if (/^repeat$/i.test(step.field!) && /^(?:off|band|no|false|nahi)$/i.test(step.value!.trim()) && /\breminder\b/i.test(input) && record.type === 'task') step = { ...step, field: 'remind', value: 'false' }
         const out = setField(record, step.field!, step.value!, now)
         if (typeof out === 'string') { skip(out); continue }
+        if (unchanged(record, out.patch)) { skip('pehle se yahi hai'); continue }
         // Text already written is added to, never wiped, unless the user said to replace it.
         const old = (record as unknown as Record<string, unknown>)[step.field!]
         if ((step.field === 'body' || step.field === 'notes') && typeof old === 'string' && old.trim() && !REPLACE_WORD.test(input) && !old.includes(step.value!)) {
@@ -350,14 +380,19 @@ export function planChanges(steps: Step[], refs: Refs, input: string, now = new 
 
 export const asProposals = (texts: string[], now: Date): Proposal[] => texts.map((t) => parseQuick(t, now))
 
-/** Applies a plan. Each record must still be exactly as the model saw it. */
+/**
+ * Applies a plan. Every record must still be exactly as the model saw it, checked before anything is written.
+ * Two changes to one record ("amount 16000 aur 3 din pehle") build on each other.
+ */
 export async function applyPlan(plan: PlannedChange[]): Promise<number> {
   const { useVault } = await import('../store/vault')
   const { completeTask, payBill } = await import('../lib/actions')
   const { currentActionRecord } = await import('./recordActions')
+  for (const c of plan) currentActionRecord(c.record)
   let done = 0
+  const latest = new Map<string, ActionRecord>()
   for (const { step, record, due, patch } of plan) {
-    const current = currentActionRecord(record)
+    const current = currentActionRecord(latest.get(record.id) ?? record)
     const save = (r: AnyRecord) => useVault.getState().save(r, { expectedUpdatedAt: current.updatedAt })
     switch (step.do) {
       case 'complete': if (patch) await save({ ...current, ...patch } as AnyRecord); else await completeTask(current as Task, current.updatedAt); break
@@ -371,6 +406,7 @@ export async function applyPlan(plan: PlannedChange[]): Promise<number> {
         else await save({ ...(current as Expense), settled: true })
         break
     }
+    latest.set(record.id, useVault.getState().records[record.id] as ActionRecord)
     done++
   }
   return done

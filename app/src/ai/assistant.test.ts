@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false }, registerPlugin: () => ({}) }))
 vi.mock('./engine', () => ({ llm: vi.fn() }))
-import { ask, search, facts, weekFacts, weekText } from './assistant'
+import { ask, search, facts, secondOpinion, weekFacts, weekText } from './assistant'
 import { llm } from './engine'
 import { blank } from '../lib/blank'
 import { ready } from '../crypto/core'
@@ -187,4 +187,91 @@ test("the user's own words: a 30-minute water reminder from 8 am to 11 pm become
   expect(r.proposals).toHaveLength(1)
   expect(r.proposals[0].fields.every).toMatchObject({ minutes: 30, from: '08:00', to: '23:00' })
   expect(r.proposals[0].fields.title).toBe('Drink water')
+})
+
+// Slips real Gemma made on 2026-12-23, word for word.
+const slipRecs = () => [
+  { ...blank('task'), id: 'gym', title: 'Gym', updatedAt: 1 }, { ...blank('task'), id: 'kyc', title: 'Bank KYC', updatedAt: 1 },
+  { ...blank('bill'), id: 'wifi', title: 'Wifi bill', amount: 799, due: Date.now() + 2 * 864e5, updatedAt: 1 },
+] as AnyRecord[]
+
+test('whole steps inside a broken answer still count', async () => {
+  vi.mocked(llm).mockResolvedValue('```json { "reply":"Gym ko weekly repeat kar diya.","add":[],"change":[{"do":"set","ref":"r1","field":"repeat","value":"weekly"}],"run":["r1","add":["Gym weekly repeat"]} } ```')
+  const r = await ask('gym ko weekly repeat kar do', slipRecs())
+  expect(r.agentPlan?.changes.map((c) => [c.record.id, c.patch])).toEqual([['gym', { repeat: 'weekly' }]])
+})
+
+test('a broken step voids the whole broken answer', async () => {
+  vi.mocked(llm).mockResolvedValue('{"change":[{"do":"set","ref":"r1","field":"repeat","value":"weekly"},{"do":"set","ref":"r1","field":"priority" "high"}],"run":["r1","add":["x"]}')
+  expect((await ask('gym ko weekly repeat aur high priority kar do', slipRecs())).agentPlan).toBeUndefined()
+})
+
+test('a note Gemma wrote as a new item goes into the record it names', async () => {
+  vi.mocked(llm).mockResolvedValue('{"reply":"likh diya","add":["Bank KYC: pan card le jaana"],"change":[{"do":"set","ref":"r1","priority":"high","when":"today"}],"run":[]}')
+  const r = await ask('bank kyc ko high priority kar do aur uske notes mein likho ki pan card le jaana', slipRecs())
+  expect(r.agentPlan?.changes.map((c) => [c.record.id, c.patch])).toEqual([['kyc', { priority: 'high' }], ['kyc', { notes: 'pan card le jaana' }]])
+  expect(r.proposals).toHaveLength(0)
+})
+
+test('"done" with only a job nobody asked for is sent back once, with the fields it can set', async () => {
+  vi.mocked(llm).mockResolvedValueOnce('{"reply":"Wifi bill ka reminder 3 din pehle kar diya.","change":[],"run":["calendar_sync"]}')
+    .mockResolvedValueOnce('{"reply":"Ho gaya.","change":[{"do":"set","ref":"r1","field":"remindDaysBefore","value":"3"}]}')
+  const r = await ask('wifi bill ka reminder 3 din pehle kar do', slipRecs())
+  expect(vi.mocked(llm).mock.calls[1][1]).toContain('remindDaysBefore')
+  expect(r.agentPlan?.changes.map((c) => c.patch)).toEqual([{ remindDaysBefore: 3 }])
+  expect(r.runs).toBeUndefined()
+})
+
+const house = () => [
+  { ...blank('bill'), id: 'rent', title: 'Rent', amount: 15000, due: Date.now() + 5 * 864e5, updatedAt: 1 },
+  { ...blank('expense'), id: 'rahul', title: 'Lent to Rahul', person: 'Rahul', amount: 500, kind: 'lent', at: Date.now() - 864e5, updatedAt: 1 },
+  { ...blank('item'), id: 'keys', title: 'Chabi', place: 'drawer', updatedAt: 1 },
+] as AnyRecord[]
+const second = async (input: string, gemma: string) => {
+  const records = house()
+  const quick = await ask(input, records)
+  expect(quick.usedModel).toBe(false)
+  vi.mocked(llm).mockResolvedValue(gemma)
+  return secondOpinion(input, records, [], quick)
+}
+
+test('Gemma finds the bill the rules turned into a new card', async () => {
+  const records = house(), input = 'makaan malik ne kiraya badha ke 17000 kar diya'
+  const quick = await ask(input, records)
+  expect(quick.proposals).toHaveLength(1)
+  vi.mocked(llm).mockImplementation(async (_s, prompt) => `{"reply":"Rent ab ₹17000.","change":[{"do":"set","ref":"${prompt.match(/(r\d+) bill: Rent/)?.[1]}","field":"amount","value":"17000"}]}`)
+  const alt = await secondOpinion(input, records, [], quick)
+  expect(alt?.agentPlan?.changes.map((c) => [c.record.id, c.patch])).toEqual([['rent', { amount: 17000 }]])
+})
+
+test('no question when Gemma agrees, says nothing useful, or only repeats what is there', async () => {
+  expect(await second('300 chai pe kharch', '{"reply":"ok","add":["300 chai pe kharch"]}')).toBeUndefined()
+  expect(await second('300 chai pe kharch', 'hmm')).toBeUndefined()
+  expect(await second('300 chai pe kharch', '{"reply":"Chai ka kharcha likh diya."}')).toBeUndefined()
+  expect(await second('rahul ne 200 wapas kiye', '{"reply":"ok","change":[{"do":"settle","ref":"r1","field":"amount","value":"200"}]}')).toBeUndefined()
+  expect(await second('rahul ko 500 udhaar diye', '{"reply":"ok","change":[{"do":"settle","ref":"r1","field":"amount","value":"500"}]}')).toBeUndefined()
+})
+
+test('a question the rules made into a card gets Gemma’s answer', async () => {
+  const alt = await second('chaabi kaha rakhi thi maine', '{"reply":"Chabi drawer mein hai.","add":[],"change":[]}')
+  expect(alt?.text).toBe('Chabi drawer mein hai.')
+})
+
+test('sums, settings and jobs get no second look', async () => {
+  for (const s of ['aaj kitna kharcha hua?', 'backup le lo', 'night review 10 baje kar do', 'hello']) {
+    expect(await secondOpinion(s, house(), [], await ask(s, house()))).toBeUndefined()
+  }
+  expect(llm).not.toHaveBeenCalled()
+})
+
+test('Gemma cannot offer to change another person’s record', async () => {
+  const use = (name: string, field: string, value: string) => vi.mocked(llm).mockImplementation(async (_s, prompt) =>
+    `{"reply":"ok","change":[{"do":"set","ref":"${prompt.match(new RegExp(`(r\\d+) \\w+: ${name}`))?.[1]}","field":"${field}","value":"${value}"}]}`)
+  const records = [...house(), { ...blank('date'), id: 'mom', title: 'Mom birthday', date: Date.now() + 9 * 864e5, kind: 'birthday', yearly: true, updatedAt: 1 } as AnyRecord]
+  use('Mom', 'date', '3 august')
+  const papa = 'papa ka birthday 3 august ko hota hai'
+  expect(await secondOpinion(papa, records, [], await ask(papa, records))).toBeUndefined()
+  use('Lent to Rahul', 'amount', '250')
+  const aman = 'maine aman ko 250 diye the wapas lene hain'
+  expect(await secondOpinion(aman, records, [], await ask(aman, records))).toBeUndefined()
 })
