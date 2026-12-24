@@ -20,6 +20,9 @@ export async function importSms(): Promise<number> {
   const since = Math.min(v.settings.smsLastRead ?? 0, Date.now() - 3 * 864e5) || Date.now() - 30 * 864e5
   const { messages } = await Sms.inbox({ since, limit: 500 })
   const newest = messages.reduce((last, m) => Number.isFinite(m.date) && m.date <= Date.now() + 60_000 ? Math.max(last, m.date) : last, since)
+  // Looked for in 60 days of SMS the first time, then only in the new ones.
+  const known = v.settings.ownNames, greeted = namesGreeted(known ? messages : (await Sms.inbox({ since: Date.now() - 60 * 864e5, limit: 3000 })).messages)
+  if (!known || greeted.some((name) => !known.includes(name))) await v.updateSettings({ ownNames: [...new Set([...known ?? [], ...greeted])] })
   // Messages an older parser couldn't read wait in "unread": try them again with today's parser.
   const { added, skipped, unread } = await addPayments([...(v.settings.smsUnread ?? []), ...messages])
   // kept encrypted inside settings, only until the user asks Gemma about them or dismisses them
@@ -29,7 +32,7 @@ export async function importSms(): Promise<number> {
 
 /** Turns bank SMS and emails into expenses. A payment Ember already has is joined to its entry instead of added again. */
 export async function addPayments(messages: SmsMsg[]) {
-  const seen = new Set<string>(), unread: SmsMsg[] = []
+  const seen = new Set<string>(), unread: SmsMsg[] = [], made = new Set<string>()
   let added = 0, matched = 0, skipped = 0
   for (const raw of messages) {
     // One odd message must never stop the rest, or the last-read time would never move on.
@@ -41,8 +44,15 @@ export async function addPayments(messages: SmsMsg[]) {
       const done = await settle(e, cameFrom(m.address))
       seen.add(e.hash)
       if (done === 'joined') matched++
-      else if (done !== 'known') added++
+      else if (done !== 'known') { added++; made.add(done.id) }
     } catch { skipped++ }
+  }
+  // Only pairs with an entry made just now: what the user takes back out of the Trash stays.
+  const own = made.size ? useVault.getState().settings.ownNames ?? [] : []
+  const auto = own.length ? live(useVault.getState().records, 'expense').filter((r) => (r.source === 'sms' || r.source === 'mail') && r.updatedAt - (r.smsAt ?? r.createdAt) <= 5000) : []
+  for (const pair of ownTransfers(auto, own)) if (pair.some((id) => made.has(id))) for (const id of pair) {
+    await useVault.getState().trash(id)
+    if (made.has(id)) added--
   }
   return { added, matched: matched + await joinTyped(), skipped, unread }
 }
@@ -104,18 +114,20 @@ const REPAIR = 4
 const FIRST_REPAIR_FROM = Date.UTC(2026, 11, 15, 13, 0)
 const editedByUser = (r: { createdAt: number; updatedAt: number; smsAt?: number }) =>
   r.updatedAt - (r.smsAt ?? r.createdAt) > 5000 && !(r.smsAt === undefined && r.updatedAt >= FIRST_REPAIR_FROM)
+const words = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, ' ').trim()
+/** "Dear Asha Rao," in a bank's or fund's SMS: the user's own name. */
+export const namesGreeted = (messages: SmsMsg[]) => [...new Set(messages.filter((m) => !isPromotional(String(m.address ?? ''))).map((m) => words(String(m.body ?? '').match(/^\s*Dear\s+([A-Za-z]+(?: [A-Za-z]+){1,3}),/)?.[1] ?? '')).filter((x) => x.includes(' ') && !/customer|sir|user|member|card/.test(x)))]
+
 /** Money the user moved between their own accounts, as pairs: it left to the name the bank greets the user by, and the same amount came in within five minutes. */
-export function ownTransfers(entries: Expense[], messages: SmsMsg[]): string[] {
-  const words = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, ' ').trim()
-  const own = new Set(messages.map((m) => words(m.body?.match(/^\s*Dear\s+([A-Za-z]+(?: [A-Za-z]+){1,3}),/)?.[1] ?? '')).filter((x) => x.includes(' ') && !/customer|sir|user|member|card/.test(x)))
-  const gone = new Set<string>()
+export function ownTransfers(entries: Expense[], names: string[]): [string, string][] {
+  const own = new Set(names), gone = new Set<string>(), pairs: [string, string][] = []
   for (const out of entries) {
     if (out.kind !== 'spent' || !own.has(words(out.title))) continue
     const back = entries.filter((e) => e.kind === 'income' && !gone.has(e.id) && e.amount === out.amount && Math.abs(e.at - out.at) <= 5 * 60_000)
       .sort((a, b) => Math.abs(a.at - out.at) - Math.abs(b.at - out.at))[0]
-    if (back) { gone.add(out.id); gone.add(back.id) }
+    if (back) { gone.add(back.id); pairs.push([out.id, back.id]) }
   }
-  return [...gone]
+  return pairs
 }
 
 /**
@@ -152,7 +164,7 @@ export async function repairOldSmsEntries(): Promise<number> {
     await useVault.getState().save({ ...r, title, smsAt: now, updatedAt: now - 1 })
     fixed++
   }
-  for (const id of ownTransfers(live(useVault.getState().records, 'expense').filter((r) => (r.source === 'sms' || r.source === 'mail') && !editedByUser(r)), messages)) {
+  for (const id of ownTransfers(live(useVault.getState().records, 'expense').filter((r) => (r.source === 'sms' || r.source === 'mail') && !editedByUser(r)), namesGreeted(messages)).flat()) {
     await useVault.getState().trash(id); fixed++
   }
   await useVault.getState().updateSettings({ smsRepaired: REPAIR })

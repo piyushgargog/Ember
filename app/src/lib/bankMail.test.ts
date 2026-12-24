@@ -259,3 +259,25 @@ test('once, bad names, a paid card bill and money moved between own accounts are
   await importSms()
   expect(list()).toHaveLength(5)
 })
+
+test('money moved between own accounts counts nowhere, also later; what the user takes back stays', async () => {
+  const at = NOW - 60 * MIN, out = (amount: string, who: string, ref: string, t: number) => sms(`Dear Customer, Acct XX123 Dr. INR ${amount} on 20/12/26 to ${who}; UPI: ${ref}; Bal INR 5.00`, t, 'JX-CANBNK-S')
+  const got = (amount: string, t: number) => sms(`You received Rs.${amount} from someone@yesfam with txn ID FMPIB7126033472`, t, 'JX-TRIOTK-S')
+  inbox = [
+    sms('Dear Asha Rao, As submitted by you, your folio is updated', NOW - 40 * 864e5, 'AX-HDFCMF-S'),
+    out('700.00', 'ASHA RAO', '634512345678', at), got('700.00', at + MIN),
+    out('90.00', 'VIJAY KUMAR', '634512345672', at + 1000), got('90.00', at + MIN + 1000), // passed on to someone else: both count
+    out('60.00', 'ASHA RAO', '634512345673', at + 2000), got('60.00', at + 30 * MIN), // too far apart to be sure
+  ]
+  expect(await importSms()).toBe(4)
+  expect(settings.ownNames).toEqual(['asha rao'])
+  expect(list().map((r) => r[1]).sort()).toEqual([60, 60, 90, 90])
+  // The second half comes with a later check.
+  inbox.push(out('45.00', 'ASHA RAO', '634512345674', NOW - 2 * MIN)); await importSms()
+  expect(list()).toHaveLength(5)
+  inbox.push(got('45.00', NOW - MIN)); await importSms()
+  expect(list()).toHaveLength(4)
+  for (const r of Object.values(records)) if (r.amount === 45) records = { ...records, [r.id]: { ...r, deletedAt: undefined } }
+  inbox.push(out('12.00', 'TEA STALL', '634512345675', NOW)); await importSms()
+  expect(list()).toHaveLength(7)
+})

@@ -28,6 +28,7 @@ export interface Settings {
   mailLastRead?: number
   mailSenders?: string[] // the user's own additions to the known bank senders
   mailScan?: { at: number; left?: number; read?: number; added?: number; matched?: number; skipped?: number; error?: string }
+  ownNames?: string[] // the names banks greet the user by, to know money moved between their own accounts
   smsRepaired?: number // version of the one-time fix of entries an older parser saved
   smsAiChecked?: string[] // SMS entries Gemma has already checked against their SMS (their smsHash)
   gemmaPaid?: string[] // spends Gemma has already used to mark a bill paid
