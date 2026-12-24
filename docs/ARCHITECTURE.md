@@ -19,7 +19,7 @@ Ember is local-first: the app on your device is the source of truth. Everything 
                   phone alerts · copy to your Google Drive
 ```
 
-The laptop app (in testing) is a third client of the same server. It has no web view: the screens are drawn by GPUI, the logic is `rust/core` on top of the same Rust vault, records are sealed in SQLite, and Gemma runs in a separate process.
+The laptop app is a third client of the same server. It has no web view: the screens are drawn by GPUI, the logic is `rust/core` on top of the same Rust vault, records are sealed in SQLite, and Gemma runs in a separate process.
 
 ## Parts
 
@@ -31,7 +31,7 @@ The laptop app (in testing) is a third client of the same server. It has no web 
 | Android glue | Kotlin | `app/android/app/src/main/java/app/yaad/plugins` | Gemma (LiteRT-LM, constrained decoding), bank SMS, exact alarms, widget, Quick Settings tile, passkeys, biometrics, background Drive and server sync (signs in through `rust/android`, JNI) |
 | Server | Rust (workers-rs) | `server` | Serves the web app, the passkey domain (`assetlinks.json`), signed device sign-in, encrypted sync, locked-inbox drops, phone alerts and the Drive copy |
 | Shared core | Rust | `rust/core` | Storage, unlock, sync, locked inbox, parser, reminders and the assistant's rules. Used by the laptop app today; the phone and web app will move onto it part by part |
-| Laptop app (not released yet) | Rust, GPUI | `desktop` | Native app: screens, tray, notifications, quick add, Windows Hello, Gemma in its own process. See [DESKTOP.md](DESKTOP.md). |
+| Laptop app | Rust, GPUI | `desktop` | Native app: screens, tray, notifications, quick add, Windows Hello, Gemma in its own process. See [DESKTOP.md](DESKTOP.md). |
 | Release signing | Rust | `rust/release-sign` | Password-locked release key, `SIGNATURES.json`, download checks |
 | Relays | Rust (Axum), Apps Script | `rust/relay`, `push-relay` | Optional: encrypted reminder pushes and Drive wake signals |
 

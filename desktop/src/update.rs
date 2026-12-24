@@ -8,7 +8,7 @@ use gpui_kit::*;
 
 use crate::{home::{self, Home}, system, theme::*, ui::*};
 
-const HERE: &str = env!("CARGO_PKG_VERSION");
+const HERE: &str = env!("EMBER_VERSION");
 const LATEST: &str = "https://github.com/piyushgargog/Ember/releases/latest/download";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -166,6 +166,11 @@ mod tests {
         const KEY: &str = include_str!("../../server/test/fixtures/release-test-key.pub");
         assert_eq!(offer(DOC.as_bytes(), KEY, HERE).unwrap(), None);
         assert!(offer(DOC.as_bytes(), RELEASE_KEY, HERE).is_err());
+    }
+
+    #[test]
+    fn this_version_is_one_that_updates_understand() {
+        assert!(is_newer(HERE, "0.1.7.2") && is_newer("99.0", HERE));
     }
 
     #[cfg(not(target_os = "macos"))]

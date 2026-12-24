@@ -19,15 +19,16 @@ Ember has one goal: your whole everyday life in one place that only you can open
 
 | Part | Status |
 | --- | --- |
-| Android app | Released: [0.1.7.2](https://github.com/piyushgargog/Ember/releases/latest) |
+| Android app | Released: [0.1.7.3](https://github.com/piyushgargog/Ember/releases/latest) |
 | Web app and your own server | Released |
-| Laptop app for Windows | Built and in testing, not released. See [DESKTOP.md](DESKTOP.md) |
-| Laptop app for Linux and Mac | Both build and pass their tests. Linux has reminders, the tray icon and quick add; a `.deb` package can be built; it still needs a test on a real desktop. All of these are missing on Mac |
+| Laptop app for Windows | First release: [0.1.7.3](https://github.com/piyushgargog/Ember/releases/latest). See [DESKTOP.md](DESKTOP.md) |
+| Laptop app for Linux | Early release, a `.deb` package. It has reminders, the tray icon and quick add; it was tested with a stand-in desktop on Ubuntu 24.04, not yet on a real one |
+| Laptop app for Mac | Builds and passes its tests. Reminders, the icon beside the clock and quick add are missing |
 
 ## What comes next, in this order
 
-1. **Windows app, first release.** The setup file and signed updates are ready, and it has opened a real vault: every record was the same as on the phone.
-2. **Linux, then Mac.** A Mac build will not be called stable before it has been tested on a real Mac.
+1. **Laptop app, from first release to everyday use.** Fix what people find on Windows, and test Linux on real desktops.
+2. **Mac.** A Mac build will not be called stable before it has been tested on a real Mac.
 3. **One core everywhere.** The laptop app already runs on a shared Rust core (`rust/core`): storage, sync, parser, reminders and the assistant's rules. The phone and web app will move onto it part by part, so that a new rule is written once.
 
 ## What will not change

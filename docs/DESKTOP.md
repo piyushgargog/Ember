@@ -1,6 +1,6 @@
 # Ember for laptops
 
-A native app written in Rust. It is not released yet. It is made for Windows first. On Linux it has the same parts, except that an update is downloaded and checked by Ember but installed by you; it was tested on Ubuntu 24.04 with a stand-in for the desktop, not yet on a real Linux desktop. On macOS it builds and passes its tests, but has no notifications, icon beside the clock, quick add or updates yet.
+A native app written in Rust. The first release is 0.1.7.3: a setup file for Windows and an early `.deb` for Linux, on the [releases page](https://github.com/piyushgargog/Ember/releases/latest). Windows says "unknown publisher" when you open the setup file, because it carries Ember's own release signature and not a bought Windows certificate: choose More info, then Run anyway. It is made for Windows first. On Linux it has the same parts, except that an update is downloaded and checked by Ember but installed by you; it was tested on Ubuntu 24.04 with a stand-in for the desktop, not yet on a real Linux desktop. On macOS it builds and passes its tests, but has no notifications, icon beside the clock, quick add or updates yet.
 
 ## Parts
 

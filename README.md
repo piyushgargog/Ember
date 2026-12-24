@@ -1,8 +1,8 @@
 # Ember
 
-Ember is a private life organizer for Android and the web. The app is in English; tell it things in English, Hindi or Hinglish, typed or spoken: tasks, reminders, bills, spending, money you lent, notes, birthdays, document expiry dates, medicines and where you kept something. Everything is encrypted on your device before it is stored or synced, and the AI runs offline on your own device. It does not just answer: it finds the record, changes it, and gives you one Undo.
+Ember is a private life organizer for Android, Windows, Linux and the web. The app is in English; tell it things in English, Hindi or Hinglish, typed or spoken: tasks, reminders, bills, spending, money you lent, notes, birthdays, document expiry dates, medicines and where you kept something. Everything is encrypted on your device before it is stored or synced, and the AI runs offline on your own device. It does not just answer: it finds the record, changes it, and gives you one Undo.
 
-**Get the Android app:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Your own server (5 min, free):** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Gemma agent:** [docs/GEMMA-AGENT.md](docs/GEMMA-AGENT.md) · **Security:** [SECURITY.md](SECURITY.md) · **Where Ember is going:** [docs/ROADMAP.md](docs/ROADMAP.md) · **FAQ:** [docs/FAQ.md](docs/FAQ.md)
+**Get Ember for Android, Windows or Linux:** [latest release](https://github.com/piyushgargog/Ember/releases/latest) · **Your own server (5 min, free):** [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) · **Gemma agent:** [docs/GEMMA-AGENT.md](docs/GEMMA-AGENT.md) · **Security:** [SECURITY.md](SECURITY.md) · **Where Ember is going:** [docs/ROADMAP.md](docs/ROADMAP.md) · **FAQ:** [docs/FAQ.md](docs/FAQ.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/piyushgargog/Ember/tree/main/server)
 
@@ -12,11 +12,11 @@ Every person runs Ember on their own: the app on the phone, plus a small server 
 
 | | Today |
 | --- | --- |
-| **Android and web** | Released: version 0.1.7.2, with a new look, English texts everywhere and a Gemma that follows your words better |
-| **Laptop** | A native Windows app in Rust is built and in testing. Not released yet; Linux and Mac follow. See [docs/DESKTOP.md](docs/DESKTOP.md) |
+| **Android and web** | Released: version 0.1.7.3. Spending from bank messages is counted more exactly |
+| **Laptop** | First release: a native app in Rust for Windows, and an early one for Linux. Mac follows. See [docs/DESKTOP.md](docs/DESKTOP.md) |
 | **AI** | Gemma 4 acts on your records offline, in English, Hindi and Hinglish |
 | **Security** | End-to-end encrypted, your own server, post-quantum sign-in, inbox and release signatures |
-| **Next** | The Windows release, then one shared Rust core under every version. See [docs/ROADMAP.md](docs/ROADMAP.md) |
+| **Next** | Linux on more desktops, then Mac, then one shared Rust core under every version. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
 ## What it does
 

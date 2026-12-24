@@ -220,7 +220,7 @@ impl Ember {
             div().flex().items_center().gap_3().child("Morning").child(boxed(&self.forms.morning, 92.)).child("Night").child(boxed(&self.forms.night, 92.))
                 .child(quiet("save-times", None, "Save times").h(px(38.)).on_click(cx.listener(|this, _, _, cx| this.save_times(cx)))),
         );
-        let about = part("About", "").when(!self.demo, |about| about.child(crate::update::line(cx))).child(div().text_color(rgb(SOFT)).child(format!("Ember {} for laptops. Your data is sealed on this laptop before it goes anywhere.", env!("CARGO_PKG_VERSION"))))
+        let about = part("About", "").when(!self.demo, |about| about.child(crate::update::line(cx))).child(div().text_color(rgb(SOFT)).child(format!("Ember {} for laptops. Your data is sealed on this laptop before it goes anywhere.", env!("EMBER_VERSION"))))
             .child(div().text_size(px(13.)).text_color(rgb(DIM)).child("© 2026 Piyush Garg. All rights reserved."));
         self.page("Settings", "", div()).child(
             div().id("settings").flex_1().min_h_0().overflow_y_scroll().child(

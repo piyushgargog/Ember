@@ -16,7 +16,7 @@ if (process.arch !== 'x64') throw new Error('Only x86-64 for now')
 const run = (program, args, more = {}) => execFileSync(program, args, { cwd: desktop, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'], ...more })?.toString()
 
 const about = JSON.parse(run('cargo', ['metadata', '--locked', '--format-version', '1', '--filter-platform', 'x86_64-unknown-linux-gnu']))
-const version = about.packages.find((p) => p.name === 'ember-desktop').version
+const version = about.packages.find((p) => p.name === 'ember-desktop').version.replace('-', '.')
 // The compiled files would name the folders of the computer that built them, and with them its user.
 const places = { cargo: process.env.CARGO_HOME ?? join(homedir(), '.cargo'), rustup: process.env.RUSTUP_HOME ?? join(homedir(), '.rustup'), target: about.target_directory, ember: dirname(desktop) }
 const maps = Object.entries(places)

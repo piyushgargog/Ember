@@ -9,7 +9,7 @@ This page lists every place your data can go, and what each place can see.
 | Place | When | What it holds | What it can see |
 | --- | --- | --- | --- |
 | Your phone or browser | Always | Your records, sealed in the device database | Everything, while unlocked |
-| Your laptop, with the laptop app (in testing) | If you link it | Your records, sealed in an SQLite file | Everything, while unlocked |
+| Your laptop, with the laptop app | If you link it | Your records, sealed in an SQLite file | Everything, while unlocked |
 | `Documents/Ember` on Android | Every day | The last 7 encrypted backups | Nothing without your keys |
 | Your Ember server (your Cloudflare account) | If you paired one | Sealed, padded batches with random names; hashes of device tokens and sessions; public keys; locked-inbox notes sealed to a device | Sizes and times of sync |
 | Your Google Drive (hidden app folder) | If you connected Google | The same sealed batches, and dated encrypted backups | Sizes and times |

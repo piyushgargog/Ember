@@ -15,7 +15,7 @@ if (!engine) throw new Error('--engine <folder with litert-lm.dll> is needed')
 const cargo = (...args) => execFileSync('cargo', args, { cwd: desktop, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'] }).toString()
 
 const about = JSON.parse(cargo('metadata', '--locked', '--format-version', '1', '--filter-platform', 'x86_64-pc-windows-msvc'))
-const version = about.packages.find((p) => p.name === 'ember-desktop').version
+const version = about.packages.find((p) => p.name === 'ember-desktop').version.replace('-', '.')
 // The compiled files would name the folders of the computer that built them, and with them its user.
 const places = { cargo: process.env.CARGO_HOME ?? join(homedir(), '.cargo'), rustup: process.env.RUSTUP_HOME ?? join(homedir(), '.rustup'), target: about.target_directory, ember: dirname(desktop) }
 // The C libraries among them need Microsoft's own switch for it, also for the short name (CARGO~1) used in long paths.

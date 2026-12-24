@@ -1,6 +1,7 @@
 [package]
 name = "ember-desktop"
-version = "0.1.0"
+# The release 0.1.7.3: Cargo knows only three numbers and a dash. Everything people see has the dot.
+version = "0.1.7-3"
 edition = "2024"
 license = "LicenseRef-Ember"
 description = "Ember's native laptop app: private life organizer with an offline Gemma agent"
