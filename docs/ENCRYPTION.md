@@ -1,6 +1,6 @@
 # Encryption
 
-Everything in Ember is encrypted on your device, with keys only your devices hold. This page describes exactly how. The code is in `rust/vault` (compiled to WebAssembly for the web and Android apps) and `app/src/crypto`.
+Everything in Ember is encrypted on your device, with keys only your devices hold. This page describes exactly how. The code is in `rust/vault` (compiled to WebAssembly for the web and Android apps, built straight into the laptop app), `rust/core` (the laptop's locks and storage) and `app/src/crypto`.
 
 ## Primitives
 
@@ -50,7 +50,22 @@ The Recovery Code is the second way to the data key. It is the only thing that c
 
 ### Daily unlock
 
-On a device that is already set up, the PIN (or biometrics) unlocks a device-only wrap: Argon2id of the PIN mixed with a device factor. That wrap never syncs and never leaves the device.
+On a phone or browser that is already set up, the PIN (or biometrics) unlocks a device-only wrap: Argon2id of the PIN mixed with a device factor. That wrap never syncs and never leaves the device.
+
+### On a laptop
+
+The laptop app is linked once with the Recovery Code, which opens the data key without changing the vault header or your other devices. After that it uses its own locks, which never leave that laptop:
+
+```
+password   Argon2id(password, salt 16 B, ops 3, mem 256 MB) + a random 32-byte part from the system's key store
+           ─ AD "ember/desktop/password-lock/v1" ─▶ wraps the data key
+Hello      BLAKE2b("ember/desktop/device-lock/v1", hash of a signature by the Windows Hello key)
+           ─ AD "ember/desktop/device-lock/v1" ───▶ wraps the data key
+```
+
+- The random part and the link to your server are kept in the Windows Credential Manager, the Linux Secret Service or the Mac's Keychain. A copied `vault.db` cannot be guessed at on another computer.
+- The laptop password needs at least 10 characters, and is asked for at least every 14 days even with Windows Hello.
+- Records lie in SQLite exactly as on the phone: the same sealed bytes under the same data key.
 
 ### Secure Space
 
@@ -94,7 +109,8 @@ Every sealed item carries its own random 24-byte nonce (12 bytes for AES-GCM), s
 | Argon2id for the PIN and Secure Space | ops 3, memory 64 MB |
 | Accepted range when reading a vault | ops 1–6, memory 1–256 MB |
 | Batch padding | 64 KB blocks |
-| Auto-lock | after one minute of inactivity |
+| Laptop password | Argon2id ops 3, memory 256 MB, plus 32 random bytes from the system's key store |
+| Auto-lock | phone and web: after one minute of inactivity; laptop: 5 minutes after its window is closed |
 
 ## Post-quantum
 
@@ -103,15 +119,17 @@ A large quantum computer would break today's public-key crypto (X25519, Ed25519,
 - **Connection to your server.** Cloudflare's TLS already agrees keys with `X25519MLKEM768`, so the network leg is hybrid post-quantum. (Data is sealed before it leaves the device in any case.)
 - **Locked inbox.** Each device has an X-Wing key pair (X25519 + ML-KEM-768, [draft-connolly-cfrg-xwing-kem-06](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/)). Notes written on the lock screen, text shared into Ember while locked, and notes sent from another of your devices are sealed to that key at once. Its 32-byte seed is sealed with the data key (AD `ember/inbox/key/v1`), so a drop opens only after unlock. A drop is `version ‖ X-Wing ciphertext ‖ nonce ‖ XChaCha20-Poly1305 ciphertext`, key = BLAKE2b("ember/inbox/v1", shared secret), and the associated data binds the purpose and the KEM ciphertext. Devices publish their inbox key to your server with a tag `HMAC-SHA-512/256(BLAKE2b("ember/inbox/pk-tag/v1", data key), device id ‖ key)`; other devices keep only keys whose tag checks out, so the server cannot slip in its own key.
 - **Device sign-in.** Each device has a hybrid signing key from one 32-byte seed (ML-DSA-65 and Ed25519 keys derived with BLAKE2b domains). It registers the public key once with its old token, then signs `ember-login/v1 ‖ device ‖ time` for a 1-hour session. The server accepts a signature once, within two minutes of its time. The old token is retired only after the first signed sign-in succeeds, so an upgrade that fails never disconnects a device. The Android background sync signs with the same Rust code (`rust/android`, JNI).
-- **Release signatures.** Every release from 0.1.7.1 has `SIGNATURES.json`: the SHA-256 and size of each file, signed with the release key (hybrid ML-DSA-65 + Ed25519). The key's seed is kept locked with Argon2id + a password on the developer's computer. Deploying a server checks this signature before anything is downloaded or built.
+- **Release signatures.** Every release from 0.1.7.1 has `SIGNATURES.json`: the SHA-256 and size of each file, signed with the release key (hybrid ML-DSA-65 + Ed25519). The key's seed is kept locked with Argon2id + a password on the developer's computer. Deploying a server checks this signature before anything is downloaded or built, and the laptop app checks it before it offers an update.
 
 Signatures use the FIPS 204 context string `ember/sig/v1/<purpose>` (and the same prefix for Ed25519), so a sign-in signature can never pass as a release signature. libcrux results are checked against a second implementation (`@noble/post-quantum`): the same keys from the same seeds, and each other's ciphertexts and signatures.
 
 ### Verify a download
 
 ```
-cargo run --release -p ember-release-sign -- verify --public server/release-key.pub --sigs SIGNATURES.json ember-0.1.7.1.apk
+cargo run --release -p ember-release-sign -- verify --public server/release-key.pub --sigs SIGNATURES.json ember-0.1.7.3.apk ember-windows-0.1.7.3-setup.exe
 ```
+
+Run it in `rust/`, with the paths of the files you downloaded.
 
 It prints `OK` per file and refuses a changed file or a signature from any other key.
 
@@ -125,6 +143,8 @@ It prints `OK` per file and refuses a changed file or a signature from any other
 | `rust/vault/src/backup.rs` | Backup authentication, Recovery Kit codes |
 | `rust/vault/src/push.rs` | Reminder pushes |
 | `rust/vault/src/pq.rs` | X-Wing sealing, hybrid ML-DSA-65 + Ed25519 signatures |
+| `rust/core/src/locks.rs`, `desktop/src/hello.rs` | The laptop's password lock and Windows Hello |
+| `rust/core/src/update.rs` | The laptop's check of a new release |
 | `rust/android` | The same signatures for Android's background sync (JNI) |
 | `rust/release-sign` | Release key, signing and verifying releases |
 | `app/src/lib/inbox.ts`, `app/src/sync/inboxSync.ts` | Locked inbox |

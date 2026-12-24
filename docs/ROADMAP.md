@@ -21,6 +21,8 @@ Ember has one goal: your whole everyday life in one place that only you can open
 | --- | --- |
 | Android app | Released: [0.1.7.3](https://github.com/piyushgargog/Ember/releases/latest) |
 | Web app and your own server | Released |
+| Bank SMS | Released: common Indian banks, cards and UPI apps |
+| Bank email | Works, only in a build with your own Google project |
 | Laptop app for Windows | First release: [0.1.7.3](https://github.com/piyushgargog/Ember/releases/latest). See [DESKTOP.md](DESKTOP.md) |
 | Laptop app for Linux | Early release, a `.deb` package. It has reminders, the tray icon and quick add; it was tested with a stand-in desktop on Ubuntu 24.04, not yet on a real one |
 | Laptop app for Mac | Early release for Apple chips, packed and opened on GitHub's Macs, not yet used by a person on a real one. Reminders, the icon beside the clock, quick add and Touch ID are missing |
