@@ -34,7 +34,7 @@ More: [GEMMA-AGENT.md](GEMMA-AGENT.md).
 ## The laptop app
 
 **Is there an app for my laptop?**
-Yes, for Windows, and an early one for Linux (Ubuntu 24.04 or newer, Debian 13): see the [releases page](https://github.com/piyushgargog/Ember/releases/latest). To link it you need your own Ember server, its setup code and your Recovery Code. On a Mac, open your server's address in the browser for now. See [DESKTOP.md](DESKTOP.md).
+Yes, for Windows, and early ones for Linux (Ubuntu 24.04 or newer, Debian 13) and Macs with an Apple chip: see the [releases page](https://github.com/piyushgargog/Ember/releases/latest). To link it you need your own Ember server, its setup code and your Recovery Code. The Mac app has no reminders yet, so keep them on your phone. See [DESKTOP.md](DESKTOP.md).
 
 **Windows says "unknown publisher". Is the file safe?**
 Windows says that about every program without a bought certificate. Choose More info, then Run anyway. To be sure of the file, compare it with the signed `SIGNATURES.json` of the release: [ENCRYPTION.md](ENCRYPTION.md) has the command. Later updates are checked by Ember itself.
