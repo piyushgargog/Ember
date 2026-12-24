@@ -98,12 +98,26 @@ export async function smsAllowed() {
   try { return (await Sms.checkPermissions()).sms === 'granted' } catch { return false }
 }
 
-const REPAIR = 3
+const REPAIR = 4
 // The first correction (0.1.5.2, from 15 Dec 2026) saved entries without marking them as its own;
 // those must not count as edited by the user.
 const FIRST_REPAIR_FROM = Date.UTC(2026, 11, 15, 13, 0)
 const editedByUser = (r: { createdAt: number; updatedAt: number; smsAt?: number }) =>
   r.updatedAt - (r.smsAt ?? r.createdAt) > 5000 && !(r.smsAt === undefined && r.updatedAt >= FIRST_REPAIR_FROM)
+/** Money the user moved between their own accounts, as pairs: it left to the name the bank greets the user by, and the same amount came in within five minutes. */
+export function ownTransfers(entries: Expense[], messages: SmsMsg[]): string[] {
+  const words = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, ' ').trim()
+  const own = new Set(messages.map((m) => words(m.body?.match(/^\s*Dear\s+([A-Za-z]+(?: [A-Za-z]+){1,3}),/)?.[1] ?? '')).filter((x) => x.includes(' ') && !/customer|sir|user|member|card/.test(x)))
+  const gone = new Set<string>()
+  for (const out of entries) {
+    if (out.kind !== 'spent' || !own.has(words(out.title))) continue
+    const back = entries.filter((e) => e.kind === 'income' && !gone.has(e.id) && e.amount === out.amount && Math.abs(e.at - out.at) <= 5 * 60_000)
+      .sort((a, b) => Math.abs(a.at - out.at) - Math.abs(b.at - out.at))[0]
+    if (back) { gone.add(out.id); gone.add(back.id) }
+  }
+  return [...gone]
+}
+
 /**
  * Once: entries an older parser saved from SMS are read again from the phone's inbox (last 60 days)
  * and corrected: the real payee, spent or income, the amount. Scheduled autopays, offers and failed
@@ -122,10 +136,24 @@ export async function repairOldSmsEntries(): Promise<number> {
     let e: SmsExpense | null
     try { e = parseSms({ ...m, body: String(m.body ?? '') }) } catch { continue }
     if (!e) { await useVault.getState().trash(r.id); fixed++; continue }
+    // The shop's name came from the email; the SMS knows only the card or the bank.
+    if (isBankName(e.title) && !isBankName(r.title)) e = { ...e, title: r.title, category: r.category }
     if (e.title === r.title && e.kind === r.kind && e.amount === r.amount) continue
     const now = Date.now()
     await useVault.getState().save({ ...r, title: e.title, kind: e.kind, amount: e.amount, category: e.category, smsHash: e.hash, smsAt: now, updatedAt: now - 1 })
     fixed++
+  }
+  // Names the first email check cut badly.
+  for (const r of live(useVault.getState().records, 'expense')) {
+    if (r.source !== 'mail' || editedByUser(r)) continue
+    const cut = r.title.replace(/\s+with$/i, ''), title = /^(?:famapp\.in|bank account)$/i.test(cut) ? 'FamApp' : cut
+    if (!title || title === r.title) continue
+    const now = Date.now()
+    await useVault.getState().save({ ...r, title, smsAt: now, updatedAt: now - 1 })
+    fixed++
+  }
+  for (const id of ownTransfers(live(useVault.getState().records, 'expense').filter((r) => (r.source === 'sms' || r.source === 'mail') && !editedByUser(r)), messages)) {
+    await useVault.getState().trash(id); fixed++
   }
   await useVault.getState().updateSettings({ smsRepaired: REPAIR })
   return fixed

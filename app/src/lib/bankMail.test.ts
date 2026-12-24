@@ -34,7 +34,7 @@ vi.mock('../store/vault', () => {
   }
 })
 const { asMessage, BANK_SENDERS, cleanSenders, paymentLine, scanMail } = await import('./bankMail')
-const { importSms } = await import('./smsImport')
+const { importSms, scanSms } = await import('./smsImport')
 const { blank } = await import('./blank')
 
 const MIN = 60_000, NOW = new Date(2026, 11, 20, 18, 0).getTime()
@@ -233,4 +233,29 @@ test('small parts', () => {
   expect(cleanSenders('alerts@MyBank.com, wallet.in  x OR y')).toEqual(['mybank.com', 'wallet.in'])
   expect(paymentLine('Hello')).toBeUndefined()
   expect(asMessage(mail(HDFC, card('10', 'X Y'), 5) as never, BANK_SENDERS)).toMatchObject({ address: 'mail:hdfcbank.net', date: 5 })
+})
+
+test('once, bad names, a paid card bill and money moved between own accounts are put right', async () => {
+  const at = NOW - 60 * MIN
+  inbox = [
+    sms('Dear Asha Rao, As submitted by you, your folio is updated', at - 9 * MIN, 'AX-HDFCMF-S'),
+    sms('Dear Customer, Acct XX123 Dr. INR 700.00 on 20/12/26 to ASHA RAO; UPI: 634512345678; Bal INR 5.00', at, 'JX-CANBNK-S'),
+    sms('Dear Customer, Acct XX123 Dr. INR 60.00 on 20/12/26 to ASHA RAO; UPI: 634512345671; Bal INR 5.00', at + MIN, 'JX-CANBNK-S'),
+    sms('Dear Customer, Acct XX123 Dr. INR 90.00 on 20/12/26 to VIJAY KUMAR; UPI: 634512345672; Bal INR 5.00', at + 2 * MIN, 'JX-CANBNK-S'),
+    sms('Rs 20.00 spent on Stable Money Suryoday SFB CC 1234 on 20-12-2026 at 12:55:22. Avl Rs 1.39', at + 3 * MIN, 'JD-SSFBNK-T'),
+  ]
+  await importSms()
+  const bill = sms('Thank you for payment of Rs 20.50 on 20-12-2026 12:15 for Stable Money Suryoday SFB Credit Card 1234, your available limit is now Rs 900.0', at, 'JM-SSFBNK-S')
+  inbox.push(bill)
+  await typed('Stable Money Suryoday SFB Credit Card', 20.5, at, { source: 'sms', smsHash: `${bill.address}|${bill.date}|20.5` })
+  await typed('famapp.in', 700, at + MIN, { kind: 'income', source: 'mail', mailHash: 'mail:famapp.in|1|700' })
+  await typed('MUKESH', 90, at + 3 * MIN, { kind: 'income', source: 'mail', mailHash: 'mail:famapp.in|2|90' })
+  await typed('RAVI SHARMA with', 30, at, { source: 'mail', mailHash: 'mail:famapp.in|3|30' })
+  const shop = Object.values(records).find((r) => r.amount === 20)!
+  records = { ...records, [shop.id]: { ...shop, title: 'Tea Stall', mailHash: 'mail:famapp.in|4|20' } }
+  settings.smsRepaired = 3
+  await scanSms()
+  expect(list().sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([['Tea Stall', 20, 'spent'], ['RAVI SHARMA', 30, 'spent'], ['ASHA RAO', 60, 'spent'], ['VIJAY KUMAR', 90, 'spent'], ['MUKESH', 90, 'income']])
+  await importSms()
+  expect(list()).toHaveLength(5)
 })
