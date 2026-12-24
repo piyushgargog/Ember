@@ -6,7 +6,7 @@ This is your own Ember server. It is written in Rust (compiled to WebAssembly wi
 | --- | --- |
 | Ember in any browser at your own address | Serves the Ember web app |
 | A home for your passkey | Publishes `/.well-known/assetlinks.json`, which tells Android that the Ember app may create passkeys for your address |
-| Encrypted sync between your devices | Stores sealed files in a Durable Object (SQLite) |
+| Encrypted sync between your phone, laptop and browsers | Stores sealed files in a Durable Object (SQLite) |
 | Live updates | Tells your other devices about a change within about a second (WebSocket in the browser, long-poll in the open phone app) |
 | Phone alerts, Google Calendar and a Drive copy (optional) | Through your own Google project. The server copies its sealed files to Ember's hidden folder in your Google Drive a second or two after every change: see [the guide](https://github.com/piyushgargog/Ember/blob/main/docs/SELF-HOSTING.md#phone-alerts-and-google-calendar-optional-about-15-minutes) |
 
@@ -20,7 +20,7 @@ Your devices seal every file before upload. The server never gets your password,
 2. If Cloudflare asks for a **workers.dev subdomain**, choose one, such as your name. Your address becomes `ember.<subdomain>.workers.dev`.
 3. For **EMBER_SETUP_CODE**, make up a long phrase (12 or more characters), such as `orange-kite-river-7421`, and write it down. Leave **ANDROID_APPS** as it is.
 4. Click **Deploy** and wait about two minutes. Open your address: you should see Ember.
-5. On your phone, install the Ember app from the [latest release](https://github.com/piyushgargog/Ember/releases/latest). Choose **Create new vault**, then type your address and the setup code.
+5. On your phone, install the Ember app from the [latest release](https://github.com/piyushgargog/Ember/releases/latest). Choose **Create new vault**, then type your address and the setup code. The Windows, Linux and Mac apps are on the same page; they connect to a vault that already exists.
 
 The full guide, with the web app, more devices and moving a vault, is [docs/SELF-HOSTING.md](https://github.com/piyushgargog/Ember/blob/main/docs/SELF-HOSTING.md).
 

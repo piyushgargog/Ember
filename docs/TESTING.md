@@ -6,7 +6,7 @@ From `app/`:
 
 ```sh
 npm ci
-npm test          # Vitest: parsing, money, reminders, sync, crypto bridge, the Gemma agent
+npm test          # Vitest: parsing, money, bank SMS and email, reminders, sync, crypto bridge, the Gemma agent
 npx tsc -b        # type check
 ```
 
@@ -16,13 +16,20 @@ From `rust/`:
 cargo test --locked -p ember-vault -p ember-core -p ember-relay -p ember-release-sign
 ```
 
-From `desktop/` (Windows): `cargo test -p ember-desktop -p ember-ai`.
+From `desktop/`: `cargo test -p ember-desktop -p ember-ai`. GitHub runs it on Windows, Linux and macOS.
 
 **The laptop core must behave like the web app.** `rust/core` replays results recorded from the TypeScript code: more than 3,400 parsed sentences, more than 6,400 reminder and calendar results, and the assistant's plans on random records. One difference fails the test. [DESKTOP.md](DESKTOP.md) says how to record again.
 
 From `server/`: `npm test` (deploy checks, including release signatures).
 
 The app tests run the real Rust vault (WebAssembly), so encryption, merge rules and Gemma's reply reading are tested through the same code the app ships.
+
+### Payments
+
+- Real wordings of the common banks, cards and UPI apps, with names and numbers changed: what is a payment, what is not, who was paid.
+- The same payment by SMS, email and hand, in every order; bills of a card; money between own accounts; entries the user edited, deleted or took back.
+- 1,000 random days per case, 8 payments a day, for double and missing entries (`payments.test.ts`).
+- Gmail refusing, answering slowly, or breaking off halfway.
 
 ### What the Gemma tests cover
 
@@ -52,6 +59,15 @@ Before a release, the phone's own Gemma 4 E2B model is run on a laptop (WebGPU i
 On Android, constrained decoding removes the remaining broken-answer failures.
 
 A second, quicker check runs the same model file natively on a laptop with constrained decoding: 48 made-up sentences in English, Hinglish and Hindi, in about two minutes (`gemma_on_made_up_sentences` in `desktop/src/talk.rs`). It also checks that every answer is in English. On 24 December 2026: 48 of 48, all in English. The code was improved against these sentences, so read it as a guard against new mistakes, not as a promise for every sentence.
+
+## On a laptop
+
+- **Windows:** the setup file is installed, updated and removed on a clean profile. The program must not contain the names of the build computer's folders, and Defender must find nothing.
+- **Linux:** the program from the `.deb` runs on Ubuntu 24.04 with a stand-in for the desktop: panel icon, reminders while locked and unlocked, notification buttons, quick add, one Ember at a time, quitting and starting after a crash (13 checks).
+- **Mac:** packed on GitHub's Mac, its signature checked, Google's AI library loaded, and the app opened once with made-up records.
+- **The real vault:** before the laptop app was allowed to write, every record it read from a real server was compared with a phone backup.
+
+Not covered: a real Linux desktop, a Mac in daily use, and Gemma on a Mac.
 
 ## On a phone
 

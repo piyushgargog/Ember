@@ -4,7 +4,7 @@ Ember has no central server, and its makers never see your data. Your vault is e
 
 | Option | You get | You need |
 | --- | --- | --- |
-| **1. Your Ember server + the Android app** (recommended) | Phone app, Ember in any browser at your own address, encrypted sync between them, passkeys on your own domain | Free Cloudflare and GitHub accounts, about 5 minutes |
+| **1. Your Ember server + the apps** (recommended) | Phone app, laptop app, Ember in any browser at your own address, encrypted sync between them, passkeys on your own domain | Free Cloudflare and GitHub accounts, about 5 minutes |
 | 2. Build everything yourself | Your own web build and APK, your own signing key, optionally Google Drive sync in your own Google project | Node.js, Rust, Android Studio |
 
 ## 1. Your Ember server (about 5 minutes, free)
@@ -18,6 +18,7 @@ Ember has no central server, and its makers never see your data. Your vault is e
 5. In the app, choose **Create new vault**, set a master password, then type your server address and setup code. Ember creates your passkey on your own domain.
 6. Save the **Recovery Kit** (Secret Key + Recovery Code). Print it or write it down and keep it at home. Without it, nobody can open your vault if you lose the phone or forget the password, including the developer.
 7. On a computer, open your address and choose **I already have a vault → From your Ember server**. Type the setup code, then unlock with your Recovery Code (or password + Secret Key + passkey). Both devices now sync through your server.
+8. For the laptop app, download the setup file from the [latest release](https://github.com/piyushgargog/Ember/releases/latest) and open it (Windows and macOS warn about an unknown publisher, see [DESKTOP.md](DESKTOP.md)). Type your server address and setup code, then your Recovery Code, then choose a password for this laptop.
 
 Optional: **Settings → Offline AI** downloads Gemma (about 2.6 GB) once, from Hugging Face; the app checks its SHA-256. **Settings → Backup → Daily backup on this phone** (on by default) keeps the last 7 encrypted backups in `Documents/Ember`.
 
@@ -137,7 +138,9 @@ Many banks and cards tell about payments only by email. An Android build with yo
 
 1. In your Google project, open **APIs & Services → Library** and enable **Gmail API**.
 2. Under **Google Auth Platform → Data access**, add the scope `https://www.googleapis.com/auth/gmail.readonly`. Google calls it restricted and warns that the app is not verified. That is expected for your own app; do not share such a build with others.
-3. On the phone, turn on **Settings → Bank email** and allow Gmail when Google asks. If your bank is missing, add its address, such as `mybank.com`, under **More senders**.
+3. On the phone, turn on **Settings → Bank email** and allow Gmail when Google asks. On Google's page, tick the box for reading your email: without it Google lets you go on, but Ember gets nothing. If your bank is missing, add its address, such as `mybank.com`, under **More senders**.
+
+The first check reads the last 30 days and can take a few minutes, because Google allows only so many requests a minute. After that Ember looks by itself when you unlock it or come back to it, at most every ten minutes.
 
 What Ember reads and keeps is in [PRIVACY.md](PRIVACY.md#what-stays-on-the-device-only).
 
@@ -192,6 +195,8 @@ Now your phone and your web Ember share one vault through your own Drive.
 | **Your server holds a different Ember vault** | Another vault already synced there. If this device has the vault you want everywhere, choose **Publish this device's vault**; the server keeps the older vault's sealed files. |
 | The web page does not open right after deploy | Cloudflare needs a few minutes to issue the HTTPS certificate for a new workers.dev subdomain. Try again shortly. |
 | **Your Ember server is full** | The server keeps at most 900 MB. Delete large attachments you no longer need; old sync batches are cleaned up automatically after the next snapshot. |
+| **The Gmail API is off in your Google project** | Turn it on in the project whose number the message shows. If you just did, wait five minutes. |
+| **Gmail was not allowed** | Turn on Bank email again and tick the box for reading your email on Google's page. |
 
 ## Moving a vault
 

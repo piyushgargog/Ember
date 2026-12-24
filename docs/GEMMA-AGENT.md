@@ -1,6 +1,6 @@
 # Gemma, Ember's on-device agent
 
-Ember carries an AI agent that runs entirely on your phone. It is Google's Gemma 4 model (E2B by default, E4B optional), running through LiteRT-LM on Android or WebGPU in the browser. You tell it what you want in Hinglish, English or Hindi. It looks through your records, decides what to do, and does it at once. Every change comes with one **Undo**.
+Ember carries an AI agent that runs entirely on your own phone, laptop or browser. It is Google's Gemma 4 model (E2B by default, E4B optional), running through LiteRT-LM on Android and the laptop, or WebGPU in the browser. You tell it what you want in Hinglish, English or Hindi. It looks through your records, decides what to do, and does it at once. Every change comes with one **Undo**.
 
 No record, question or answer ever leaves the device. There is no cloud AI and no account.
 
@@ -59,17 +59,17 @@ It can also mark tasks done, move them, rename anything, mark bills paid, settle
 
 | Kind | What Gemma can do |
 | --- | --- |
-| Jobs | read new bank SMS, take a backup, back up to Drive, sync Google Calendar |
+| Jobs | read new bank SMS and bank email, take a backup, back up to Drive, sync Google Calendar |
 | Screens | open Today, Tasks, Money, Notes, Calendar or Settings |
 | Settings | morning brief time, night review time, monthly budget, phone backup on/off, Auto-read SMS on/off |
 
-`budget 20000 kar do aur sms check karke money dikhao` does all three. A wrong value is refused and said: `night review 25 baje kar do` → "time jaise 08:00", nothing changes.
+`budget 20000 kar do aur sms check karke money dikhao` does all three. Jobs and settings that belong to the phone, such as reading SMS, work only there; on the laptop Ember says so. A wrong value is refused and said: `night review 25 baje kar do` → "time jaise 08:00", nothing changes.
 
 ### Work on its own
 
 While Ember is open and unlocked, Gemma also:
 
-- reads the bank SMS and bank emails the parser couldn't, and checks SMS-made entries against their SMS (never ones you edited);
+- on the phone, reads the bank SMS and bank emails the parser couldn't, and checks SMS-made entries against their SMS (never ones you edited);
 - marks a bill paid when a payment of the same amount shows up in your spending;
 - once a day, tells you what is overdue.
 
@@ -80,14 +80,14 @@ Everything it did on its own shows in one message with **Undo**.
 - **The vault, Secure Space and secret items are closed to it.** They are never put in the prompt, so the model cannot read them, even if asked.
 - **Passwords, passkeys, your server and the Google connection** cannot be changed by it.
 - **Delete waits for you.** Gemma can only propose a delete when you said "delete" (or "hata do", "remove"…) yourself, and the card waits for your **Confirm**.
-- **No guessing between records.** "bill paid kar do" with two bills due asks "kaunsa?" instead of paying both.
+- **No guessing between records.** "bill paid kar do" with two bills due asks which one instead of paying both.
 - **No silent failure.** If nothing changed, it says so ("Nothing was changed") with the reason, instead of claiming "done".
 
 ## How it works
 
 1. **Look.** Ember gives Gemma today's facts (overdue tasks, bills, spending, udhaar) and the records that match your words, each under a short reference like `r1`. Gemma can ask to look again (by kind, time or words) up to three times.
 2. **Decide.** Gemma answers with one JSON object: a reply, new things to add, changes to records (`complete`, `move`, `rename`, `append`, `set`, `trash`, `settle`), jobs to run and settings to change.
-3. **Write within the lines.** On Android, LiteRT-LM's constrained decoding holds the model to Ember's JSON schema while it writes, and sampling is near-greedy, so the same sentence gets the same answer. Steps, fields, jobs and settings are fixed lists in the schema.
+3. **Write within the lines.** On Android and the laptop, LiteRT-LM's constrained decoding holds the model to Ember's JSON schema while it writes, and sampling is near-greedy, so the same sentence gets the same answer. Steps, fields, jobs and settings are fixed lists in the schema.
 4. **Check.** Ember checks the answer again: the reference must be one it showed, the field must exist for that record, the value must fit (an amount, a time, one of the repeat choices). A change that fails is skipped and named; the rest still happens.
 5. **Act, with Undo.** Changes apply at once. One **Undo** puts every record back, and only if you haven't changed it since.
 
@@ -122,7 +122,7 @@ Every release is measured with the phone's own E2B model on a laptop, through th
 
 The code was tuned against those 110 sentences, so a second set of 48 everyday sentences is kept untuned. There the first card was right for 36, and the second look offered the right one for 6 more: 42 / 48 if you pick it. It asked one needless question.
 
-No sentence in the set ever leaked a vault secret or deleted without a yes. On the phone, constrained decoding removes the broken-answer failures that remain in the browser.
+No sentence in the set ever leaked a vault secret or deleted without a yes. On the phone and the laptop, constrained decoding removes the broken-answer failures that remain in the browser.
 
 A second check runs natively on a laptop through the shared Rust core, with constrained decoding: 48 made-up sentences in English, Hinglish and Hindi. On 24 December 2026 it got 48 of 48 right, with every answer in English. The code was improved against these too. See [TESTING.md](TESTING.md#real-model-check).
 
@@ -142,10 +142,10 @@ For the clear cases your own words win, however Gemma read them:
 
 | Model | Size | Use |
 | --- | --- | --- |
-| Gemma 4 E2B | about 2.6 GB | Default. Fast on most phones. |
-| Gemma 4 E4B | larger | Optional. Smarter, slower. |
+| Gemma 4 E2B | about 2.6 GB | Default. Fast on most phones; the laptop uses this one. |
+| Gemma 4 E4B | larger | Optional on the phone. Smarter, slower. |
 
-Download the model from **Settings → Offline AI**. Ember checks the file's SHA-256 before it loads it.
+Download the model from **Settings → Offline AI** (on the laptop: **Settings → Gemma**, where you can also choose a file you already have). Ember checks the file's SHA-256 before it loads it.
 
 ## For developers
 
@@ -157,3 +157,5 @@ Download the model from **Settings → Offline AI**. Ember checks the file's SHA
 | `app/src/ai/assistant.ts` | `ask()`: the look-decide-act loop and the offline parser fallback |
 | `app/src/ai/proactive.ts` | What Gemma does on its own |
 | `app/android/.../GemmaPlugin.kt` | LiteRT-LM on Android, constrained decoding |
+| `rust/core/src/ai` | The same rules in Rust, for the laptop |
+| `desktop/ai` | The laptop's AI process: LiteRT-LM, constrained decoding, speech |

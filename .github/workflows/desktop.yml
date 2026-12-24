@@ -35,3 +35,27 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang cmake pkg-config libasound2-dev libdbus-1-dev libfontconfig-dev libfreetype-dev libssl-dev libvulkan1 libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
       - run: cargo test --locked -p ember-desktop -p ember-ai
+      # The Mac app is packed here, on a real Mac, for a release's pull request. Its hash is signed with the others.
+      - if: runner.os == 'macOS' && startsWith(github.head_ref, 'release-')
+        name: Pack the Mac app and open it once
+        run: |
+          mkdir -p engine
+          curl -sSfL -o engine/w.whl https://files.pythonhosted.org/packages/e8/82/0907a6286c28d78461be48517e27cec8b5537dbc84b43ff01793a8745b13/litert_lm_api-0.21.0-py3-none-macosx_12_0_arm64.whl
+          echo "dea8e951c0d3ee071b5699d28b21d3029b100bb5096340984e8250f2d5c05a42  engine/w.whl" | shasum -a 256 -c -
+          unzip -q -j engine/w.whl litert_lm/liblitert-lm.dylib -d engine
+          curl -sSfL -o engine/LICENSE https://raw.githubusercontent.com/google-ai-edge/LiteRT-LM/v0.21.0/LICENSE
+          node installer/build-mac.mjs --engine engine --out packed
+          python3 -c "import ctypes; l = ctypes.CDLL('packed/Ember.app/Contents/MacOS/liblitert-lm.dylib'); a, b, c = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(); print('AI library', l.litert_lm_get_api_version(*map(ctypes.byref, (a, b, c))), a.value, b.value, c.value)"
+          packed/Ember.app/Contents/MacOS/ember --demo & ember=$!
+          sleep 12
+          kill -0 $ember && echo "Ember is running"
+          screencapture -x packed/screen.png || true
+          kill $ember
+          shasum -a 256 packed/*.dmg
+      - if: runner.os == 'macOS' && startsWith(github.head_ref, 'release-')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: |
+            desktop/packed/*.dmg
+            desktop/packed/screen.png

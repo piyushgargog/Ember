@@ -8,7 +8,7 @@ use gpui_kit::*;
 
 use crate::{home::{self, Home}, system, theme::*, ui::*};
 
-const HERE: &str = env!("CARGO_PKG_VERSION");
+const HERE: &str = env!("EMBER_VERSION");
 const LATEST: &str = "https://github.com/piyushgargog/Ember/releases/latest/download";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -21,7 +21,7 @@ pub enum Update {
     Newest,
     There(String, ReleaseFile),
     Coming(String, u8),
-    /// Linux: checked and saved; the system's own installer does the rest.
+    /// Linux and Mac: checked and saved; the system's own installer does the rest.
     #[cfg_attr(windows, allow(dead_code))]
     Saved(PathBuf),
     Failed(SharedString),
@@ -33,6 +33,8 @@ fn installer(release: &Release) -> Option<&ReleaseFile> {
         format!("ember-windows-{}-setup.exe", release.version)
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         format!("ember-linux-{}-amd64.deb", release.version)
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        format!("ember-mac-{}-arm64.dmg", release.version)
     } else {
         return None;
     };
@@ -149,7 +151,11 @@ pub fn line(cx: &App) -> Div {
         Update::There(version, file) => row(format!("Ember {version} is ready to download ({} MB).{}", file.size.div_ceil(1_000_000), if cfg!(windows) { " Ember closes and starts again." } else { "" }), GLOW)
             .child(primary("install-update", if cfg!(windows) { "Install" } else { "Download" }).on_click(move |_, _, cx| install(version.clone(), file.clone(), cx))),
         Update::Coming(version, percent) => row(format!("Downloading Ember {version}: {percent}%"), SOFT),
-        Update::Saved(path) => row(format!("Downloaded, and its signature is right. Install it with: sudo apt install \"{}\"", path.display()), GLOW),
+        Update::Saved(path) => row(if cfg!(target_os = "macos") {
+            "Downloaded, and its signature is right. Close Ember, open the file in Downloads and drag Ember to Applications.".into()
+        } else {
+            format!("Downloaded, and its signature is right. Install it with: sudo apt install \"{}\"", path.display())
+        }, GLOW),
         Update::Failed(why) => row(why.to_string(), KILN).child(again("Try again")),
     }
 }
@@ -168,11 +174,16 @@ mod tests {
         assert!(offer(DOC.as_bytes(), RELEASE_KEY, HERE).is_err());
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn this_version_is_one_that_updates_understand() {
+        assert!(is_newer(HERE, "0.1.7.2") && is_newer("99.0", HERE));
+    }
+
+    #[cfg(any(not(target_os = "macos"), target_arch = "aarch64"))]
     #[test]
     fn the_installer_is_found_by_its_exact_name() {
         let file = |name: &str| ReleaseFile { name: name.into(), size: 1, sha256: String::new() };
-        let release = Release { version: "0.1.8".into(), files: vec![file("ember-0.1.8.apk"), file("ember-windows-0.1.7-setup.exe"), file("ember-windows-0.1.8-setup.exe"), file("ember-linux-0.1.7-amd64.deb"), file("ember-linux-0.1.8-amd64.deb")] };
-        assert_eq!(installer(&release).unwrap().name, if cfg!(windows) { "ember-windows-0.1.8-setup.exe" } else { "ember-linux-0.1.8-amd64.deb" });
+        let release = Release { version: "0.1.8".into(), files: vec![file("ember-0.1.8.apk"), file("ember-windows-0.1.7-setup.exe"), file("ember-windows-0.1.8-setup.exe"), file("ember-linux-0.1.7-amd64.deb"), file("ember-linux-0.1.8-amd64.deb"), file("ember-mac-0.1.8-arm64.dmg")] };
+        assert_eq!(installer(&release).unwrap().name, if cfg!(windows) { "ember-windows-0.1.8-setup.exe" } else if cfg!(target_os = "macos") { "ember-mac-0.1.8-arm64.dmg" } else { "ember-linux-0.1.8-amd64.deb" });
     }
 }

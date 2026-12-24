@@ -5,7 +5,7 @@
 | Crate | What it does |
 | --- | --- |
 | `vault` | Reads and writes Ember's encrypted vault format: key wrapping (Argon2id + XChaCha20-Poly1305), record and attachment encryption, backups, Drive batches, Secure Space entries, sync version vectors, reminder planning and parsing of Gemma's replies. |
-| `core` | The shared core: SQLite storage, unlock, server sync, locked inbox, backups, the parser, reminders and the assistant's rules. The laptop app runs on it; its tests replay results recorded from the web app. |
+| `core` | The shared core: SQLite storage, unlock, server sync, locked inbox, backups, the parser, reminders, the assistant's rules and the check of signed updates. The laptop app runs on it; its tests replay results recorded from the web app. |
 | `vault` → `pq` | Post-quantum part of the vault: X-Wing (X25519 + ML-KEM-768) sealing for the locked inbox, and hybrid ML-DSA-65 + Ed25519 signatures for device sign-in and releases. Uses [libcrux](https://github.com/cryspen/libcrux) (formally verified). |
 | `android` | `libember_pq.so`: the same signatures for Android's background sync, called from Kotlin through JNI. Built with `npm run build-pq-android` in `app/` (needs the Android NDK and `cargo install cargo-ndk`). |
 | `release-sign` | `ember-release-sign`: makes the password-locked release key, signs `SIGNATURES.json` for a release, and verifies downloads. |
@@ -49,7 +49,7 @@ FCM uses [Google Application Default Credentials](https://firebase.google.com/do
 
 ### With Docker
 
-Each release publishes the relay as an image, `ghcr.io/piyushgargog/ember-relay` (tags `latest` and the version, such as `0.1.7.2`). It runs as a non-root user, listens on port 8090 and keeps its encrypted state in the `/data` volume. The image holds no key or secret: pass every setting above at run time, and mount Google credentials for FCM:
+Each release publishes the relay as an image, `ghcr.io/piyushgargog/ember-relay` (tags `latest` and the version, such as `0.1.7.3`). It runs as a non-root user, listens on port 8090 and keeps its encrypted state in the `/data` volume. The image holds no key or secret: pass every setting above at run time, and mount Google credentials for FCM:
 
 ```sh
 docker run -d --name ember-relay -p 127.0.0.1:8090:8090 \

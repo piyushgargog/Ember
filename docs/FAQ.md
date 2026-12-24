@@ -3,7 +3,7 @@
 ## The AI
 
 **Do I need the internet for the AI?**
-No. Gemma runs on your phone (or in your browser with WebGPU). Download the model once from **Settings → Offline AI**; after that it works offline.
+No. Gemma runs on your phone, on your laptop, or in your browser with WebGPU. Download the model once from **Settings → Offline AI** (laptop: **Settings → Gemma**); after that it works offline.
 
 **Which model should I use?**
 Gemma 4 E2B (about 2.6 GB) is the default and runs well on most recent phones. E4B is smarter but slower and bigger.
@@ -34,15 +34,33 @@ More: [GEMMA-AGENT.md](GEMMA-AGENT.md).
 ## The laptop app
 
 **Is there an app for my laptop?**
-A native Windows app is built and in testing, but not released. Until then, open your own Ember server's address in the browser. Linux and Mac come after Windows. See [ROADMAP.md](ROADMAP.md).
+Yes, for Windows, and early ones for Linux (Ubuntu 24.04 or newer, Debian 13) and Macs with an Apple chip: see the [releases page](https://github.com/piyushgargog/Ember/releases/latest). To link it you need your own Ember server, its setup code and your Recovery Code. The Mac app has no reminders yet, so keep them on your phone. See [DESKTOP.md](DESKTOP.md).
+
+**Windows says "unknown publisher". Is the file safe?**
+Windows says that about every program without a bought certificate. Choose More info, then Run anyway. To be sure of the file, compare it with the signed `SIGNATURES.json` of the release: [ENCRYPTION.md](ENCRYPTION.md) has the command. Later updates are checked by Ember itself.
 
 **Will it use the same data?**
 Yes: the same vault, the same server and the same encryption. It keeps a sealed copy on the laptop, so it also works offline.
+
+**How do I link it?**
+Install it and open it. Type your server's address and its setup code, then your Recovery Code, then choose a password for this laptop (10 characters or more). Your phone and browser keep their own locks and passkeys.
+
+**I forgot the laptop's password.**
+On its lock screen, choose **Forgot it? Use your Recovery Code**. Nothing on your other devices changes.
+
+**I uninstalled Ember. Is my data still on the laptop?**
+Yes, sealed. Uninstalling removes the program only. [DESKTOP.md](DESKTOP.md#where-data-is-kept) says which folder to delete.
+
+**The Mac says Ember cannot be opened.**
+Ember has no paid Apple certificate. Open System Settings, Privacy & Security, and choose Open Anyway.
 
 ## Reminders
 
 **A reminder didn't ring.**
 On Android, allow Ember's notifications and exact alarms, and turn off battery optimisation for Ember (Settings → Apps → Ember → Battery → Unrestricted). For reminders while Ember is fully closed, set up phone alerts on your Ember server ([SELF-HOSTING.md](SELF-HOSTING.md)).
+
+**It rings on the phone and on the laptop.**
+On purpose. Turn it off for the laptop under **Settings → This laptop**.
 
 **An interval reminder keeps going.**
 That is on purpose: "every 30 min" rings once per slot until you stop it. Open it and tap **Done**, or change its time window.
@@ -54,6 +72,12 @@ Turn on **Settings → Bank SMS** and allow SMS access. The same section shows w
 
 **An SMS made a wrong entry.**
 Edit it. Ember never changes an entry you edited. Gemma also re-checks SMS entries against their SMS and fixes wrong ones on its own.
+
+**I paid my credit card bill, but it is not in Money.**
+On purpose: what you spent with the card is already there, so the bill would count it twice. If Ember does not get your card's messages, add the bill by hand.
+
+**Money I sent to my own account is missing.**
+Moving money between your own accounts is neither spending nor income. When the same amount arrives within five minutes, Ember puts both entries in Trash. Take them back out if it was something else, and they stay.
 
 ## Bank email
 
@@ -83,7 +107,7 @@ Yes. On the unlock screen, tap **Note it now, add after unlock**; text shared in
 ## Vault and access
 
 **I got a new phone.**
-Install Ember and open your vault with your master password, Secret Key and passkey, or with the Recovery Code from your Recovery Kit. Your data comes back from your server, Google Drive or a backup file.
+Install Ember, connect it to your server and open your vault with your master password, Secret Key and passkey, or with the Recovery Code from your Recovery Kit. Your data comes back from your server, Google Drive or a backup file.
 
 **I forgot my master password.**
 Use the Recovery Code on the Recovery Kit. If both are lost, nobody, including the developer, can open the vault. That is what keeps it private.

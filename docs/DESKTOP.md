@@ -1,6 +1,6 @@
 # Ember for laptops
 
-A native app written in Rust. It is not released yet. It is made for Windows first. On Linux it has the same parts, except that an update is downloaded and checked by Ember but installed by you; it was tested on Ubuntu 24.04 with a stand-in for the desktop, not yet on a real Linux desktop. On macOS it builds and passes its tests, but has no notifications, icon beside the clock, quick add or updates yet.
+A native app written in Rust. The first release is 0.1.7.3: a setup file for Windows, an early `.deb` for Linux and an early `.dmg` for Macs with an Apple chip, on the [releases page](https://github.com/piyushgargog/Ember/releases/latest). Windows says "unknown publisher" when you open the setup file, because it carries Ember's own release signature and not a bought Windows certificate: choose More info, then Run anyway. It is made for Windows first. On Linux it has the same parts, except that an update is downloaded and checked by Ember but installed by you; it was tested on Ubuntu 24.04 with a stand-in for the desktop, not yet on a real Linux desktop. On macOS it has no reminders, icon beside the clock, quick add or Touch ID yet: closing the window ends Ember.
 
 ## Parts
 
@@ -58,6 +58,14 @@ A native app written in Rust. It is not released yet. It is made for Windows fir
 - The package is a `.deb` for x86-64 (Ubuntu 24.04 or newer, Debian 13). Removing it leaves the sealed vault. An update is saved to Downloads after its signature and SHA-256 were checked, and Settings shows the command that installs it.
 - "Start when you sign in" writes `~/.config/autostart/ember.desktop`.
 
+## On a Mac
+
+- For Macs with an Apple chip (M1 or newer), macOS 12 or newer. Open the `.dmg` and drag Ember to Applications.
+- Ember has no paid Apple certificate, so macOS stops it the first time. Open System Settings, Privacy & Security, and choose Open Anyway.
+- Files are in `~/Library/Application Support/Ember`, the secrets in the Keychain.
+- An update is saved to Downloads after its signature and SHA-256 were checked; you replace the app yourself.
+- Nobody has used it on a real Mac yet. Gemma has not been tried there.
+
 ## Setup and updates
 
 - The setup file installs Ember for one user, in `%LOCALAPPDATA%\Programs\Ember`, without an administrator password. Uninstalling removes the program and leaves the sealed vault.
@@ -76,6 +84,14 @@ For the Linux package you need Node.js, `dpkg-deb` and Google's library from the
 ```
 node desktop/installer/build-linux.mjs --engine <folder with liblitert-lm.so and LICENSE>
 ```
+
+For the Mac app you need a Mac with an Apple chip, Node.js, Xcode's command line tools and `liblitert-lm.dylib` from the same PyPI package:
+
+```
+node desktop/installer/build-mac.mjs --engine <folder with liblitert-lm.dylib and LICENSE>
+```
+
+GitHub does this for every pull request from a branch named `release-…`.
 
 ## Build and test
 

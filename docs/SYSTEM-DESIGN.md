@@ -21,13 +21,15 @@ What Ember chooses not to do: no shared vaults, no server-side search, no cloud 
                                                                                ▼
                                             Data key (32 bytes) ◀── wrapped with each KEK ("dk/<credential>")
                                                  ▲                ◀── wrapped with the Recovery Code
-                                                 └── device PIN: Argon2id(PIN) + a device factor ("tracker/pin/v1")
+                                                 ├── device PIN: Argon2id(PIN) + a device factor ("tracker/pin/v1")
+                                                 └── laptop: Argon2id(password) + a part from the system's key store, or Windows Hello
 ```
 
 - **Data key.** One random 32-byte key seals every record, file and backup with XChaCha20-Poly1305. Each item's id is bound in as associated data (for example `rec/<id>`), so a sealed item cannot be moved to another slot.
-- **Unlocking on a new device** needs all three: master password, Secret Key and a registered passkey. Each passkey has its own wrapped copy of the data key, stored in the vault header.
+- **Unlocking on a new phone or browser** needs all three: master password, Secret Key and a registered passkey. Each passkey has its own wrapped copy of the data key, stored in the vault header.
 - **Recovery Code.** A second wrapped copy opens the vault when the password, Secret Key or passkey is lost.
-- **Daily unlock** on a device you already set up uses the device PIN or biometrics. That wrap never leaves the device.
+- **Daily unlock** uses the device PIN or biometrics on the phone and in the browser, and a laptop password or Windows Hello on the laptop. These wraps never leave the device.
+- **Linking a laptop** needs the server's setup code and the Recovery Code. It adds nothing to the vault header, so it cannot disturb your other devices.
 - **Secure Space** sits behind its own passphrase, inside the vault.
 - Key material lives in Rust (`rust/vault`) and is wiped from memory after use.
 
@@ -44,7 +46,9 @@ Every item in Ember (task, bill, money entry, note, date, item, medicine, vault 
 | `box` | The sealed content |
 | `deletedAt` | Set when moved to Trash; the record syncs as a tombstone |
 
-Records are stored sealed in the device database (IndexedDB). They are opened in memory only while the vault is unlocked, and the app locks after one minute of inactivity.
+Records are stored sealed in the device database: IndexedDB on the phone and in the browser, SQLite on the laptop, with the same fields and the same sealed bytes. They are opened in memory only while the vault is unlocked. The phone and web app lock after one minute of inactivity, the laptop 5 minutes after its window is closed.
+
+A device that meets a field it does not know keeps it when it writes the record back, so an older app never cuts data a newer one added.
 
 ## Sync
 
@@ -79,6 +83,7 @@ Something written while Ember is locked (the lock-screen box, text shared into E
 
 - Android schedules exact alarms on the phone, so reminders ring offline.
 - With phone alerts set up, the reminder plan is sealed with the vault key and sent to your server, which wakes the phone through Firebase at the right time, even when Ember is closed. What goes through Firebase is sealed, and the notification shows a generic text.
+- The laptop rings its own reminders while Ember runs beside the clock (Windows and Linux), also while it is locked: then it knows only the times, not the names.
 - Interval reminders ("every 30 min, 8 am–11 pm") ring once per slot and keep going until you stop them.
 
 ## Bank SMS
@@ -110,12 +115,19 @@ In a build with the owner's Google project, the phone can also read payment emai
 
 SMS and email may be 30 minutes apart, or 12 hours if the name agrees. A typed entry may be 2 hours away, or on the same day if the name agrees.
 
+A test makes thousands of random payments, each told by SMS, email, the user or several of them. With payment numbers, none is counted twice and none is lost. Without numbers, and with many equal amounts close together, under 2% are taken for one another; none is counted twice.
+
+### What is not spending
+
+- **A credit card bill.** The card's own payments are already there, so the bank's "thank you for your payment" adds nothing.
+- **Money between your own accounts.** When money leaves to the name your banks greet you by, and the same amount arrives within five minutes, both entries go to Trash. If you take one back out, Ember leaves it alone.
+
 ## The Gemma agent
 
 | Step | Where | Guarantee |
 | --- | --- | --- |
 | Gather | `assistant.ts` | Only today's facts and records that match; never vault, Secure Space or secret items |
-| Decide | Gemma on the device | One JSON answer; on Android it is constrained to `AGENT_SCHEMA` while it is written |
+| Decide | Gemma on the device | One JSON answer; on Android and the laptop it is constrained to `AGENT_SCHEMA` while it is written |
 | Check | `agent.ts`, `fields.ts` | Refs must be ones it was shown; fields and values must fit; unknown jobs or settings void the answer |
 | Ask | `agent.ts` | Delete needs your own word and your Confirm; the same step on unnamed records asks "which one?" |
 | Follow your words | `assistant.ts` | The day, amount or medicine time you said wins over what Gemma wrote; correcting something never adds a new entry beside it |
@@ -133,8 +145,9 @@ When you ask to change something, Gemma sees record names only, so instructions 
 | Phone lost | Open the vault on a new device with password + Secret Key + passkey, or the Recovery Code; data comes from your server, Drive or a backup file |
 | Two devices edit the same record offline | One version wins the same way everywhere; the other is kept as a conflict copy |
 | A batch is tampered with | Its tag fails; it is not merged |
+| The AI or the graphics driver crashes on the laptop | Only its own process ends; Ember goes on and starts it again when needed |
 | Gemma not downloaded or too slow | The built-in parser handles single requests; nothing is lost |
-| Gemma answers in a broken format | On Android this cannot happen (constrained decoding); in the browser Ember mends bracket slips, asks once more, and otherwise does nothing |
+| Gemma answers in a broken format | On Android and the laptop this cannot happen (constrained decoding); in the browser Ember mends bracket slips, asks once more, and otherwise does nothing |
 
 ## Trade-offs
 
@@ -142,7 +155,8 @@ When you ask to change something, Gemma sees record names only, so instructions 
 - **A small on-device model** keeps every word private and works offline. It is weaker than a cloud model, so Ember gives it facts instead of asking it to count, checks every value it writes, and keeps Undo on everything.
 - **Padding and random names** cost a little storage and bandwidth, and hide what you store.
 - **Two copies of the rules, for now.** The laptop app has the parser, reminders and assistant in Rust (`rust/core`), the phone and web app have them in TypeScript. Recorded results of thousands of sentences and random edits are replayed on both, so they cannot drift apart unnoticed. The plan is one Rust core for all ([ROADMAP.md](ROADMAP.md)).
-- **Rust for the vault** gives one audited implementation for web and Android, and memory that is wiped after use.
+- **A native laptop app** costs a second set of screens. In return it starts fast, needs little memory, and can ring, listen for a shortcut and update itself without a browser.
+- **Rust for the vault** gives one implementation for web, Android and the laptop, and memory that is wiped after use.
 
 ## Scale
 
